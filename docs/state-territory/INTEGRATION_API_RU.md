@@ -157,13 +157,19 @@ KingdomGovernanceApi.landStatus(server, dimension, x, z);
 
 ## 11. Команды
 
-`/kstate info | list | found <имя> | name <имя> | ruler <игрок> | appoint <должность> <игрок> |
+`/kstate info | list | settlements | found <имя> | name <имя> | ruler <игрок> | appoint <должность> <игрок> |
 dismiss <должность> | citizen add|remove <игрок> | law <ЗАКОН> <значение> | tax <промилле> |
 relation <государство> <отношение> | cities | permit <игрок> | obligations | land <x> <z>`
+
+Чтение (`list`, `settlements`, `info`, `obligations`) работает из консоли
+сервера, изменение — только от игрока.
 
 ## 12. Миграция
 
 `KingdomStateMigration.migrate(server)` переносит существующие королевства и
 города в новую модель: идентификаторы сохраняются, жители, земля, договоры и
 имущество остаются на местах. Миграция идемпотентна и выполняется один раз при
-старте сервера (`KingdomStateMaintenance.migrate`).
+старте сервера (`KingdomStateMaintenance.migrate`). Результат пишется в журнал
+сервера: `Kingdom state migration: 0 states, 0 settlements, 0 border chunks` —
+значит, переносить было нечего, данные уже в новой модели.
+
