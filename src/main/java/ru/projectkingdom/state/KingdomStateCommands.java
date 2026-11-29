@@ -53,16 +53,39 @@ public final class KingdomStateCommands {
         }));
 
         command.then(Commands.literal("list").executes(ctx -> {
-            var states = KingdomStateData.get(ctx.getSource().getServer());
+            var server = ctx.getSource().getServer();
+            var states = KingdomStateData.get(server);
             if (states.states().isEmpty()) {
                 reply(ctx.getSource(), "Государств пока нет.");
                 return 0;
             }
-            for (var state : states.states())
+            var settlements = KingdomGovernanceApi.settlements(server);
+            for (var state : states.states()) {
+                int towns = 0;
+                for (var settlement : settlements)
+                    if (state.id().equals(settlement.stateId())) towns++;
                 reply(ctx.getSource(), state.name() + " — правитель "
-                        + KingdomGovernanceApi.nameOf(ctx.getSource().getServer(), state.ruler())
-                        + ", чанков: " + states.borderSize(state.id()));
+                        + KingdomGovernanceApi.nameOf(server, state.ruler())
+                        + ", городов: " + towns
+                        + ", чанков границы: " + states.borderSize(state.id()));
+            }
             return states.states().size();
+        }));
+
+        command.then(Commands.literal("settlements").executes(ctx -> {
+            var settlements = KingdomGovernanceApi.settlements(ctx.getSource().getServer());
+            if (settlements.isEmpty()) {
+                reply(ctx.getSource(), "Поселений пока нет.");
+                return 0;
+            }
+            for (var settlement : settlements)
+                reply(ctx.getSource(), settlement.name() + " [" + settlement.settlementId() + "] — "
+                        + (settlement.stateName() == null ? "без государства" : settlement.stateName())
+                        + ", ранг " + settlement.rank()
+                        + ", участков " + settlement.plots()
+                        + ", жителей " + settlement.residents()
+                        + (settlement.external() ? ", внешнее поселение" : ""));
+            return settlements.size();
         }));
 
         command.then(Commands.literal("found")
