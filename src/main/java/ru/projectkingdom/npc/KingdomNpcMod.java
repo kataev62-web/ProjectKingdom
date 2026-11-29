@@ -943,6 +943,162 @@ public final class KingdomNpcMod {
             reply(ctx.getSource(),"Чанк "+(p.blockPosition().getX()>>4)+","+(p.blockPosition().getZ()>>4)+"; старое владение: "+legacy+"; город: "+city);
             return 1;
         }));
+        // ---- Project Kingdom unified material economy (MiniMax, task #01) ----
+        // The mint is administered by the server administration. The command tree stays visible
+        // to operators so that a refusal is explained, but every changing operation checks the
+        // administration itself (OP level 4 and the enabled administrator mode).
+        var mint=Commands.literal("mint").requires(source->source.hasPermission(2));
+        mint.then(Commands.literal("bind").executes(ctx->{
+            var p=player(ctx.getSource());
+            if(!KingdomMintService.isServerAdmin(p)){
+                reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+            var data=KingdomMintData.get(p.getServer());
+            var pos=p.blockPosition().relative(p.getDirection());
+            data.bindTreasury(p.serverLevel(),pos);
+            data.bindSource(p.serverLevel(),pos);
+            reply(ctx.getSource(),"Монетный двор Avalon: источник металла и казна привязаны к "+pos.toShortString()+".");
+            return 1;
+        }));
+        mint.then(Commands.literal("cap").then(Commands.argument("copper",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                int copper=IntegerArgumentType.getInteger(ctx,"copper");
+                boolean ok=data.setDailyCap(copper);
+                reply(ctx.getSource(),ok?("Дневной лимит выпуска: "+copper+" медных.")
+                    :"Недопустимый лимит выпуска.");
+                return ok?1:0;
+            })));
+        mint.then(Commands.literal("recipe")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("coins",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int coins=IntegerArgumentType.getInteger(ctx,"coins");
+                boolean ok=metal!=null&&data.setCoinsPerIngot(metal,coins);
+                reply(ctx.getSource(),ok?("Слиток "+metal.id()+" чеканит "+coins+" монет.")
+                    :"Неизвестный металл или недопустимое число монет.");
+                return ok?1:0;
+            }))));
+        mint.then(Commands.literal("run").executes(ctx->{
+            var p=player(ctx.getSource());
+            var data=KingdomMintData.get(p.getServer());
+            var source=KingdomMintService.targeted(p);
+            if(source==null)source=KingdomContainerAccess.resolve(p.serverLevel(),p.blockPosition());
+            var treasury=KingdomMintService.treasury(p);
+            KingdomMintService.Status status=KingdomMintService.mint(p,source,treasury);
+            reply(ctx.getSource(),KingdomMintService.message(status));
+            return status==KingdomMintService.Status.MINTED?1:0;
+        }));
+        mint.then(Commands.literal("price")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("copper",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int copper=IntegerArgumentType.getInteger(ctx,"copper");
+                boolean ok=metal!=null&&data.setPurchasePrice(metal,copper);
+                reply(ctx.getSource(),ok?("Закупка слитка "+metal.id()+": "+copper+" медных. Ноль отключает закупку.")
+                    :"Неизвестный металл или недопустимая цена.");
+                return ok?1:0;
+            }))));
+        mint.then(Commands.literal("buy")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("count",IntegerArgumentType.integer(1))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int count=IntegerArgumentType.getInteger(ctx,"count");
+                var seller=KingdomMintService.targeted(p);
+                var treasury=KingdomMintService.treasury(p);
+                KingdomMintService.PurchaseStatus status=KingdomMintService.buy(p,seller,treasury,metal,count,"");
+                reply(ctx.getSource(),KingdomMintService.message(status));
+                return status==KingdomMintService.PurchaseStatus.BOUGHT?1:0;
+            }))));
+        mint.then(Commands.literal("stats").executes(ctx->{
+            var data=KingdomMintData.get(ctx.getSource().getServer());
+            reply(ctx.getSource(),"Монетный двор Avalon: лимит "+data.dailyCap()+" медных, сегодня выпущено "
+                +data.mintedToday()+", всего "+data.totalMintedValue()+", слитков сожжено "
+                +data.totalConsumedIngots()+". Закуплено слитков "+data.totalPurchasedIngots()
+                +" на "+data.totalPurchasedCopper()+" медных. Номиналы: "+KingdomBankNetwork.denominations()+".");
+            return 1;
+        }));
+        root.then(mint);
+
+        var enterpriseCmd=Commands.literal("enterprise");
+        enterpriseCmd.then(Commands.literal("tier").executes(ctx->{
+            var p=player(ctx.getSource());
+            var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+            if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+            var data=KingdomEnterpriseTierData.get(p.getServer());
+            var tier=data.tierOf(firm.id());
+            var limits=data.limitsOf(firm.id());
+            var next=tier.next();
+            var need=next==null?null:data.requirementsFor(next);
+            reply(ctx.getSource(),"Уровень "+tier.roman()+" ("+tier.title()+"): рабочих мест "+limits.workplaces()
+                +", радиус зоны "+limits.workZoneRadius()+", склад "+limits.warehouseSlots()
+                +", оборудование "+limits.equipmentSlots()+", торговых блоков "+limits.tradeBlockSlots()
+                +(next==null?". Следующего уровня нет."
+                    :". Следующий уровень "+next.roman()+" требует настоящее здание площадью "
+                    +need.interiorArea()+" блоков, оборудования "+need.equipment()
+                    +" и контейнеров "+need.containers()+"."));
+            return 1;
+        }));
+        enterpriseCmd.then(Commands.literal("upgrade").executes(ctx->{
+            var p=player(ctx.getSource());
+            var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+            if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+            var status=KingdomEnterpriseTierData.get(p.getServer()).upgrade(p.getServer(),firm.id(),p.getUUID());
+            reply(ctx.getSource(),KingdomEnterpriseTierData.message(status));
+            return status==KingdomEnterpriseTierData.UpgradeStatus.GRANTED?1:0;
+        }));
+        enterpriseCmd.then(Commands.literal("manager")
+            .then(Commands.argument("manager",net.minecraft.commands.arguments.EntityArgument.entities())
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+                if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+                var target=net.minecraft.commands.arguments.EntityArgument.getEntity(ctx,"manager");
+                var managers=KingdomEnterpriseManagerData.get(p.getServer());
+                boolean ok=managers.appointNpc(p.getServer(),p.getUUID(),firm.id(),target.getUUID(),
+                    target.getDisplayName().getString());
+                reply(ctx.getSource(),ok?("Управляющий назначен: "+target.getDisplayName()
+                    +(target instanceof ServerPlayer?".":" (житель)."))
+                    :"Назначить управляющего может только владелец предприятия.");
+                return ok?1:0;
+            })));
+        enterpriseCmd.then(Commands.literal("manager")
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+                if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+                var managers=KingdomEnterpriseManagerData.get(p.getServer());
+                var current=managers.managerOf(firm.id());
+                if(current==null){reply(ctx.getSource(),"Управляющий не назначен.");return 0;}
+                reply(ctx.getSource(),"Управляющий: "+(managers.managerName(firm.id()).isEmpty()?current.toString()
+                    :managers.managerName(firm.id()))
+                    +(managers.managerIsNpc(p.getServer(),firm.id())?" (житель).":"."));
+                return 1;
+            }));
+        root.then(enterpriseCmd);
+
+        root.then(Commands.literal("bank").then(Commands.literal("stats").executes(ctx->{
+            var network=KingdomBankNetwork.get(ctx.getSource().getServer());
+            reply(ctx.getSource(),"Банковская сеть: банков "+network.banks().size()+", счетов "+network.accounts().size()
+                +", кредитов "+network.loans().size()+", физический резерв "+network.totalReserves()
+                +", обязательства клиентов "+network.totalClaims()+", непогашенные кредиты "
+                +network.totalOutstandingLoans()+". Номиналы: "+KingdomBankNetwork.denominations()+".");
+            return 1;
+        })));
         event.getDispatcher().register(root);
     }
 
