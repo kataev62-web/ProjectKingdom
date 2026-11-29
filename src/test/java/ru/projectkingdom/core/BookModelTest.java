@@ -11,18 +11,19 @@ class BookModelTest {
         return PlayerIdentity.create(new IdentityIds.AccountId("account"), UUID.randomUUID());
     }
 
-    @Test void bookAlwaysHasSixStableSections() {
+    @Test void bookAlwaysHasFiveStableSections() {
         var entries = BookModel.contents(player(), new BookModel.Finance(120, 450));
-        assertEquals(6, entries.size());
+        assertEquals(5, entries.size());
         assertArrayEquals(BookModel.Section.values(), entries.stream().map(BookModel.Entry::section).toArray(BookModel.Section[]::new));
     }
 
-    @Test void walletAndCapitalAreActiveWhileFutureSystemsAreVisiblePlaceholders() {
+    @Test void financeIsCombinedAndMissingQuestSourceIsExplicit() {
         var entries = BookModel.contents(player(), new BookModel.Finance(120, 450));
         assertEquals(BookModel.Status.ACTIVE, entries.get(1).status());
-        assertEquals("120", entries.get(1).summary());
+        assertEquals("120 / 450", entries.get(1).summary());
         assertEquals(BookModel.Status.ACTIVE, entries.get(2).status());
-        assertTrue(entries.subList(3, 6).stream().allMatch(entry -> entry.status() == BookModel.Status.PLACEHOLDER));
+        assertEquals(BookModel.Status.ACTIVE, entries.get(3).status());
+        assertEquals(BookModel.Status.PLACEHOLDER, entries.get(4).status());
     }
 
     @Test void financeCannotClaimLessCapitalThanBankBalance() {
