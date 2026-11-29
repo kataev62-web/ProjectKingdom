@@ -7,12 +7,12 @@ import org.junit.jupiter.api.Test;
 
 final class KingdomBookLayoutTest {
     @Test
-    void createsSixNonOverlappingNavigationTabs() {
+    void createsFiveNonOverlappingNavigationTabs() {
         var tabs = KingdomBookLayout.tabs();
 
-        assertEquals(6, tabs.size());
+        assertEquals(5, tabs.size());
         assertEquals(new KingdomBookLayout.Rect(3, 42, 25, 24), tabs.get(0));
-        assertEquals(new KingdomBookLayout.Rect(3, 182, 25, 24), tabs.get(5));
+        assertEquals(new KingdomBookLayout.Rect(3, 154, 25, 24), tabs.get(4));
         for (int i = 1; i < tabs.size(); i++) {
             assertTrue(tabs.get(i - 1).bottom() < tabs.get(i).y());
         }
