@@ -97,13 +97,20 @@ public final class KingdomGovernanceApi {
         var state = town.nation() == null ? null : KingdomStateData.get(server).stateById(town.nation());
         var taxation = KingdomStateTaxation.get(server);
         var debts = KingdomStateTaxation.get(server).debtsOf(server, townId).size();
-        UUID settlementId = directory.idAtChunk(dimensionOf(civics, townId), chunkXOf(civics, townId),
-                chunkZOf(civics, townId));
+        // The permanent identifier comes from the registry of the town itself.
+        // The chunk index is only a fallback for a settlement that is not
+        // registered yet.
+        var entry = directory.entry(townId);
+        UUID settlementId = entry != null ? entry.id()
+                : directory.idAtChunk(dimensionOf(civics, townId), chunkXOf(civics, townId),
+                        chunkZOf(civics, townId));
+        // A settlement is external when another mod owns it.
+        boolean external = entry != null && entry.source() != KingdomSettlementDirectory.Source.KINGDOM;
         return new SettlementView(townId, town.name(), town.mayor(), town.nation(),
                 state == null ? "—" : state.name(),
                 ranks.current(townId, ru.projectkingdom.settlement.KingdomSettlementGrowth.Rank.HAMLET).title(),
                 plots, ru.projectkingdom.settlement.KingdomTavernImmigration.countResidents(server, townId),
-                leases, debts, taxation.effectiveRate(server, townId), settlementId, settlementId != null);
+                leases, debts, taxation.effectiveRate(server, townId), settlementId, external);
     }
 
     /** Все поселения сервера для интерфейса. */

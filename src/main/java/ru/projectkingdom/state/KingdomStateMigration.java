@@ -12,6 +12,8 @@ import ru.projectkingdom.npc.KingdomCivicsData;
  * местах. Миграция идемпотентна: повторный запуск ничего не меняет.
  */
 public final class KingdomStateMigration {
+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+
     private KingdomStateMigration() {}
 
     /** Результат миграции. */
@@ -46,8 +48,10 @@ public final class KingdomStateMigration {
                 if (capital == null) capital = town.id();
                 if (town.mayor().equals(nation.ruler())) { capital = town.id(); break; }
             }
-            if (!states.createState(nation.id(), nation.name(), capital, nation.ruler(), "", now))
+            if (!states.createState(nation.id(), nation.name(), capital, nation.ruler(), "", now)) {
+                LOGGER.warn("Kingdom state migration: state {} ({}) was not created", nation.name(), nation.id());
                 continue;
+            }
             if (nation.ruler() != null) states.grantCitizenship(nation.id(), nation.ruler(), now);
             civics.mirrorNation(nation.id(), nation.name(), nation.ruler());
             for (var town : civics.towns()) {
@@ -76,11 +80,16 @@ public final class KingdomStateMigration {
                 break;
             }
             if (dimension == null) continue;
-            if (!directory.register(town.id(), town.name(), dimension, chunkX, chunkZ, town.id(), now))
+            if (!directory.register(town.id(), town.name(), dimension, chunkX, chunkZ, town.id(), now)) {
+                LOGGER.warn("Kingdom state migration: settlement {} ({}) was not registered", town.name(), town.id());
                 continue;
+            }
             if (town.nation() != null) directory.attachState(town.id(), town.nation());
             settlementCount++;
         }
-        return new Report(stateCount, settlementCount, borderCount);
+        Report report = new Report(stateCount, settlementCount, borderCount);
+        LOGGER.info("Kingdom state migration: {} states, {} settlements, {} border chunks",
+                stateCount, settlementCount, borderCount);
+        return report;
     }
 }
