@@ -29,7 +29,8 @@ class AvalonQuestProgressTest {
         var p = new AvalonQuestProgress();
         p.record("TAVERN_VISIT"); p.record("LAND_RENT"); p.record("SETTLEMENT_FOUNDED");
         assertEquals(COMPLETED,p.status("settlement"));
-        assertEquals(AVAILABLE,p.status("job") == LOCKED ? p.status("board") : p.status("job"));
+        assertEquals(AVAILABLE,p.status("board"));
+        assertEquals(LOCKED,p.status("job"));
         assertEquals(LOCKED,p.status("wage"));
     }
     @Test void saveRestoreAndUnknownEvents() {
