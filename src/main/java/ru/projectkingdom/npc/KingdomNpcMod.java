@@ -59,6 +59,9 @@ public final class KingdomNpcMod {
         KingdomNetwork.register();
         new KingdomFemaleOutfitSync();
         MinecraftForge.EVENT_BUS.register(new KingdomBookGuardian());
+        // The peace rules of the city territory: no hostile spawns and no
+        // attacks on players and peaceful residents inside a city.
+        MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.state.KingdomTerritoryEvents());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -392,6 +395,7 @@ public final class KingdomNpcMod {
     @SubscribeEvent
     public void commands(RegisterCommandsEvent event) {
         KingdomExpansionCommands.register(event);
+        ru.projectkingdom.state.KingdomStateCommands.register(event);
         var root = Commands.literal("knpc");
         root.then(Commands.literal("talk")
             .then(Commands.argument("id", IntegerArgumentType.integer(1))
@@ -1311,8 +1315,13 @@ public final class KingdomNpcMod {
         if (server.getTickCount() % 1200 == 0)
             ru.projectkingdom.settlement.KingdomTavernMeals.tick(server);
         // Revoke expired land access even when nobody opens the map or visits a bank.
-        if (server.getTickCount() % 1200 == 0)
+        if (server.getTickCount() % 1200 == 0) {
             KingdomCivicsData.get(server).expireDueLeases(System.currentTimeMillis());
+            // The states inherit the old kingdoms and the cities get their
+            // permanent settlement identifier. The migration runs once.
+            ru.projectkingdom.state.KingdomStateMaintenance.migrate(server);
+            ru.projectkingdom.state.KingdomStateMaintenance.service(server);
+        }
         if (server.getTickCount() % 100 == 0) KingdomCourierDispatch.tick(server);
         // Two municipal warehouses per minute at most; scans only already-loaded
         // physical containers and records informational seasonal shortages.
