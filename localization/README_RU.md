@@ -4,7 +4,7 @@ Minecraft 1.20.1, Forge 47.4.10. Ресурс-пак формата 15; не с�
 
 ## Установка
 
-Содержимое каталога Project Kingdom RU (pack.mcmeta и assets в корне) упаковать в Project_Kingdom_RU.zip. Поместить в game/resourcepacks, включить поверх остальных пакетов, выбрать русский язык. Для автоматизации использовать localization/install_ru.py; параметр --game-dir указывает реальную игровую папку, не корень лаунчера. Скрипт сохраняет порядок остальных пакетов и не изменяет JAR.
+Содержимое каталога Project Kingdom RU (pack.mcmeta и assets в корне) упаковать в Project_Kingdom_RU.zip. Поместить в game/resourcepacks, включить поверх остальных пакетов, выбрать русский язык. Для автоматизации использовать localization/install_ru.py; команда `python localization/install_ru.py install --game-dir D:/ProjectKingdom/game` указывает реальную игровую папку, не корень лаунчера. Скрипт сохраняет порядок остальных пакетов и не изменяет JAR.
 
 ## Единый словарь
 
@@ -17,3 +17,16 @@ Minecraft 1.20.1, Forge 47.4.10. Ресурс-пак формата 15; не с�
 ## Приёмка
 
 Запустить аудит по действующей папке mods, включая вложенные JAR. Проверить непереведённые/лишние ключи, форматные параметры, книги и диалоги, затем один игровой проход по NPC, складу, банку, осадам, торговле и TFC на разных масштабах GUI. Обновить набор после смены версии любого мода.
+
+## Команды
+
+```text
+python localization/install_ru.py build
+python localization/install_ru.py audit --mods D:/ProjectKingdom/game/mods --output localization-report.json
+python localization/install_ru.py install --game-dir D:/ProjectKingdom/game
+python localization/prepare_launcher.py --launcher-dir D:/ProjectKingdomLauncher
+cd localization
+python -m unittest -v test_install_ru
+```
+
+Подготовка лаунчера проверяет версию Forge и точку вставки в engine.py, добавляет пакет в assets (уже включаемый PyInstaller), затем требуется штатная пересборка EXE. Не запускать установщик параллельно с Minecraft. Для восстановления отключите пак в игре или верните резервную копию options.txt. Тесты добавлены, но не запускались в окружении Forge/Windows.
