@@ -1,0 +1,256 @@
+{
+  "status": "PASS_STATIC_ONLY",
+  "checks": [
+    "Independent base64 decoding",
+    "Fixed-Huffman DEFLATE decoding and gzip CRC32/ISIZE",
+    "NBT root and version",
+    "Palette and cell count",
+    "Exact material bills",
+    "Reserved slots empty with floor support",
+    "Non-overlapping annex offsets"
+  ],
+  "total_non_air": 22526,
+  "schematics": [
+    {
+      "file": "pk_house_l1.schem",
+      "bytes": 1126,
+      "non_air": 366
+    },
+    {
+      "file": "pk_town_hall_l1.schem",
+      "bytes": 1842,
+      "non_air": 844
+    },
+    {
+      "file": "pk_bank_l1.schem",
+      "bytes": 1600,
+      "non_air": 730
+    },
+    {
+      "file": "pk_mint_l1.schem",
+      "bytes": 1362,
+      "non_air": 512
+    },
+    {
+      "file": "pk_mint_expand_l2.schem",
+      "bytes": 1155,
+      "non_air": 372
+    },
+    {
+      "file": "pk_mint_expand_l3.schem",
+      "bytes": 1362,
+      "non_air": 512
+    },
+    {
+      "file": "pk_tavern_l1.schem",
+      "bytes": 1565,
+      "non_air": 664
+    },
+    {
+      "file": "pk_tavern_expand_l2.schem",
+      "bytes": 1126,
+      "non_air": 366
+    },
+    {
+      "file": "pk_tavern_expand_l3.schem",
+      "bytes": 1332,
+      "non_air": 506
+    },
+    {
+      "file": "pk_warehouse_l1.schem",
+      "bytes": 1713,
+      "non_air": 742
+    },
+    {
+      "file": "pk_warehouse_expand_l2.schem",
+      "bytes": 1135,
+      "non_air": 370
+    },
+    {
+      "file": "pk_warehouse_expand_l3.schem",
+      "bytes": 1344,
+      "non_air": 512
+    },
+    {
+      "file": "pk_mine_l1.schem",
+      "bytes": 1066,
+      "non_air": 514
+    },
+    {
+      "file": "pk_mine_expand_l2.schem",
+      "bytes": 923,
+      "non_air": 306
+    },
+    {
+      "file": "pk_mine_expand_l3.schem",
+      "bytes": 994,
+      "non_air": 404
+    },
+    {
+      "file": "pk_sawmill_l1.schem",
+      "bytes": 1122,
+      "non_air": 410
+    },
+    {
+      "file": "pk_sawmill_expand_l2.schem",
+      "bytes": 979,
+      "non_air": 270
+    },
+    {
+      "file": "pk_sawmill_expand_l3.schem",
+      "bytes": 1050,
+      "non_air": 338
+    },
+    {
+      "file": "pk_farm_l1.schem",
+      "bytes": 1325,
+      "non_air": 520
+    },
+    {
+      "file": "pk_farm_expand_l2.schem",
+      "bytes": 986,
+      "non_air": 272
+    },
+    {
+      "file": "pk_farm_expand_l3.schem",
+      "bytes": 1080,
+      "non_air": 346
+    },
+    {
+      "file": "pk_livestock_l1.schem",
+      "bytes": 1202,
+      "non_air": 486
+    },
+    {
+      "file": "pk_livestock_expand_l2.schem",
+      "bytes": 979,
+      "non_air": 270
+    },
+    {
+      "file": "pk_livestock_expand_l3.schem",
+      "bytes": 1050,
+      "non_air": 338
+    },
+    {
+      "file": "pk_smithy_l1.schem",
+      "bytes": 1553,
+      "non_air": 664
+    },
+    {
+      "file": "pk_smithy_expand_l2.schem",
+      "bytes": 1116,
+      "non_air": 368
+    },
+    {
+      "file": "pk_smithy_expand_l3.schem",
+      "bytes": 1320,
+      "non_air": 506
+    },
+    {
+      "file": "pk_bakery_l1.schem",
+      "bytes": 1362,
+      "non_air": 512
+    },
+    {
+      "file": "pk_bakery_expand_l2.schem",
+      "bytes": 1155,
+      "non_air": 372
+    },
+    {
+      "file": "pk_bakery_expand_l3.schem",
+      "bytes": 1362,
+      "non_air": 512
+    },
+    {
+      "file": "pk_pottery_l1.schem",
+      "bytes": 1050,
+      "non_air": 338
+    },
+    {
+      "file": "pk_pottery_expand_l2.schem",
+      "bytes": 979,
+      "non_air": 270
+    },
+    {
+      "file": "pk_pottery_expand_l3.schem",
+      "bytes": 1050,
+      "non_air": 338
+    },
+    {
+      "file": "pk_shop_l1.schem",
+      "bytes": 1332,
+      "non_air": 506
+    },
+    {
+      "file": "pk_shop_expand_l2.schem",
+      "bytes": 1126,
+      "non_air": 366
+    },
+    {
+      "file": "pk_shop_expand_l3.schem",
+      "bytes": 1332,
+      "non_air": 506
+    },
+    {
+      "file": "pk_construction_l1.schem",
+      "bytes": 1565,
+      "non_air": 664
+    },
+    {
+      "file": "pk_construction_expand_l2.schem",
+      "bytes": 1126,
+      "non_air": 366
+    },
+    {
+      "file": "pk_construction_expand_l3.schem",
+      "bytes": 1332,
+      "non_air": 506
+    },
+    {
+      "file": "pk_transport_l1.schem",
+      "bytes": 1202,
+      "non_air": 486
+    },
+    {
+      "file": "pk_transport_expand_l2.schem",
+      "bytes": 979,
+      "non_air": 270
+    },
+    {
+      "file": "pk_transport_expand_l3.schem",
+      "bytes": 1050,
+      "non_air": 338
+    },
+    {
+      "file": "pk_port_l1.schem",
+      "bytes": 1177,
+      "non_air": 714
+    },
+    {
+      "file": "pk_port_expand_l2.schem",
+      "bytes": 929,
+      "non_air": 308
+    },
+    {
+      "file": "pk_port_expand_l3.schem",
+      "bytes": 1001,
+      "non_air": 408
+    },
+    {
+      "file": "pk_barracks_l1.schem",
+      "bytes": 1842,
+      "non_air": 844
+    },
+    {
+      "file": "pk_court_l1.schem",
+      "bytes": 1565,
+      "non_air": 664
+    },
+    {
+      "file": "pk_prison_l1.schem",
+      "bytes": 1600,
+      "non_air": 730
+    }
+  ],
+  "runtime": "Not tested in Forge, WorldEdit, or a live NPC construction session"
+}
