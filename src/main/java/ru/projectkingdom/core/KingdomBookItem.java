@@ -20,16 +20,35 @@ public final class KingdomBookItem extends Item {
         if (!level.isClientSide && player instanceof ServerPlayer serverPlayer) {
             KingdomBookGuardian.bind(stack, serverPlayer.getUUID());
             BookModel.Finance finance = Stage1FinanceAdapter.snapshot(serverPlayer);
+            var identity = IdentitySavedData.get(serverPlayer.getServer()).registry().session(serverPlayer.getUUID());
+            String dynasty = identity.map(i -> "Род: " + i.dynastyId().value()).orElse("Данные рода недоступны");
+            var civics = ru.projectkingdom.npc.KingdomCivicsData.get(serverPlayer.getServer());
+            var town = civics.townOf(serverPlayer.getUUID());
+            var nation = civics.nationOf(serverPlayer.getUUID());
+            String townName = limit(town == null ? "Нет гражданства" : town.name());
+            String nationName = limit(nation == null ? "Нет гражданства" : nation.name());
+            boolean mayor = town != null && serverPlayer.getUUID().equals(town.mayor());
+            boolean ruler = nation != null && serverPlayer.getUUID().equals(nation.ruler());
+            String role = ruler && mayor ? "Правитель, глава поселения" : ruler ? "Правитель"
+                    : mayor ? "Глава поселения" : town != null ? "Житель" : "Нет должности";
             MenuProvider provider = new SimpleMenuProvider(
                     (containerId, inventory, ignored) -> new KingdomBookMenu(containerId, inventory,
-                            finance.bankBalance(), finance.totalCapital()),
+                            finance.bankBalance(), finance.totalCapital(), dynasty, townName, nationName, role),
                     Component.translatable("screen.kingdomnpc.player_book"));
             NetworkHooks.openScreen(serverPlayer, provider, buffer -> {
                 buffer.writeLong(finance.bankBalance());
                 buffer.writeLong(finance.totalCapital());
+                buffer.writeUtf(dynasty, 128);
+                buffer.writeUtf(townName, 128);
+                buffer.writeUtf(nationName, 128);
+                buffer.writeUtf(role, 128);
             });
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);
+    }
+
+    private static String limit(String text) {
+        return text.length() <= 128 ? text : text.substring(0, 127) + "…";
     }
 
     @Override public boolean isFoil(ItemStack stack) { return true; }

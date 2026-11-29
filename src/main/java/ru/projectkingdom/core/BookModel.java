@@ -8,7 +8,7 @@ import java.util.Objects;
 public final class BookModel {
     public enum Status { ACTIVE, PLACEHOLDER }
     public enum Section {
-        PLAYER("Игрок"), BANK("Банк"), CAPITAL("Капитал"), STATE("Государство"), DYNASTY("Династия"), WORLD("Мир");
+        PLAYER("Игрок"), FINANCE("Финансы"), STATE("Государство"), WORLD("Мир"), QUESTS("Задания");
         private final String title;
         Section(String title) { this.title = title; }
         public String title() { return title; }
@@ -29,10 +29,9 @@ public final class BookModel {
         Objects.requireNonNull(finance, "finance");
         return Arrays.asList(
                 new Entry(Section.PLAYER, Status.ACTIVE, player.characterId().value().toString()),
-                new Entry(Section.BANK, Status.ACTIVE, Long.toString(finance.bankBalance())),
-                new Entry(Section.CAPITAL, Status.ACTIVE, Long.toString(finance.totalCapital())),
-                new Entry(Section.STATE, Status.PLACEHOLDER, "Будет подключено на следующем этапе"),
-                new Entry(Section.DYNASTY, Status.PLACEHOLDER, "Будет подключено на следующем этапе"),
-                new Entry(Section.WORLD, Status.PLACEHOLDER, "Будет подключено на следующем этапе"));
+                new Entry(Section.FINANCE, Status.ACTIVE, finance.bankBalance() + " / " + finance.totalCapital()),
+                new Entry(Section.STATE, Status.ACTIVE, "Гражданство и должности"),
+                new Entry(Section.WORLD, Status.ACTIVE, "Карты"),
+                new Entry(Section.QUESTS, Status.PLACEHOLDER, "Источник заданий не подключён"));
     }
 }

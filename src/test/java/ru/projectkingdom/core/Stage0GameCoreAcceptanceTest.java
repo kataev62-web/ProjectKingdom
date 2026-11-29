@@ -24,7 +24,7 @@ class Stage0GameCoreAcceptanceTest {
         assertEquals(created.dynastyId(), rebound.dynastyId());
 
         var book = BookModel.contents(rebound, new BookModel.Finance(1_250, 8_000));
-        assertEquals(6, book.size());
+        assertEquals(5, book.size());
         assertEquals(BookModel.Status.ACTIVE, book.get(1).status());
         assertTrue(book.stream().anyMatch(entry -> entry.status() == BookModel.Status.PLACEHOLDER));
     }

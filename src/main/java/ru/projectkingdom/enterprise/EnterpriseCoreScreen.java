@@ -122,11 +122,12 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         if(forestButton!=null)forestButton.visible=selected==EnterpriseMenuLayout.Tab.PRODUCTION && menu.kind()==EnterpriseKind.LUMBER;
         for(Button button:mineButtons)button.visible=
             selected==EnterpriseMenuLayout.Tab.PRODUCTION
-            &&menu.kind()==EnterpriseKind.MINE&&menu.manager();
+            &&menu.kind()==EnterpriseKind.MINE&&menu.manager()
+            &&minecraft!=null&&minecraft.player!=null&&menu.owner().equals(minecraft.player.getUUID());
         for(Button b:constructionButtons)b.visible=selected==EnterpriseMenuLayout.Tab.PRODUCTION
             &&menu.kind()==EnterpriseKind.CONSTRUCTION&&menu.manager();
         boolean settings=selected==EnterpriseMenuLayout.Tab.SETTINGS&&menu.manager();if(rename!=null)rename.setVisible(settings);if(renameButton!=null)renameButton.visible=settings;if(closeButton!=null)closeButton.visible=settings;}
-    private static Item tabIcon(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->Items.BOOK;case WORKERS->Items.VILLAGER_SPAWN_EGG;case PRODUCTION->Items.IRON_PICKAXE;case STORAGE->Items.CHEST;case CASH->Items.GOLD_INGOT;case ORDERS->Items.PAPER;case SETTINGS->Items.COMPARATOR;};}
+    private static Item tabIcon(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->Items.BOOK;case WORKERS->Items.VILLAGER_SPAWN_EGG;case PRODUCTION->Items.IRON_PICKAXE;case STORAGE->Items.CHEST;case CASH->Items.GOLD_INGOT;case TRADE->Items.EMERALD;case DEVELOPMENT->Items.EXPERIENCE_BOTTLE;case ORDERS->Items.PAPER;case SETTINGS->Items.COMPARATOR;};}
     @Override protected void renderBg(GuiGraphics g,float partial,int mouseX,int mouseY){g.fill(leftPos+34,topPos+4,leftPos+imageWidth-4,topPos+imageHeight-4,EDGE);g.fill(leftPos+39,topPos+9,leftPos+imageWidth-9,topPos+imageHeight-9,PARCHMENT);g.fill(leftPos+51,topPos+42,leftPos+imageWidth-20,topPos+43,EDGE);}
     @Override protected void renderLabels(GuiGraphics g,int mouseX,int mouseY){
         if(!menu.manager()){renderVisitor(g);return;}
@@ -134,7 +135,7 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         g.drawString(font,KingdomFonts.readable(menu.enterpriseName()),54,48,INK,false);g.drawString(font,KingdomFonts.readable("Вкладка: "+title(selected)),54,64,MUTED,false);
         switch(selected){
             case INFO->{
-                line(g,"Владелец: "+menu.owner(),54,82);
+                line(g,"Роль: "+(minecraft!=null&&minecraft.player!=null&&menu.owner().equals(minecraft.player.getUUID())?"Владелец":"Управляющий"),54,82);
                 line(g,"Состояние: активно",54,98);
                 line(g,"Ядро: "+menu.enterpriseId(),54,114);
                 line(g,menu.buildingState(),54,134);
@@ -176,7 +177,9 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
                 line(g,"Учётный остаток: "+menu.cash()+" медных",54,103);
                 line(g,"Никакого отдельного кассового сундука.",54,119);
             }
-            case ORDERS->{line(g,"Только реальные сохранённые заявки и поставки.",54,90);line(g,"Удалённое создание товаров отключено.",54,108);}
+            case TRADE->{line(g,"Управление торговлей: источник данных не подключён.",54,90);}
+            case ORDERS->{line(g,"Список заказов: источник данных не подключён.",54,90);}
+            case DEVELOPMENT->{line(g,"Улучшения: источник данных не подключён.",54,90);}
             case SETTINGS->{
                 line(g,menu.manager()?"Новое название (до 48 символов):":"Управление доступно только владельцу.",54,80);
                 line(g,"Закрытие возможно после вывода денег и товаров",54,134);
@@ -247,7 +250,11 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
             }
         }
     }
-    private void line(GuiGraphics g,String text,int x,int y){g.drawString(font,KingdomFonts.readable(text),x,y,MUTED,false);}
-    private static String title(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->"Сведения";case WORKERS->"Работники";case PRODUCTION->"Производство";case STORAGE->"Склады";case CASH->"Касса";case ORDERS->"Заказы";case SETTINGS->"Настройки";};}
+    private void line(GuiGraphics g,String text,int x,int y){
+        int available=imageWidth-x-12;
+        String shown=font.width(text)>available?font.plainSubstrByWidth(text,Math.max(0,available-font.width("…")))+"…":text;
+        g.drawString(font,KingdomFonts.readable(shown),x,y,MUTED,false);
+    }
+    private static String title(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->"Сведения";case WORKERS->"Работники";case PRODUCTION->"Производство";case STORAGE->"Склад";case CASH->"Касса";case TRADE->"Торговля";case DEVELOPMENT->"Развитие";case ORDERS->"Заказы";case SETTINGS->"Настройки";};}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial){renderBackground(g);super.render(g,mouseX,mouseY,partial);renderTooltip(g,mouseX,mouseY);}
 }
