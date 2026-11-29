@@ -441,6 +441,8 @@ public final class KingdomCivicsData extends SavedData {
     public Town townOf(UUID player) { return towns.get(memberships.get(player)); }
     public Nation nationOf(UUID player) { Town t=townOf(player);return t==null?null:nations.get(t.nation()); }
     public Plot plot(ServerLevel level,BlockPos pos) { return plots.get(key(dim(level),pos.getX()>>4,pos.getZ()>>4)); }
+    /** The plot of a chunk without touching the level: the map and the state use it. */
+    public Plot plot(String dimension,int chunkX,int chunkZ) { return plots.get(key(dimension,chunkX,chunkZ)); }
     public Town foundTown(UUID mayor,String name) {
         if(mayor==null || townOf(mayor)!=null || name==null || name.isBlank() || name.length()>48)return null;
         Town t=new Town(UUID.randomUUID(),name,mayor,null,0);towns.put(t.id(),t);memberships.put(mayor,t.id());setDirty();return t;
@@ -495,6 +497,35 @@ public final class KingdomCivicsData extends SavedData {
         if(t==null||!t.mayor().equals(ruler)||t.nation()!=null||name==null||name.isBlank()||name.length()>48)return null;
         Nation n=new Nation(UUID.randomUUID(),name,ruler,0);nations.put(n.id(),n);
         towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),n.id(),t.treasury()));setDirty();return n;
+    }
+    /**
+     * Меняет государственную принадлежность города.
+     *
+     * <p>Меняется только поле государства: жители, земля, договоры и
+     * имущество города остаются нетронутыми.
+     */
+    public boolean setNation(UUID townId,UUID nationId) {
+        Town town=towns.get(townId);
+        if(town==null)return false;
+        if(nationId!=null&&!nations.containsKey(nationId))return false;
+        towns.put(townId,new Town(town.id(),town.name(),town.mayor(),nationId,town.treasury()));
+        setDirty();return true;
+    }
+    /**
+     * Зеркало государства для старых систем.
+     *
+     * <p>Идентификатор зеркала совпадает с идентификатором государства, поэтому
+     * старые ссылки на королевство остаются рабочими, а новые системы
+     * работают с теми же правами.
+     */
+    public Nation mirrorNation(UUID id,String name,UUID ruler) {
+        if(id==null||name==null||ruler==null)return null;
+        Nation existing=nations.get(id);
+        if(existing!=null)return existing;
+        Nation nation=new Nation(id,name,ruler,0);
+        nations.put(id,nation);
+        setDirty();
+        return nation;
     }
     public boolean joinNation(UUID mayor,UUID nationId) {
         Town t=townOf(mayor);
@@ -659,7 +690,7 @@ public final class KingdomCivicsData extends SavedData {
         return workerAllowed(actor,dimension,blockX>>4,blockZ>>4,action,System.currentTimeMillis())
                 || action==Action.USE && p.publicUse();
     }
-    private static KingdomCivicsData load(CompoundTag root) {
+    public static KingdomCivicsData load(CompoundTag root) {
         KingdomCivicsData d=new KingdomCivicsData();
         ListTag ts=root.getList("Towns",Tag.TAG_COMPOUND);
         for(int i=0;i<ts.size();i++){CompoundTag r=ts.getCompound(i);if(!r.hasUUID("Id")||!r.hasUUID("Mayor"))continue;
