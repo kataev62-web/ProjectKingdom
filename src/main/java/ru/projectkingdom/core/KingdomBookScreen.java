@@ -104,7 +104,11 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 wrapped(graphics, "Государство: " + menu.nation(), page, y + 66);
             }
             case WORLD -> wrapped(graphics, "Карты владений и общий атлас.", page, y + 24);
-            case QUESTS -> wrapped(graphics, "Квесты и поручения", page, y + 24);
+            case QUESTS -> {
+                wrapped(graphics, "Квесты и поручения Avalon", page, y + 24);
+                centerText(graphics, "Выполнено " + menu.completedQuests() + " из " + menu.quests().size(),
+                        center, y + 44, BURGUNDY_DARK);
+            }
         }
     }
 
@@ -131,7 +135,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 divider(graphics, page, y + 61);
                 wrapped(graphics, "Управление поселением — в ратуше. Карты доступны слева.", page, y + 70);
             }
-            case QUESTS -> wrapped(graphics, "Источник заданий не подключён. Получить список пока невозможно.", page, y);
+            case QUESTS -> renderQuests(graphics, page, y);
             case WORLD -> {
                 label(graphics, "ЗЕМЕЛЬНАЯ КАРТА", x, y);
                 wrapped(graphics, "Общий графический атлас, местоположение игрока и карты владений.", page, y + 19);
@@ -139,6 +143,30 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 wrapped(graphics, "Границы синхронизируются с сервером.", page, y + 70);
             }
         }
+    }
+
+    /** The journal of the quests of Avalon as it was sent by the server. */
+    private void renderQuests(GuiGraphics graphics, KingdomBookLayout.Rect page, int y) {
+        var quests = menu.quests();
+        if (quests.isEmpty()) {
+            wrapped(graphics, "Журнал заданий пока пуст: ни одно задание ещё не выполнено.", page, y);
+            return;
+        }
+        int line = y;
+        int shown = 0;
+        for (var quest : quests) {
+            if (shown >= 9 || line + 9 > page.bottom() - 14) break;
+            String mark = quest.completed() ? "✔ " : quest.locked() ? "· " : "▸ ";
+            int color = quest.completed() ? SUCCESS : quest.locked() ? INK_MUTED : BURGUNDY_DARK;
+            graphics.drawString(font, KingdomFonts.readable(mark + quest.title()), page.x() + 10, line, color, false);
+            line += 10;
+            shown++;
+        }
+        int done = menu.completedQuests();
+        divider(graphics, page, line + 2);
+        wrapped(graphics, "Выполнено " + done + " из " + quests.size()
+                + ". Награда отмечается в журнале: деньги выдаёт та система, которая совершила действие.",
+                page, line + 12);
     }
 
     private void renderAmount(GuiGraphics graphics, KingdomBookLayout.Rect page, int y,

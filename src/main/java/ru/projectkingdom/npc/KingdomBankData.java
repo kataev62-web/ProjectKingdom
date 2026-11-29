@@ -32,12 +32,24 @@ public final class KingdomBankData extends SavedData {
     }
     private final Map<String, UUID> branches = new LinkedHashMap<>();
     private long vault = 0;
+    /** The server of the running world. It is needed to reach the bank network. */
+    private MinecraftServer server;
     private static String location(ServerLevel level, BlockPos pos) {
         return level.dimension().location()+"|"+pos.getX()+"|"+pos.getY()+"|"+pos.getZ();
     }
     public static KingdomBankData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(KingdomBankData::load, KingdomBankData::new, KEY);
+        KingdomBankData data = server.overworld().getDataStorage().computeIfAbsent(KingdomBankData::load, KingdomBankData::new, KEY);
+        // The network of §6/§8 holds the single record of every claim. The old store needs the
+        // server to ask the network for the balance of a client.
+        data.server = server;
+        return data;
     }
+    /** The balances that are not yet part of the bank network. */
+    public java.util.Map<UUID, Long> pendingBalances(){return java.util.Collections.unmodifiableMap(accounts);}
+    /** The city bank a pending balance belongs to. */
+    public UUID homeBank(UUID owner){return accountHomes.get(owner);}
+    /** Removes a balance that was moved into the bank network. */
+    public void clearPendingBalance(UUID owner){accounts.remove(owner);}
     public boolean register(ServerLevel level, BlockPos pos, UUID owner) {
         if(owner==null || !level.hasChunkAt(pos) || !level.getBlockState(pos).is(Blocks.LODESTONE))return false;
         String key=location(level,pos);
@@ -48,7 +60,19 @@ public final class KingdomBankData extends SavedData {
         return level.hasChunkAt(pos) && level.getBlockState(pos).is(Blocks.LODESTONE)
             && branches.containsKey(location(level,pos));
     }
-    public long balance(UUID owner) {return accounts.getOrDefault(owner,0L);}
+    /**
+     * The balance of a client.
+     *
+     * <p>The bank network holds the single record of a deposit. The old store is only read
+     * when the client has no account in the network yet, so no copper is counted twice.
+     */
+    public long balance(UUID owner) {
+        if(server!=null){
+            long network=KingdomBankBridge.personalBalance(server,owner);
+            if(network>=0)return network;
+        }
+        return accounts.getOrDefault(owner,0L);
+    }
     public long vault() {return vault;}
     /** Legacy receipts are preserved here for an administrator, but never withdrawable. */
     private final Map<UUID,Long> legacyAccounts=new LinkedHashMap<>();
@@ -109,6 +133,8 @@ public final class KingdomBankData extends SavedData {
             }
         }
         admin.archiveUnbackedReserves(town);
+        // The reserve of the city bank in the network follows the administration data.
+        KingdomBankBridge.ensureCity(manager.getServer(),town);
         setDirty();
         return ReconcileStatus.DONE;
     }
@@ -220,8 +246,9 @@ public final class KingdomBankData extends SavedData {
                 ||!KingdomPhysicalCash.deposit(player,vault,amount))return false;
         if(!admin.depositBankReserve(town,amount))
             throw new IllegalStateException("Bank reserve update failed after physical deposit");
-        accounts.put(player.getUUID(),previous+amount);
         accountHomes.put(player.getUUID(),town);
+        KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),previous+amount);
+        accounts.remove(player.getUUID());
         player.getInventory().setChanged();setDirty();return true;
     }
     public boolean withdraw(ServerPlayer player,long amount) {
@@ -236,7 +263,8 @@ public final class KingdomBankData extends SavedData {
                 ||!KingdomPhysicalCash.withdraw(player,vault,amount))return false;
         if(!admin.withdrawBankReserve(town,amount))
             throw new IllegalStateException("Bank reserve update failed after physical withdrawal");
-        accounts.put(player.getUUID(),balance(player.getUUID())-amount);
+        KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),balance(player.getUUID())-amount);
+        accounts.remove(player.getUUID());
         player.getInventory().setChanged();setDirty();return true;
     }
     /** Coins physically placed in the bank but not booked to any citizen/city.
@@ -308,7 +336,8 @@ public final class KingdomBankData extends SavedData {
                 throw new IllegalStateException("Bank transfer compensation failed");
             return false;
         }
-        accounts.put(player.getUUID(),next.personal());
+        KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),next.personal());
+        accounts.remove(player.getUUID());
         setDirty();
         return true;
     }
@@ -413,6 +442,11 @@ public final class KingdomBankData extends SavedData {
             throw new IllegalStateException("Bank lease reserve update failed after payment");
         accounts.put(recipient,prior+amount);
         accountHomes.put(recipient,bank);
+        KingdomBankBridge.setPersonal(payer.getServer(),bank,recipient,prior+amount);
+        accounts.remove(recipient);
+        // The lease was paid with real coins, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(payer,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.LAND_RENT);
         payer.getInventory().setChanged();setDirty();return true;
     }
     /** Settle an assessed rent debt using coins presented at a real bank branch.
@@ -447,6 +481,8 @@ public final class KingdomBankData extends SavedData {
             throw new IllegalStateException("Bank debt reserve update failed after payment");
         accounts.put(landlord,previous+amount);
         accountHomes.put(landlord,bank);
+        KingdomBankBridge.setPersonal(payer.getServer(),bank,landlord,previous+amount);
+        accounts.remove(landlord);
         payer.getInventory().setChanged();setDirty();return true;
     }
     /** Buyer brings coins to a real bank counter. Seller receives a backed deposit receipt. */
@@ -482,6 +518,8 @@ public final class KingdomBankData extends SavedData {
             throw new IllegalStateException("Bank land reserve update failed after payment");
         accounts.put(seller,previous+amount);
         accountHomes.put(seller,bank);
+        KingdomBankBridge.setPersonal(buyer.getServer(),bank,seller,previous+amount);
+        accounts.remove(seller);
         buyer.getInventory().setChanged();setDirty();return true;
     }
     /** A bank branch must actually exist within interaction distance. */

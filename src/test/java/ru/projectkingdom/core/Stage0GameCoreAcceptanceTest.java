@@ -23,10 +23,11 @@ class Stage0GameCoreAcceptanceTest {
         assertEquals(created.characterId(), rebound.characterId());
         assertEquals(created.dynastyId(), rebound.dynastyId());
 
-        var book = BookModel.contents(rebound, new BookModel.Finance(1_250, 8_000));
+        var book = BookModel.contents(rebound, new BookModel.Finance(1_250, 8_000), new BookModel.Quests(3, 33));
         assertEquals(5, book.size());
         assertEquals(BookModel.Status.ACTIVE, book.get(1).status());
-        assertTrue(book.stream().anyMatch(entry -> entry.status() == BookModel.Status.PLACEHOLDER));
+        // Every section of the book is connected now, so no placeholder is left.
+        assertTrue(book.stream().allMatch(entry -> entry.status() == BookModel.Status.ACTIVE));
     }
 
     @Test void unavailableFutureSystemsDegradeWithoutBlockingCoreAdmission() {

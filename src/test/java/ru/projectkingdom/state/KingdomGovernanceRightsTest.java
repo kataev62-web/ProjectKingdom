@@ -63,6 +63,29 @@ class KingdomGovernanceRightsTest {
                 KingdomGovernanceRights.Permission.MANAGE_TREASURY));
     }
 
+    @Test void theLawMayForbidTheDelegationOfPower() {
+        var states = new KingdomStateData();
+        UUID state = UUID.randomUUID();
+        UUID ruler = UUID.randomUUID();
+        UUID chancellor = UUID.randomUUID();
+        states.createState(state, "Север", null, ruler, "", 1L);
+        states.grantCitizenship(state, chancellor, 2L);
+        states.appointOffice(state, KingdomStateData.Office.CHANCELLOR, chancellor, 3L);
+
+        // По умолчанию чиновник не передаёт полномочия дальше.
+        assertFalse(KingdomGovernanceRights.mayState(states, chancellor, state,
+                KingdomGovernanceRights.Permission.APPOINT_OFFICIALS),
+                "без закона делегировать полномочия нельзя");
+        // Своя компетенция чиновника при этом остаётся.
+        assertTrue(KingdomGovernanceRights.mayState(states, chancellor, state,
+                KingdomGovernanceRights.Permission.MANAGE_CITIZENSHIP));
+
+        states.setLaw(state, KingdomStateLaws.Law.ADMIN_POWERS, "DELEGATED", 4L);
+        assertTrue(KingdomGovernanceRights.mayState(states, chancellor, state,
+                KingdomGovernanceRights.Permission.APPOINT_OFFICIALS),
+                "закон DELEGATED разрешает делегирование");
+    }
+
     @Test void theMayorAndTheFounderManageTheLandOfTheCity() {
         var civics = new KingdomCivicsData();
         var administration = new KingdomAdministrationData();

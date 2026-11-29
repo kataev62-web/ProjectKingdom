@@ -23,6 +23,8 @@ public final class KingdomBankNetwork extends SavedData {
     private final Map<String, BankLedger.Bank> banks = new LinkedHashMap<>();
     private final Map<String, BankLedger.Account> accounts = new LinkedHashMap<>();
     private final Map<String, BankLedger.Loan> loans = new LinkedHashMap<>();
+    /** The personal account of a client, by owner. Rebuilt on every change. */
+    private final Map<UUID, String> personalIndex = new LinkedHashMap<>();
 
     public KingdomBankNetwork() {}
 
@@ -45,7 +47,25 @@ public final class KingdomBankNetwork extends SavedData {
         accounts.putAll(state.accounts());
         loans.clear();
         loans.putAll(state.loans());
+        rebuildIndex();
         setDirty();
+    }
+
+    /** Rebuilds the lookup of personal accounts after a change. */
+    private void rebuildIndex() {
+        personalIndex.clear();
+        for (BankLedger.Account account : accounts.values()) {
+            if (account.kind() != BankLedger.AccountKind.PERSONAL) continue;
+            if (account.owner() == null) continue;
+            personalIndex.put(account.owner(), account.id());
+        }
+    }
+
+    /** The personal account of a client, or null when the client has none. */
+    public BankLedger.Account personalAccount(UUID owner) {
+        if (owner == null) return null;
+        String id = personalIndex.get(owner);
+        return id == null ? null : accounts.get(id);
     }
 
     /** Runs one ledger operation and stores the result only when it committed. */
@@ -149,6 +169,7 @@ public final class KingdomBankNetwork extends SavedData {
                     Math.max(0, entry.getLong("IssuedDay")), Math.max(0, entry.getLong("Collateral")),
                     entry.getString("CollateralRef"), repaid, status));
         }
+        data.rebuildIndex();
         return data;
     }
 

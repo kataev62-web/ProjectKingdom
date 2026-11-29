@@ -62,6 +62,8 @@ public final class KingdomNpcMod {
         // The peace rules of the city territory: no hostile spawns and no
         // attacks on players and peaceful residents inside a city.
         MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.state.KingdomTerritoryEvents());
+        // A sign in a plot opens the land desk of that plot.
+        MinecraftForge.EVENT_BUS.register(new KingdomLandSignHandler());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -1096,11 +1098,27 @@ public final class KingdomNpcMod {
         root.then(enterpriseCmd);
 
         root.then(Commands.literal("bank").then(Commands.literal("stats").executes(ctx->{
-            var network=KingdomBankNetwork.get(ctx.getSource().getServer());
+            var server=ctx.getSource().getServer();
+            // The report must show the real numbers, so the network is refreshed first.
+            KingdomBankBridge.importLegacy(server);
+            KingdomBankBridge.syncEnterprises(server);
+            KingdomBankBridge.syncSovereign(server);
+            var network=KingdomBankNetwork.get(server);
+            var admin=ru.projectkingdom.administration.KingdomAdministrationData.get(server);
+            long cities=0,deposits=0,treasuries=0,firms=0,firmCash=0;
+            for(var town:KingdomCivicsData.get(server).towns()){
+                cities++;
+                deposits+=admin.bankReserve(town.id());
+                treasuries+=admin.treasuryReserve(town.id());
+            }
+            for(var firm:KingdomEnterpriseData.get(server).all()){firms++;firmCash+=firm.cash();}
             reply(ctx.getSource(),"Банковская сеть: банков "+network.banks().size()+", счетов "+network.accounts().size()
                 +", кредитов "+network.loans().size()+", физический резерв "+network.totalReserves()
                 +", обязательства клиентов "+network.totalClaims()+", непогашенные кредиты "
-                +network.totalOutstandingLoans()+". Номиналы: "+KingdomBankNetwork.denominations()+".");
+                +network.totalOutstandingLoans()+".");
+            reply(ctx.getSource(),"Города: "+cities+", вклады жителей "+deposits+", казна поселений "+treasuries
+                +". Предприятия: "+firms+", их кассы "+firmCash+". Казна Avalon: "
+                +KingdomBankBridge.sovereignReserve(server)+". Номиналы: "+KingdomBankNetwork.denominations()+".");
             return 1;
         })));
         event.getDispatcher().register(root);
@@ -1321,6 +1339,13 @@ public final class KingdomNpcMod {
             // permanent settlement identifier. The migration runs once.
             ru.projectkingdom.state.KingdomStateMaintenance.migrate(server);
             ru.projectkingdom.state.KingdomStateMaintenance.service(server);
+        }
+        // The bank network takes over the claims of the old city bank and mirrors
+        // the enterprises and the mint of Avalon. The move is idempotent.
+        if (server.getTickCount() % 200 == 0) {
+            KingdomBankBridge.importLegacy(server);
+            KingdomBankBridge.syncEnterprises(server);
+            KingdomBankBridge.syncSovereign(server);
         }
         if (server.getTickCount() % 100 == 0) KingdomCourierDispatch.tick(server);
         // Two municipal warehouses per minute at most; scans only already-loaded

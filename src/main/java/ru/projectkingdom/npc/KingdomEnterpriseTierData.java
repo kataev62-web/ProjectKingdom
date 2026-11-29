@@ -152,6 +152,9 @@ public final class KingdomEnterpriseTierData extends SavedData {
 
         tiers.put(enterprise, next);
         setDirty();
+        // The new level is really granted, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server, actor,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.ENTERPRISE_UPGRADED);
         return UpgradeStatus.GRANTED;
     }
 

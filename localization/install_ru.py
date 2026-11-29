@@ -10,6 +10,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 PACK = ROOT / "Project Kingdom RU"
+# The translations of the mod itself: the pack takes them from the sources of the mod.
+MOD_LANG = ROOT.parent / "src" / "main" / "resources" / "assets" / "kingdomnpc" / "lang"
 NAME = "Project_Kingdom_RU.zip"
 LANG = re.compile(r"^assets/([^/]+)/lang/(en_us|ru_ru)\.json$")
 FMT = re.compile(r"%(?:([1-9]\d*)\$)?([sdif])|%%|%n")
@@ -59,6 +61,11 @@ def build(destination):
             for p in sorted(PACK.rglob("*")):
                 if p.is_file():
                     z.write(p, p.relative_to(PACK).as_posix())
+            # The translations of the mod itself live in the sources of the mod.
+            # The pack takes them from there, so the two copies can never disagree.
+            for p in sorted(MOD_LANG.glob("*.json")):
+                if p.is_file():
+                    z.write(p, ("assets/kingdomnpc/lang/" + p.name).replace("\\", "/"))
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)

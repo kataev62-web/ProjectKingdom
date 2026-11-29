@@ -25,8 +25,16 @@ public final class KingdomEnterprisePayrollData extends SavedData {
     public Employment contract(UUID firm,UUID worker){return entries.get(key(firm,worker));}
     /** Owner may hire a real player UUID or a registered NPC UUID (NPC identity must be validated upstream). */
     public boolean hire(MinecraftServer server,UUID owner,UUID enterprise,UUID worker,long rate){
-        var firm=KingdomEnterpriseData.get(server).find(enterprise);
-        if(firm==null || !firm.owner().equals(owner) || worker==null || worker.equals(owner) || rate<1 || rate>10000)return false;
+        var businesses=KingdomEnterpriseData.get(server);
+        var firm=businesses.find(enterprise);
+        // The owner and the appointed manager of §13 may hire.
+        if(firm==null || !businesses.mayManage(owner,enterprise) || worker==null || worker.equals(owner) || rate<1 || rate>10000)return false;
+        // The level of the enterprise limits the number of workplaces (§18).
+        int limit=KingdomEnterpriseTierData.get(server).limitsOf(enterprise).workplaces();
+        int used=0;
+        for(Employment e:entries.values())
+            if(e.enterprise().equals(enterprise)&&e.active())used++;
+        if(used>=limit)return false;
         long day=Math.max(0,server.overworld().getDayTime()/24000L);
         Employment old=entries.get(key(enterprise,worker));
         if(old!=null && old.active()){
@@ -41,12 +49,17 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         var job=KingdomNpcData.get(server).workers.values().stream()
             .filter(w->worker.equals(w.entityId)).map(w->w.job).findFirst().orElse("free");
         KingdomResidentDevelopment.get(server).recordCareer(worker,day,job,enterprise);
-        setDirty();return true;
+        setDirty();
+        // A real labour contract was concluded, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,owner,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.NPC_HIRED);
+        return true;
     }
     public boolean dismiss(MinecraftServer server,UUID owner,UUID enterprise,UUID worker){
-        var firm=KingdomEnterpriseData.get(server).find(enterprise);
+        var businesses=KingdomEnterpriseData.get(server);
+        var firm=businesses.find(enterprise);
         Employment c=entries.get(key(enterprise,worker));
-        if(firm==null || !firm.owner().equals(owner) || c==null || !c.active())return false;
+        if(firm==null || !businesses.mayManage(owner,enterprise) || c==null || !c.active())return false;
         accrue(server,enterprise,worker);c=entries.get(key(enterprise,worker));
         entries.put(key(enterprise,worker),new Employment(enterprise,worker,0,c.lastDay(),c.owed(),false));setDirty();return true;
     }
@@ -218,6 +231,9 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         inv.setChanged();
         KingdomNpcData.get(payer.getServer()).setDirty();
         setDirty();
+        // The wage was paid with real coins from the employer, so the journal records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(payer.getServer(),payer.getUUID(),
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.NPC_WAGE_PAID);
         return new ManualNpcPayment(paid,"Выплачено "+paid+" медных настоящими монетами. Остаток долга: "
                 +updated.owed()+".");
     }

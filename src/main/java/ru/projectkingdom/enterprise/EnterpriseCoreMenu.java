@@ -83,25 +83,26 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
     private final Inventory inventory;private final BlockPos corePos;private final UUID enterpriseId;private final EnterpriseKind kind;
     private final String enterpriseName;private final UUID owner;private final long cash;private final int workers;private final long debt;
     private final String cashboxState,rawState,finishedState,buildingState,mineSummary;private final boolean manager;
+    private final String development;
 
     public EnterpriseCoreMenu(int id,Inventory inventory,FriendlyByteBuf buffer){
         this(id,inventory,buffer.readBlockPos(),buffer.readUUID(),EnterpriseKind.byId(buffer.readUtf(24)),buffer.readUtf(48),
                 buffer.readUUID(),buffer.readLong(),buffer.readInt(),buffer.readLong(),buffer.readUtf(96),buffer.readUtf(96),buffer.readUtf(96),buffer.readBoolean(),
                 readOffers(buffer),buffer.readVarInt(),buffer.readUtf(32),buffer.readBoolean(),
                 readStockLines(buffer),readStockLines(buffer),buffer.readUtf(180),
-                buffer.readUtf(180));
+                buffer.readUtf(180),buffer.readUtf(180));
     }
     private EnterpriseCoreMenu(int id,Inventory inventory,BlockPos pos,UUID enterprise,EnterpriseKind kind,String name,UUID owner,
                                long cash,int workers,long debt,String cashbox,String raw,String finished,boolean manager,
                                List<ShopOffer> offers,int applications,String firstApplicant,boolean applied,
                                List<StockLine> rawStocks,List<StockLine> finishedStocks,
-                               String buildingState,String mineSummary){
+                               String buildingState,String mineSummary,String development){
         super(KingdomEnterpriseRegistry.CORE_MENU.get(),id);this.inventory=inventory;this.corePos=pos;this.enterpriseId=enterprise;this.kind=kind;
         this.enterpriseName=name;this.owner=owner;this.cash=cash;this.workers=workers;this.debt=debt;
         this.cashboxState=cashbox;this.rawState=raw;this.finishedState=finished;this.manager=manager;
         this.publicOffers=List.copyOf(offers);this.applications=applications;this.firstApplicant=firstApplicant;this.applied=applied;
         this.rawStocks=List.copyOf(rawStocks);this.finishedStocks=List.copyOf(finishedStocks);
-        this.buildingState=buildingState;this.mineSummary=mineSummary;
+        this.buildingState=buildingState;this.mineSummary=mineSummary;this.development=development;
     }
     private static List<ShopOffer> readOffers(FriendlyByteBuf buffer) {
         int size=Math.min(4,Math.max(0,buffer.readVarInt()));
@@ -157,12 +158,14 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
                 :"";
         final String mineSummary=manager&&core.kind()==EnterpriseKind.MINE
             ?mineSummary(player.getServer(),firm.id()):"";
+        // The level of §18 and the manager of §13 are real data, so the tab is not a stub.
+        final String development=manager?development(player.getServer(),firm.id(),workerCount):"";
         NetworkHooks.openScreen(player,new MenuProvider(){
             @Override public Component getDisplayName(){return Component.literal(firm.name());}
             @Override public AbstractContainerMenu createMenu(int id,Inventory inv,Player ignored){
                 return new EnterpriseCoreMenu(id,inv,core.getBlockPos(),firm.id(),core.kind(),firm.name(),
                     firm.owner(),visibleCash,workerCount,visibleDebt,cashState,rawState,finishedState,manager,
-                    offers,count,applicant,applied,rawInventory,finishedInventory,actualBuilding,mineSummary);
+                    offers,count,applicant,applied,rawInventory,finishedInventory,actualBuilding,mineSummary,development);
             }
         },buffer->{
             buffer.writeBlockPos(core.getBlockPos());buffer.writeUUID(firm.id());
@@ -178,7 +181,20 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
             writeStockLines(buffer,rawInventory);writeStockLines(buffer,finishedInventory);
             buffer.writeUtf(actualBuilding,180);
             buffer.writeUtf(mineSummary,180);
+            buffer.writeUtf(development,180);
         });
+    }
+    /** The level of the enterprise, its limits and the appointed manager (§13, §18). */
+    private static String development(net.minecraft.server.MinecraftServer server,UUID enterprise,int workers){
+        var tiers=ru.projectkingdom.npc.KingdomEnterpriseTierData.get(server);
+        var tier=tiers.tierOf(enterprise);
+        var limits=tiers.limitsOf(tier);
+        var manager=ru.projectkingdom.npc.KingdomEnterpriseManagerData.get(server);
+        String name=manager.managerName(enterprise);
+        String who=name.isEmpty()?"управляющий не назначен":"управляющий: "+name;
+        return "Уровень "+tier.roman()+" — "+tier.title()+"; рабочих мест "+limits.workplaces()
+                +" (занято "+workers+"), склад "+limits.warehouseSlots()+", оборудование "+limits.equipmentSlots()
+                +", торговых блоков "+limits.tradeBlockSlots()+"; "+who;
     }
     private static String mineSummary(net.minecraft.server.MinecraftServer server,UUID id){
         var settings=ru.projectkingdom.npc.KingdomMineSettings.get(server);
@@ -199,6 +215,8 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
     public UUID owner(){return owner;}public long cash(){return cash;}public int workers(){return workers;}public long debt(){return debt;}
     public String cashboxState(){return cashboxState;}public String rawState(){return rawState;}public String finishedState(){return finishedState;}
     public String buildingState(){return buildingState;}public String mineSummary(){return mineSummary;}
+    /** The level of the enterprise and its appointed manager. */
+    public String development(){return development;}
     public boolean manager(){return manager;}
     public List<ShopOffer> publicOffers(){return publicOffers;}
     public int applications(){return applications;}

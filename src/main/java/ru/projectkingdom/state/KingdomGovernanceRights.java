@@ -130,9 +130,10 @@ public final class KingdomGovernanceRights {
         if (office != null && actor.equals(office.holder())) {
             // The law of the state may narrow the delegation of power.
             String value = states.lawValue(stateId, KingdomStateLaws.Law.ADMIN_POWERS);
-            if ("OFFICE_ONLY".equals(value)) return true;
             if ("DELEGATED".equals(value)) return true;
-            return true;
+            // Under RULER_ONLY and OFFICE_ONLY the official keeps his own competence
+            // but may not appoint other officials.
+            return permission != Permission.APPOINT_OFFICIALS;
         }
         return false;
     }

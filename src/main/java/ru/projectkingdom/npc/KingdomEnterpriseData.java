@@ -41,6 +41,8 @@ public final class KingdomEnterpriseData extends SavedData {
     public record Trade(UUID id, UUID offer, UUID buyer, UUID seller, int count, long copper, TradeState state) {}
 
     private final Map<UUID, Enterprise> firms = new LinkedHashMap<>();
+    /** The server of the running world. It is needed for the journal of Avalon. */
+    private MinecraftServer server;
     /** Durable audit trail. Closing never erases a business ID or historical trades. */
     public record ClosedBusiness(UUID id,UUID owner,String name,long gameDay) {}
     private final Map<UUID,ClosedBusiness> closedBusinesses=new LinkedHashMap<>();
@@ -301,6 +303,7 @@ public final class KingdomEnterpriseData extends SavedData {
 
     public static KingdomEnterpriseData get(MinecraftServer server) {
         KingdomEnterpriseData data = server.overworld().getDataStorage().computeIfAbsent(KingdomEnterpriseData::load, KingdomEnterpriseData::new, KEY);
+        data.server = server;
         data.connectJournal(server);
         return data;
     }
@@ -340,7 +343,12 @@ public final class KingdomEnterpriseData extends SavedData {
     public EnterpriseKind kind(UUID enterprise){return kinds.getOrDefault(enterprise,EnterpriseKind.LEGACY);}
     public EnterpriseCoreBinding core(UUID enterprise){return cores.get(enterprise);}
     public boolean mayManage(UUID actor,UUID enterprise){
-        Enterprise firm=firms.get(enterprise);return actor!=null&&firm!=null&&firm.owner().equals(actor);
+        Enterprise firm=firms.get(enterprise);
+        if(actor==null||firm==null)return false;
+        if(firm.owner().equals(actor))return true;
+        // The appointed manager of §13 acts for the enterprise like the owner does.
+        if(server==null)return false;
+        return KingdomEnterpriseManagerData.get(server).mayAct(server,actor,enterprise);
     }
     public EnterpriseActivation activateCore(UUID actor,UUID enterprise,EnterpriseKind kind,String dimension,long packedPos){
         Enterprise firm=firms.get(enterprise);
@@ -353,7 +361,11 @@ public final class KingdomEnterpriseData extends SavedData {
         for(EnterpriseCoreBinding other:cores.values())if(other.active()&&other.dimension().equals(dimension)
                 &&other.packedPos()==packedPos&&!other.enterpriseId().equals(enterprise))return EnterpriseActivation.INVALID_LOCATION;
         cores.put(enterprise,new EnterpriseCoreBinding(enterprise,firm.owner(),kind,dimension,packedPos,true));
-        setDirty();return EnterpriseActivation.ACTIVATED;
+        setDirty();
+        // The enterprise really started, so the journal of Avalon records it.
+        if(server!=null)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,actor,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.ENTERPRISE_REGISTERED);
+        return EnterpriseActivation.ACTIVATED;
     }
     /**
      * Heal a legacy/stale active marker only when its former chunk is loaded

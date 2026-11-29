@@ -2,6 +2,7 @@ package ru.projectkingdom.quest;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -25,6 +26,18 @@ public final class AvalonQuestHooks {
     /** Вызывать после подтверждения права, реального действия и, для WAGE_PAID, расчёта. */
     public static boolean recordVerified(ServerPlayer player, Fact fact) {
         return AvalonQuestData.get(server(player)).record(player.getUUID(), Objects.requireNonNull(fact).name());
+    }
+    /**
+     * Записывает факт игроку по идентификатору, если он сейчас в сети.
+     *
+     * <p>Нужен там, где действие совершает сервер, а игрок известен только по UUID.
+     * Факт не подтверждается, если игрока нет: журнал не должен расти в офлайне.
+     */
+    public static boolean recordVerified(MinecraftServer server, UUID player, Fact fact) {
+        if (server == null || player == null || fact == null || !server.isSameThread()) return false;
+        ServerPlayer online = server.getPlayerList().getPlayer(player);
+        if (online == null) return false;
+        return AvalonQuestData.get(server).record(player, fact.name());
     }
     /** Только данные собственного журнала; пакет синхронизации реализуется вкладкой книги. */
     public static List<AvalonQuestProgress.Entry> snapshot(ServerPlayer player) {

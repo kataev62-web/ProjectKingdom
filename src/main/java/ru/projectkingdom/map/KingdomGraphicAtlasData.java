@@ -116,7 +116,7 @@ public final class KingdomGraphicAtlasData {
         var terrain = KingdomAtlasTerrainCache.get(player.getServer())
                 .view(player.serverLevel(), centerX, centerZ, scale);
         var projected = project(requestId, centerX, centerZ, scale, layer, dimension,
-                ownId, civic, businesses, planned, terrain);
+                ownId, civic, businesses, planned, terrain, stateNames(player.getServer()));
         // UI names grow naturally without renaming the actual Town key.
         java.util.Map<String,String> labels=new java.util.HashMap<>();
         var buildings=ru.projectkingdom.npc.KingdomConstructionData.get(player.getServer());
@@ -155,6 +155,30 @@ public final class KingdomGraphicAtlasData {
                                    KingdomCivicsData civic, Collection<Business> businesses,
                                    Collection<KingdomExpansionPlans.Cell> plan,
                                    Collection<KingdomAtlasTerrain.Cell> terrainCells) {
+        return project(requestId, centerX, centerZ, scale, layer, dimension, ownTown,
+                civic, businesses, plan, terrainCells, Map.of());
+    }
+
+    /**
+     * The names of the states of the real registry.
+     *
+     * <p>The old registry keeps a mirror of the states for the old menus. The atlas shows the
+     * names of the real states, so the map and the state system never disagree.
+     */
+    public static Map<UUID,String> stateNames(net.minecraft.server.MinecraftServer server) {
+        Map<UUID,String> names=new HashMap<>();
+        for(var state:ru.projectkingdom.state.KingdomStateData.get(server).states())
+            names.put(state.id(),state.name());
+        return names;
+    }
+
+    /** Terrain cells are optional and always sampled from already-loaded chunks. */
+    public static Snapshot project(int requestId, int centerX, int centerZ, int scale,
+                                   Layer layer, String dimension, UUID ownTown,
+                                   KingdomCivicsData civic, Collection<Business> businesses,
+                                   Collection<KingdomExpansionPlans.Cell> plan,
+                                   Collection<KingdomAtlasTerrain.Cell> terrainCells,
+                                   Map<UUID,String> stateNames) {
         if (!supportedScale(scale) || layer == null || dimension == null)
             throw new IllegalArgumentException("Unsupported atlas request");
         long startX = (long)centerX - (COLUMNS / 2L) * scale;
@@ -163,6 +187,8 @@ public final class KingdomGraphicAtlasData {
         Arrays.setAll(cells, unused -> new MutableTile());
         Map<UUID, String> nationNames = new HashMap<>();
         for (var nation : civic.nations()) nationNames.put(nation.id(), nation.name());
+        // The real state names win over the mirror of the old registry.
+        if (stateNames != null) nationNames.putAll(stateNames);
         for (var plot : civic.mapPlots(dimension)) {
             int idx = index(plot.x(), plot.z(), startX, startZ, scale);
             if (idx < 0) continue;

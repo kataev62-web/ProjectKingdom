@@ -248,8 +248,11 @@ public final class BankLedger {
 
     /**
      * Grants a credit contract. The principal comes from money the bank really holds, so a
-     * bank can never lend value it does not have. The borrower receives a claim that is
-     * backed by the bank's reserve.
+     * bank can never lend value it does not have.
+     *
+     * <p>The claim of the borrower does NOT grow: the borrower receives real coins, not a
+     * promise. A promise added to a claim without coins is money out of thin air, so the loan
+     * is a receivable of the bank and lives in the contract.
      */
     public static Result grantLoan(State state, String bankId, String loanId, String borrowerAccountId,
                                     long principal, long interestBps, long termDays, long day,
@@ -265,6 +268,8 @@ public final class BankLedger {
         if (bank == null) return Result.no(state, Reason.NO_SUCH_BANK);
         if (bank.failed()) return Result.no(state, Reason.BANK_FAILED);
         if (bank.reserveCopper() < principal) return Result.no(state, Reason.NO_PHYSICAL_RESERVE);
+        // Coins that are already lent out are not free a second time.
+        if (availableForLoan(state, bankId) < principal) return Result.no(state, Reason.NO_PHYSICAL_RESERVE);
         Account borrower = state.account(borrowerAccountId);
         if (borrower == null) return Result.no(state, Reason.NO_SUCH_ACCOUNT);
         if (!borrower.bankId().equals(bankId)) return Result.no(state, Reason.NOT_AUTHORIZED);
@@ -274,15 +279,31 @@ public final class BankLedger {
                 collateralCopper, collateralRef, 0L, LoanStatus.ACTIVE);
         Map<String, Loan> loans = new LinkedHashMap<>(state.loans());
         loans.put(loanId, loan);
-        Map<String, Account> accounts = new LinkedHashMap<>(state.accounts());
-        accounts.put(borrowerAccountId, borrower.credited(principal));
-        // The principal leaves the bank's reserve and becomes the borrower's claim.
+        // The principal leaves the physical reserve of the bank: the coins reach the borrower.
         Map<String, Bank> banks = new LinkedHashMap<>(state.banks());
         banks.put(bankId, bank.withReserve(Math.subtractExact(bank.reserveCopper(), principal)));
-        return Result.ok(new State(banks, accounts, loans));
+        return Result.ok(new State(banks, state.accounts(), loans));
     }
 
-    /** Partial or full repayment. A loan may always be repaid early. */
+    /**
+     * The coins a bank may still lend.
+     *
+     * <p>A granted loan already took its coins out of the reserve, so the coins of a loan can
+     * never be lent a second time. What the bank may lend is exactly the copper it still
+     * holds.
+     */
+    public static long availableForLoan(State state, String bankId) {
+        Bank bank = state == null ? null : state.bank(bankId);
+        return bank == null ? 0L : bank.reserveCopper();
+    }
+
+    /**
+     * Partial or full repayment. A loan may always be repaid early.
+     *
+     * <p>The caller moves the coins back into the vault at the same moment. The claim of the
+     * borrower is not touched: the money came from the purse of the borrower, not from the
+     * account of the bank.
+     */
     public static Result repayLoan(State state, String loanId, long copper) {
         if (state == null || loanId == null || copper <= 0 || copper > MAX) {
             return Result.no(state, Reason.AMOUNT_INVALID);
@@ -292,31 +313,13 @@ public final class BankLedger {
         if (loan.closed()) return Result.no(state, Reason.LOAN_CLOSED);
         if (copper > loan.outstanding()) return Result.no(state, Reason.INSUFFICIENT_FUNDS);
 
-        Map<String, Account> accounts = new LinkedHashMap<>(state.accounts());
-        Account borrower = null;
-        String borrowerId = null;
-        for (Map.Entry<String, Account> entry : accounts.entrySet()) {
-            if (entry.getValue().kind() != AccountKind.PERSONAL && entry.getValue().kind() != AccountKind.ENTERPRISE
-                    && entry.getValue().kind() != AccountKind.CITY && entry.getValue().kind() != AccountKind.STATE) {
-                continue;
-            }
-            if (loan.borrower().equals(entry.getValue().owner())) {
-                borrower = entry.getValue();
-                borrowerId = entry.getKey();
-                break;
-            }
-        }
-        if (borrower == null) return Result.no(state, Reason.NO_SUCH_ACCOUNT);
-        if (borrower.balanceCopper() < copper) return Result.no(state, Reason.INSUFFICIENT_FUNDS);
-
-        accounts.put(borrowerId, borrower.debited(copper));
         Map<String, Loan> loans = new LinkedHashMap<>(state.loans());
         loans.put(loanId, loan.repaid(copper));
         // Repaid money returns to the bank's physical reserve.
         Map<String, Bank> banks = new LinkedHashMap<>(state.banks());
         Bank bank = state.bank(loan.bankId());
         if (bank != null) banks.put(bank.id(), bank.withReserve(Math.addExact(bank.reserveCopper(), copper)));
-        return Result.ok(new State(banks, accounts, loans));
+        return Result.ok(new State(banks, state.accounts(), loans));
     }
 
     /**

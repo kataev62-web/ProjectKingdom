@@ -167,6 +167,8 @@ public final class KingdomMintService {
             if (metal != null) consumed.put(metal, entry.getValue());
         }
         data.record(day, operator.getUUID(), consumed, minted, plan.mintedValueCopper());
+        // The reserve of the sovereign in the bank network follows the real coins.
+        KingdomBankBridge.syncSovereign(operator.getServer());
         KingdomServerAdminData.get(operator.getServer())
                 .record(operator.getUUID(), "mint " + plan.mintedValueCopper() + " copper");
         return Status.MINTED;
@@ -245,6 +247,8 @@ public final class KingdomMintService {
 
         long day = operator.serverLevel().getDayTime() / 24000L;
         data.recordPurchase(day, operator.getUUID(), metal, plan.ingots(), plan.paymentCopper(), sellerLabel);
+        // The reserve of the sovereign in the bank network follows the real coins.
+        KingdomBankBridge.syncSovereign(operator.getServer());
         KingdomServerAdminData.get(operator.getServer()).record(operator.getUUID(),
                 "mint purchase " + plan.ingots() + " " + metal.id() + " for " + plan.paymentCopper() + " copper");
         return PurchaseStatus.BOUGHT;

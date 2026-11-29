@@ -113,17 +113,34 @@ final class BankLedgerTest {
         assertEquals(BankLedger.Reason.NO_PHYSICAL_RESERVE, refused.reason());
     }
 
-    @Test void aLoanMovesRealFundsIntoTheBorrowerClaim() {
+    @Test void aLoanHandsOutRealCoinsAndCreatesNoClaim() {
         BankLedger.State state = ledgerWithAvalon(1000L);
         state = accept(BankLedger.openAccount(state, "avalon", "alice", BankLedger.AccountKind.PERSONAL, ALICE, 0L));
 
         state = accept(BankLedger.grantLoan(state, "avalon", "loan-1", "alice",
                 500L, 1200L, 30L, 10L, 200L, "lease-7"));
 
-        assertEquals(500L, state.account("alice").balanceCopper());
+        // The borrower receives real coins, not a promise: the claim does not grow.
+        assertEquals(0L, state.account("alice").balanceCopper());
+        // The coins left the reserve of the bank.
         assertEquals(500L, state.bank("avalon").reserveCopper());
         assertEquals(500L, state.loan("loan-1").outstanding());
         assertEquals(200L, state.loan("loan-1").collateralCopper());
+    }
+
+    @Test void aBankCannotLendTheSameCoinsTwice() {
+        BankLedger.State state = ledgerWithAvalon(1000L);
+        state = accept(BankLedger.openAccount(state, "avalon", "alice", BankLedger.AccountKind.PERSONAL, ALICE, 0L));
+        state = accept(BankLedger.openAccount(state, "avalon", "bob", BankLedger.AccountKind.PERSONAL, BOB, 0L));
+        state = accept(BankLedger.grantLoan(state, "avalon", "loan-1", "alice",
+                800L, 1000L, 30L, 0L, 0L, null));
+
+        assertEquals(200L, BankLedger.availableForLoan(state, "avalon"));
+        // The rest of the reserve is already lent out and may not be lent again.
+        BankLedger.Result refused = BankLedger.grantLoan(state, "avalon", "loan-2", "bob",
+                400L, 1000L, 30L, 0L, 0L, null);
+        assertFalse(refused.committed());
+        assertEquals(BankLedger.Reason.NO_PHYSICAL_RESERVE, refused.reason());
     }
 
     @Test void interestAccruesAsARecordedDebtAndNeverAsCoins() {
@@ -147,7 +164,8 @@ final class BankLedgerTest {
 
         state = accept(BankLedger.repayLoan(state, "loan-1", 200L));
 
-        assertEquals(300L, state.account("alice").balanceCopper());
+        // The repayment came from the purse of the borrower, so the claim did not change.
+        assertEquals(0L, state.account("alice").balanceCopper());
         assertEquals(300L, state.loan("loan-1").outstanding());
         // 1000 reserve - 500 lent + 200 repaid.
         assertEquals(700L, state.bank("avalon").reserveCopper());
@@ -220,9 +238,9 @@ final class BankLedgerTest {
 
         state = accept(BankLedger.failBank(state, "avalon"));
 
-        // Claims of 2250 are covered by 750 of real copper, so deposits are written down.
-        assertEquals(650L, state.account("alice").balanceCopper());
-        assertEquals(100L, state.account("bob").balanceCopper());
+        // Claims of 1500 are covered by 750 of real copper, so deposits are written down.
+        assertEquals(600L, state.account("alice").balanceCopper());
+        assertEquals(150L, state.account("bob").balanceCopper());
         // The written-down claims never exceed what the bank physically holds.
         assertEquals(750L, totalClaims(state));
     }

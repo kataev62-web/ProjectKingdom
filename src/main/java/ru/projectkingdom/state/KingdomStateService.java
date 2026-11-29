@@ -137,6 +137,9 @@ public final class KingdomStateService {
         if (!states.isCitizen(stateId, holder)) return fail(Result.NOT_CITIZEN);
         if (!states.appointOffice(stateId, office, holder, System.currentTimeMillis()))
             return fail(Result.NOT_AUTHORIZED);
+        // The office is really granted, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(actor.getServer(), holder,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.OFFICE_ASSIGNED);
         return new Outcome(Result.OK, stateId, office.title() + " назначен.");
     }
 

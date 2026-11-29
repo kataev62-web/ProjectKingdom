@@ -179,7 +179,12 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
             }
             case TRADE->{line(g,"Управление торговлей: источник данных не подключён.",54,90);}
             case ORDERS->{line(g,"Список заказов: источник данных не подключён.",54,90);}
-            case DEVELOPMENT->{line(g,"Улучшения: источник данных не подключён.",54,90);}
+            case DEVELOPMENT->{
+                line(g,"Развитие предприятия (§18) и управляющий (§13):",54,84);
+                wrap(g,menu.development(),54,100);
+                line(g,"Повышение уровня: /knpc enterprise upgrade",54,142);
+                line(g,"Назначение управляющего: /knpc enterprise manager <игрок>",54,154);
+            }
             case SETTINGS->{
                 line(g,menu.manager()?"Новое название (до 48 символов):":"Управление доступно только владельцу.",54,80);
                 line(g,"Закрытие возможно после вывода денег и товаров",54,134);
@@ -254,6 +259,22 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         int available=imageWidth-x-12;
         String shown=font.width(text)>available?font.plainSubstrByWidth(text,Math.max(0,available-font.width("…")))+"…":text;
         g.drawString(font,KingdomFonts.readable(shown),x,y,MUTED,false);
+    }
+    /** Draws a long text in several short lines. */
+    private void wrap(GuiGraphics g,String text,int x,int y){
+        int available=imageWidth-x-12;
+        if(text==null||text.isEmpty())return;
+        StringBuilder row=new StringBuilder();
+        int line=y;
+        for(String word:text.split(" ")){
+            if(row.length()>0&&font.width(row.toString()+" "+word)>available){
+                line(g,row.toString(),x,line);
+                line+=12;row.setLength(0);
+            }
+            if(row.length()>0)row.append(' ');
+            row.append(word);
+        }
+        if(row.length()>0)line(g,row.toString(),x,line);
     }
     private static String title(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->"Сведения";case WORKERS->"Работники";case PRODUCTION->"Производство";case STORAGE->"Склад";case CASH->"Касса";case TRADE->"Торговля";case DEVELOPMENT->"Развитие";case ORDERS->"Заказы";case SETTINGS->"Настройки";};}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial){renderBackground(g);super.render(g,mouseX,mouseY,partial);renderTooltip(g,mouseX,mouseY);}

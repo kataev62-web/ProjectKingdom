@@ -54,7 +54,13 @@ public final class KingdomMainMenu extends ChestMenu {
     }
     public static void openRentals(ServerPlayer player) { show(player,Page.RENTALS); }
     public static void openWallet(ServerPlayer player) { show(player,Page.WALLET); }
-    public static void openBank(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.BANK); }
+    public static void openBank(ServerPlayer player) {
+        boolean reached=isNearAdministrative(player,AdministrativeKind.BANK);
+        openAdministrativeOrExplain(player,AdministrativeKind.BANK);
+        // The player really reached the bank of the city, so the journal records the visit.
+        if(reached)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.BANK_VISIT);
+    }
     public static void openWarehouse(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.CITY_MARKET); }
     public static void openTownHall(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.TOWN_HALL); }
     public static void openTreasury(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.TREASURY); }

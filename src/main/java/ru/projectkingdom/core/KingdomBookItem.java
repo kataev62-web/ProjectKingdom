@@ -1,5 +1,6 @@
 package ru.projectkingdom.core;
 
+import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -31,9 +32,16 @@ public final class KingdomBookItem extends Item {
             boolean ruler = nation != null && serverPlayer.getUUID().equals(nation.ruler());
             String role = ruler && mayor ? "Правитель, глава поселения" : ruler ? "Правитель"
                     : mayor ? "Глава поселения" : town != null ? "Житель" : "Нет должности";
+            // The journal of Avalon is real: it is read from the server state of the player.
+            var journal = ru.projectkingdom.quest.AvalonQuestHooks.snapshot(serverPlayer);
+            List<KingdomBookMenu.QuestLine> quests = new java.util.ArrayList<>(journal.size());
+            for (var entry : journal) {
+                quests.add(new KingdomBookMenu.QuestLine(entry.quest().title(),
+                        entry.quest().objective(), entry.status().ordinal()));
+            }
             MenuProvider provider = new SimpleMenuProvider(
                     (containerId, inventory, ignored) -> new KingdomBookMenu(containerId, inventory,
-                            finance.bankBalance(), finance.totalCapital(), dynasty, townName, nationName, role),
+                            finance.bankBalance(), finance.totalCapital(), dynasty, townName, nationName, role, quests),
                     Component.translatable("screen.kingdomnpc.player_book"));
             NetworkHooks.openScreen(serverPlayer, provider, buffer -> {
                 buffer.writeLong(finance.bankBalance());
@@ -42,6 +50,12 @@ public final class KingdomBookItem extends Item {
                 buffer.writeUtf(townName, 128);
                 buffer.writeUtf(nationName, 128);
                 buffer.writeUtf(role, 128);
+                buffer.writeInt(quests.size());
+                for (var line : quests) {
+                    buffer.writeByte(line.status());
+                    buffer.writeUtf(line.title(), 64);
+                    buffer.writeUtf(line.objective(), 96);
+                }
             });
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide);

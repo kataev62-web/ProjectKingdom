@@ -74,6 +74,8 @@ public final class KingdomNetwork {
                 KingdomCancelVolumeSelectionPacket::decode,KingdomCancelVolumeSelectionPacket::handle);
         CHANNEL.registerMessage(80,KingdomNpcNeedsPacket.class,KingdomNpcNeedsPacket::encode,
                 KingdomNpcNeedsPacket::decode,KingdomNpcNeedsPacket::handle);
+        CHANNEL.registerMessage(81,LandLeaseRequestPacket.class,LandLeaseRequestPacket::encode,
+                LandLeaseRequestPacket::decode,LandLeaseRequestPacket::handle);
     }
 
     public static void sendNpcSpeech(net.minecraft.server.level.ServerPlayer player,NpcSpeechPacket packet){
