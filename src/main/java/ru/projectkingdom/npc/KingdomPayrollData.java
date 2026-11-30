@@ -45,7 +45,11 @@ public final class KingdomPayrollData extends SavedData {
             if(carry>Long.MAX_VALUE-oldDebt.owedCopper())carry=Long.MAX_VALUE;
             else carry+=oldDebt.owedCopper();
         }
-        active.put(worker,new Contract(town.id(),worker,rate,day,carry));setDirty();return true;
+        active.put(worker,new Contract(town.id(),worker,rate,day,carry));setDirty();
+        // The labour contract is real, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,worker,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.EMPLOYED);
+        return true;
     }
     public boolean dismiss(MinecraftServer server,UUID mayor,UUID worker){
         var town=KingdomCivicsData.get(server).townOf(mayor);
@@ -103,7 +107,11 @@ public final class KingdomPayrollData extends SavedData {
             if(live!=null && live.town().equals(c.town()))active.put(id,updated);
             else if(updated.owedCopper()==0)arrears.remove(key(c.town(),id));
             else arrears.put(key(c.town(),id),updated);
-            worker.getInventory().setChanged();setDirty();return true;
+            worker.getInventory().setChanged();setDirty();
+            // The wage was really paid out of the treasury of the city.
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,id,
+                    ru.projectkingdom.quest.AvalonQuestHooks.Fact.WAGE_PAID);
+            return true;
         }
         return false;
     }

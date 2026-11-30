@@ -1,0 +1,226 @@
+"""Build, install and audit Project Kingdom RU (Python 3.10+, standard library)."""
+import argparse
+import io
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+
+ROOT = Path(__file__).resolve().parent
+PACK = ROOT / "Project Kingdom RU"
+# The translations of the mod itself: the pack takes them from the sources of the mod.
+MOD_LANG = ROOT.parent / "src" / "main" / "resources" / "assets" / "kingdomnpc" / "lang"
+NAME = "Project_Kingdom_RU.zip"
+LANG = re.compile(r"^assets/([^/]+)/lang/(en_us|ru_ru)\.json$")
+FMT = re.compile(r"%(?:([1-9]\d*)\$)?([sdif])|%%|%n")
+BOOK = re.compile(r"(^|/)(patchouli_books|dialogues?|conversations?|quests?|manual|books?)(/|$)", re.I)
+
+
+def load(raw):
+    def unique(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate JSON key: " + key)
+            out[key] = value
+        return out
+    value = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
+    if not isinstance(value, dict) or any(not isinstance(v, str) for v in value.values()):
+        raise ValueError("language JSON must be a string map")
+    return value
+
+
+def signature(value):
+    position = 0
+    result = []
+    for match in FMT.finditer(value):
+        if match.group(2) is None:
+            continue
+        if match.group(1):
+            index = int(match.group(1))
+        else:
+            position += 1
+            index = position
+        result.append((index, match.group(2)))
+    return sorted(result)
+
+
+def build(destination):
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if json.loads((PACK / "pack.mcmeta").read_text(encoding="utf-8"))["pack"]["pack_format"] != 15:
+        raise ValueError("expected resource-pack format 15")
+    for p in PACK.glob("assets/*/lang/*.json"):
+        load(p.read_bytes())
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as f:
+        temporary = Path(f.name)
+    try:
+        with ZipFile(temporary, "w", ZIP_DEFLATED) as z:
+            for p in sorted(PACK.rglob("*")):
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(PACK).as_posix()
+                # The translations of the mod itself come from the sources of the mod,
+                # so the pack and the mod can never disagree.
+                if rel.startswith("assets/kingdomnpc/lang/") and (MOD_LANG / "ru_ru.json").is_file():
+                    z.write(MOD_LANG / "ru_ru.json", rel)
+                    continue
+                z.write(p, rel)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return destination
+
+
+def atomic(path, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        f.write(contents)
+    try:
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def install(game_dir, archive):
+    game = Path(game_dir).expanduser()
+    archive = Path(archive)
+    with ZipFile(archive) as z:
+        if z.testzip() is not None or json.loads(z.read("pack.mcmeta"))["pack"]["pack_format"] != 15:
+            raise ValueError("invalid localization pack")
+        for member in z.namelist():
+            if LANG.fullmatch(member):
+                load(z.read(member))
+    options = game / "options.txt"
+    original = options.read_bytes() if options.exists() else b""
+    lines = original.decode("utf-8").splitlines()
+    def read_list(key):
+        matches = [l.split(":", 1)[1] for l in lines if l.startswith(key + ":")]
+        if not matches:
+            return []
+        value = json.loads(matches[-1])
+        if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
+            raise ValueError("invalid options.txt list: " + key)
+        return value
+    active = read_list("resourcePacks")
+    incompatible = read_list("incompatibleResourcePacks")
+    entry = "file/" + NAME
+    active = [x for x in active if x not in (entry, NAME)] + [entry]
+    incompatible = [x for x in incompatible if x not in (entry, NAME)]
+    keys = ("lang:", "resourcePacks:", "incompatibleResourcePacks:")
+    updated = [l for l in lines if not l.startswith(keys)]
+    updated += ["lang:ru_ru", "resourcePacks:" + json.dumps(active, ensure_ascii=False),
+                "incompatibleResourcePacks:" + json.dumps(incompatible, ensure_ascii=False)]
+    new = ("\n".join(updated) + "\n").encode("utf-8")
+    backup = game / "options.txt.before-project-kingdom-ru"
+    if original and not backup.exists():
+        atomic(backup, original)
+    atomic(game / "resourcepacks" / NAME, archive.read_bytes())
+    if new != original:
+        atomic(options, new)
+
+
+def launcher_install(game_dir):
+    # PyInstaller --add-data assets;assets, or regular Python source.
+    root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    install(game_dir, root / "assets" / NAME)
+
+
+def audit(mods):
+    lang = {}
+    errors, inventory, books, conflicts = [], [], [], []
+    def scan(z, label, depth=0):
+        inventory.append(label)
+        for member in sorted(z.namelist()):
+            match = LANG.fullmatch(member)
+            if match:
+                ns, locale = match.groups()
+                try:
+                    target = lang.setdefault((ns, locale), {})
+                    for key, value in load(z.read(member)).items():
+                        if key in target and target[key] != value:
+                            conflicts.append([ns, locale, key, label])
+                        target[key] = value
+                except Exception as exc:
+                    errors.append([label, member, str(exc)])
+            if BOOK.search(member) and member.endswith((".json", ".txt", ".md")):
+                books.append([label, member])
+            if member.startswith("META-INF/jarjar/") and member.endswith(".jar"):
+                if depth >= 4:
+                    errors.append([label, member, "nested depth limit"])
+                    continue
+                try:
+                    with ZipFile(io.BytesIO(z.read(member))) as nested:
+                        scan(nested, label + "!" + member, depth + 1)
+                except Exception as exc:
+                    errors.append([label, member, str(exc)])
+    jars = sorted(Path(mods).glob("*.jar"))
+    if not jars:
+        raise ValueError("no JAR files in mods directory")
+    for jar in jars:
+        try:
+            with ZipFile(jar) as z:
+                scan(z, jar.name)
+        except Exception as exc:
+            errors.append([jar.name, "", str(exc)])
+    overlays = {p.parent.parent.name: load(p.read_bytes()) for p in PACK.glob("assets/*/lang/ru_ru.json")}
+    # The translations of the mod itself come from the sources of the mod.
+    if (MOD_LANG / "ru_ru.json").is_file():
+        overlays["kingdomnpc"] = load((MOD_LANG / "ru_ru.json").read_bytes())
+    result = {}
+    for ns in sorted({ns for ns, _ in lang} | set(overlays)):
+        en = lang.get((ns, "en_us"), {})
+        ru = lang.get((ns, "ru_ru"), {})
+        overlay = overlays.get(ns, {})
+        effective = {**ru, **overlay}
+        missing = sorted(k for k in en if not effective.get(k, "").strip())
+        mismatch = sorted(k for k in en.keys() & effective.keys()
+                          if signature(en[k]) != signature(effective[k]))
+        unchanged = sorted(k for k in en.keys() & effective.keys() if en[k] == effective[k])
+        result[ns] = {
+            "english_keys": len(en), "builtin_russian_keys": len(ru),
+            "pack_keys": len(overlay), "missing": missing,
+            "placeholder_mismatch": mismatch, "identical_to_english_review": unchanged,
+            "pack_keys_without_english_reference": sorted(overlay.keys() - en.keys()),
+            "no_english_reference": not bool(en),
+            "usable_key_coverage": (round(100 * (len(en)-len(set(missing+mismatch)))/len(en), 2) if en else None),
+        }
+    return {"jars": inventory, "namespaces": result, "resource_candidates_for_manual_review": books,
+            "conflicts": conflicts, "errors": errors,
+            "limitations": "Key coverage only; identical strings, books, hardcoded Java text, mod metadata and actual GUI widths require human review."}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("--output", type=Path, default=ROOT / NAME)
+    i = sub.add_parser("install")
+    i.add_argument("--game-dir", required=True, type=Path)
+    a = sub.add_parser("audit")
+    a.add_argument("--mods", required=True, type=Path)
+    a.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    if args.command == "build":
+        print(build(args.output))
+    elif args.command == "install":
+        with tempfile.TemporaryDirectory() as directory:
+            archive = build(Path(directory) / NAME)
+            install(args.game_dir, archive)
+    else:
+        report = audit(args.mods)
+        atomic(args.output, (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        print(args.output)
+        if report["errors"] or report["conflicts"] or any(
+            v["missing"] or v["placeholder_mismatch"] or v["pack_keys_without_english_reference"]
+            for v in report["namespaces"].values()
+        ):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

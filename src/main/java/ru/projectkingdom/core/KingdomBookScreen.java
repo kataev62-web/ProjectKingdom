@@ -93,21 +93,22 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 divider(graphics, page, y + 54);
                 wrapped(graphics, "Эта книга навсегда связана с вашим персонажем.", page, y + 64);
             }
-            case BANK -> {
-                centerText(graphics, "ЛИЧНЫЙ СЧЁТ", center, y + 24, INK);
-                centerText(graphics, "БАНК КОРОЛЕВСТВА", center, y + 38, INK_MUTED);
+            case FINANCE -> {
+                centerText(graphics, "Личный счёт", center, y + 24, INK);
+                centerText(graphics, formatAmount(menu.bankBalance()), center, y + 40, BURGUNDY_DARK);
                 divider(graphics, page, y + 54);
-                wrapped(graphics, "Средства игрока, которые хранятся в банке.", page, y + 64);
+                wrapped(graphics, "Средства в банке (медные монеты).", page, y + 64);
             }
-            case CAPITAL -> {
-                centerText(graphics, "СВОДНЫЙ КАПИТАЛ", center, y + 24, INK);
-                centerText(graphics, "ИМУЩЕСТВО И СРЕДСТВА", center, y + 38, INK_MUTED);
-                divider(graphics, page, y + 54);
-                wrapped(graphics, "Общая стоимость накоплений и владений.", page, y + 64);
+            case STATE -> {
+                wrapped(graphics, "Поселение: " + menu.town(), page, y + 24);
+                wrapped(graphics, "Государство: " + menu.nation(), page, y + 66);
             }
-            case STATE -> placeholderLeft(graphics, page, center, y, "УПРАВЛЕНИЕ ДЕРЖАВОЙ");
-            case DYNASTY -> placeholderLeft(graphics, page, center, y, "РОД И НАСЛЕДНИКИ");
-            case WORLD -> placeholderLeft(graphics, page, center, y, "ЛЕТОПИСЬ AVALON");
+            case WORLD -> wrapped(graphics, "Карты владений и общий атлас.", page, y + 24);
+            case QUESTS -> {
+                wrapped(graphics, "Квесты и поручения Avalon", page, y + 24);
+                centerText(graphics, "Выполнено " + menu.completedQuests() + " из " + menu.quests().size(),
+                        center, y + 44, BURGUNDY_DARK);
+            }
         }
     }
 
@@ -123,20 +124,18 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 divider(graphics, page, y + 31);
                 label(graphics, "СТАТУС КНИГИ", x, y + 43);
                 graphics.drawString(font, KingdomFonts.readable("Выдана"), x, y + 58, SUCCESS, false);
-                label(graphics, "СЛЕДУЮЩИЕ ГЛАВЫ", x, y + 82);
-                wrapped(graphics, "Профессия, титул и репутация будут подключены позже.", page, y + 96);
+                label(graphics, "Династия", x, y + 77);
+                wrapped(graphics, menu.dynasty(), page, y + 90);
             }
-            case BANK -> renderAmount(graphics, page, y, "БАЛАНС", menu.bankBalance(),
-                    "Пополнение через лаунчер будет подключено после выбора провайдера.");
-            case CAPITAL -> renderAmount(graphics, page, y, "ВСЕГО", menu.totalCapital(),
+            case FINANCE -> renderAmount(graphics, page, y, "Общий капитал", menu.totalCapital(),
                     "Банк, кошелёк и имущество персонажа.");
             case STATE -> {
-                label(graphics, "ТЕРРИТОРИИ И ГРАНИЦЫ", x, y);
-                wrapped(graphics, "Все карты находятся в меню Kingdom: города, государства, предприятия и земли.", page, y + 19);
+                label(graphics, "Должности", x, y);
+                wrapped(graphics, menu.civicRole(), page, y + 19);
                 divider(graphics, page, y + 61);
-                wrapped(graphics, "Сделки оформляются только в ратуше.", page, y + 70);
+                wrapped(graphics, "Управление поселением — в ратуше. Карты доступны слева.", page, y + 70);
             }
-            case DYNASTY -> placeholderRight(graphics, page, center, y, "История рода и наследники");
+            case QUESTS -> renderQuests(graphics, page, y);
             case WORLD -> {
                 label(graphics, "ЗЕМЕЛЬНАЯ КАРТА", x, y);
                 wrapped(graphics, "Общий графический атлас, местоположение игрока и карты владений.", page, y + 19);
@@ -144,6 +143,30 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 wrapped(graphics, "Границы синхронизируются с сервером.", page, y + 70);
             }
         }
+    }
+
+    /** The journal of the quests of Avalon as it was sent by the server. */
+    private void renderQuests(GuiGraphics graphics, KingdomBookLayout.Rect page, int y) {
+        var quests = menu.quests();
+        if (quests.isEmpty()) {
+            wrapped(graphics, "Журнал заданий пока пуст: ни одно задание ещё не выполнено.", page, y);
+            return;
+        }
+        int line = y;
+        int shown = 0;
+        for (var quest : quests) {
+            if (shown >= 9 || line + 9 > page.bottom() - 14) break;
+            String mark = quest.completed() ? "✔ " : quest.locked() ? "· " : "▸ ";
+            int color = quest.completed() ? SUCCESS : quest.locked() ? INK_MUTED : BURGUNDY_DARK;
+            graphics.drawString(font, KingdomFonts.readable(mark + quest.title()), page.x() + 10, line, color, false);
+            line += 10;
+            shown++;
+        }
+        int done = menu.completedQuests();
+        divider(graphics, page, line + 2);
+        wrapped(graphics, "Выполнено " + done + " из " + quests.size()
+                + ". Награда отмечается в журнале: деньги выдаёт та система, которая совершила действие.",
+                page, line + 12);
     }
 
     private void renderAmount(GuiGraphics graphics, KingdomBookLayout.Rect page, int y,
@@ -154,21 +177,6 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         centerText(graphics, "МОНЕТ", center, y + 36, INK_MUTED);
         divider(graphics, page, y + 54);
         wrapped(graphics, description, page, y + 65);
-    }
-
-    private void placeholderLeft(GuiGraphics graphics, KingdomBookLayout.Rect page,
-                                 int center, int y, String caption) {
-        centerText(graphics, caption, center, y + 25, INK);
-        divider(graphics, page, y + 45);
-        centerText(graphics, "ГЛАВА ЗАПЕЧАТАНА", center, y + 59, BURGUNDY);
-    }
-
-    private void placeholderRight(GuiGraphics graphics, KingdomBookLayout.Rect page,
-                                  int center, int y, String description) {
-        centerText(graphics, "СКОРО", center, y + 12, BURGUNDY_DARK);
-        divider(graphics, page, y + 30);
-        wrapped(graphics, description, page, y + 43);
-        wrapped(graphics, "Функция будет открыта на соответствующем этапе разработки.", page, y + 78);
     }
 
     private void drawPageHeading(GuiGraphics graphics, KingdomBookLayout.Rect page, String text) {
@@ -191,7 +199,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
     }
 
     private void centerText(GuiGraphics graphics, String text, int centerX, int y, int color) {
-        graphics.drawCenteredString(font, KingdomFonts.readable(text), centerX, y, color);
+        graphics.drawCenteredString(font, KingdomFonts.readable(font.width(text) > 112 ? font.plainSubstrByWidth(text, 108) + "…" : text), centerX, y, color);
     }
 
     private void wrapped(GuiGraphics graphics, String text, KingdomBookLayout.Rect page, int y) {
@@ -201,10 +209,9 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
     private String rightHeading() {
         return switch (selected) {
             case PLAYER -> "Сведения";
-            case BANK -> "Состояние счёта";
-            case CAPITAL -> "Итог владений";
+            case FINANCE -> "Итог владений";
             case STATE -> "Государство";
-            case DYNASTY -> "Династия";
+            case QUESTS -> "Журнал";
             case WORLD -> "Мир";
         };
     }
@@ -218,10 +225,9 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
     private static ItemStack iconFor(BookModel.Section section) {
         return new ItemStack(switch (section) {
             case PLAYER -> Items.PLAYER_HEAD;
-            case BANK -> Items.GOLD_INGOT;
-            case CAPITAL -> Items.CHEST;
+            case FINANCE -> Items.GOLD_INGOT;
             case STATE -> Items.SHIELD;
-            case DYNASTY -> Items.NAME_TAG;
+            case QUESTS -> Items.WRITABLE_BOOK;
             case WORLD -> Items.COMPASS;
         });
     }

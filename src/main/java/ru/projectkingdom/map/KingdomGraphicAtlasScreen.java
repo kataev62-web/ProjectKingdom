@@ -33,6 +33,9 @@ public final class KingdomGraphicAtlasScreen extends Screen {
     private KingdomGraphicAtlasData.Layer layer = KingdomGraphicAtlasData.Layer.LAND;
     private KingdomGraphicAtlasData.Snapshot snapshot;
     private int selectedCol = -1, selectedRow = -1;
+    private final KingdomChunkSelection selection = new KingdomChunkSelection();
+    private final KingdomLocalSurface localSurface = new KingdomLocalSurface();
+    private boolean grid = true;
     private KingdomAtlasInfrastructure.Marker selectedMarker;
     private Integer destinationChunkX, destinationChunkZ;
     private KingdomAtlasNavigator.Route route;
@@ -162,6 +165,10 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 || reply.scale() != KingdomGraphicAtlasData.SCALES[scaleIndex]
                 || reply.layer() != layer) return;
         snapshot = reply;
+        if (minecraft != null && minecraft.level != null) {
+            selection.dimension(minecraft.level.dimension().location().toString());
+            localSurface.refresh(minecraft.level,centerX,centerZ,reply.scale());
+        }
         recomputeRoute();
     }
     @Override public void tick() {
@@ -288,7 +295,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 gridX+gridWidth+7,inspectorWidth>0?inspectorWidth-8:0);
         KingdomAtlasSkin.mapBezel(gui,gridX,gridY,gridWidth,gridHeight);
         gui.drawString(font,Component.literal(inspectorWidth>0
-                    ? "PROJECT KINGDOM | КАРТА АВАЛОНА" : "KINGDOM"),
+                    ? "PROJECT KINGDOM | УПРАВЛЕНИЕ ЗЕМЛЁЙ" : "KINGDOM"),
                 gridX,top+8,INK,false);
         if (minecraft != null && minecraft.player != null) {
             gui.drawString(font, Component.literal("Вы: X " + minecraft.player.blockPosition().getX()
@@ -319,7 +326,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
         String mapHint=mapDrag && (Math.abs(dragEndX-dragStartX)>3
                 || Math.abs(dragEndY-dragStartY)>3)
                 ? "Отпустите мышь для перемещения"
-                : routeHint();
+                : selection.chunks().isEmpty() ? routeHint() : "Выбрано: "+selection.chunks().size()+" | R: аренда | G: сетка";
         gui.drawString(font,font.plainSubstrByWidth(mapHint,gridWidth - 4),
                 gridX + 2,gridY + gridHeight + 8,INK,false);
         super.render(gui, mouseX, mouseY, partialTick);
@@ -347,7 +354,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                         mouseX, mouseY);
             } else {
                 gui.renderTooltip(font, Component.literal("Участок (чанк) " + x + ", " + z
-                        + " | " + terrain + " | " + (tile.town().isEmpty() ? "свободно" : tile.town())),
+                        + " | " + terrain + " | " + (tile.town().isEmpty() ? "нет данных о владении" : tile.town())),
                         mouseX, mouseY);
             }
         }
@@ -388,7 +395,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                     +selectedCol*snapshot.scale();
             int z=centerZ-(KingdomGraphicAtlasData.ROWS/2)*snapshot.scale()
                     +selectedRow*snapshot.scale();
-            label=(tile.town().isBlank()?"Свободная земля":tile.town())
+            label=(tile.town().isBlank()?"Владение не подтверждено":tile.town())
                     +"  |  чанк "+x+", "+z;
         } else return;
         int y=gridY+gridHeight-17;
@@ -416,7 +423,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             shortInfo(gui,"Z "+selectedMarker.blockZ(),x,y+40,w,MUTED);
         } else if(snapshot != null && selectedCol >= 0 && selectedRow >= 0) {
             var tile=snapshot.tile(selectedCol,selectedRow);
-            shortInfo(gui,tile.town().isEmpty()?"Свободный участок":tile.town(),x,y,w,INK);
+            shortInfo(gui,tile.town().isEmpty()?"Владение не подтверждено":tile.town(),x,y,w,INK);
             if(!tile.nation().isEmpty())
                 shortInfo(gui,tile.nation(),x,y+13,w,MUTED);
             String terrain=switch(KingdomAtlasTerrain.Type.values()[tile.terrain()]){
@@ -669,6 +676,23 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 int x = gridX + col * cell, y = gridY + row * cell;
                 int fill = territoryColor(tile, layer);
                 gui.fill(x, y, x + cell, y + cell, fill);
+                int worldX=centerX-KingdomGraphicAtlasData.COLUMNS/2+col;
+                int worldZ=centerZ-KingdomGraphicAtlasData.ROWS/2+row;
+                if(snapshot.scale()==1){
+                    int[] surface=localSurface.at(worldX,worldZ);
+                    if(surface!=null && cell>=4){
+                        for(int dz=0;dz<4;dz++) for(int dx=0;dx<4;dx++){
+                            int rgb=surface[dz*4+dx];
+                            if(rgb==0) continue;
+                            int color=tile.claims()>0||tile.planned()?mix(rgb,fill,48):rgb;
+                            gui.fill(x+dx*cell/4,y+dz*cell/4,x+(dx+1)*cell/4,y+(dz+1)*cell/4,color);
+                        }
+                    }
+                    if(grid){
+                        gui.fill(x,y,x+1,y+cell,0x50392B1E);
+                        gui.fill(x,y,x+cell,y+1,0x50392B1E);
+                    }
+                }
                 // Thick high-contrast OUTER city edges, including right/bottom
                 // borders. Adjacent chunks of the same town have no internal seams.
                 if(tile.claims()>0){
@@ -685,7 +709,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 }
                 // Enterprise markers use their real server-reported coordinates.
                 // The generic yellow square per tile was a misleading duplicate.
-                if (selectedCol == col && selectedRow == row) {
+                if ((selectedCol == col && selectedRow == row) || (snapshot.scale()==1 && selection.contains(worldX,worldZ))) {
                     gui.fill(x, y, x + cell, y + 1, 0xFFFFFFFF);
                     gui.fill(x, y + cell - 1, x + cell, y + cell, 0xFFFFFFFF);
                     gui.fill(x, y, x + 1, y + cell, 0xFFFFFFFF);
@@ -748,6 +772,13 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             return true;
         }
         if (insideMap(mx,my) && button==0) {
+            if(snapshot!=null && hasShiftDown()){
+                selectedMarker=null;
+                selectedCol=((int)mx-gridX)/cell;
+                selectedRow=((int)my-gridY)/cell;
+                selection.click(centerX,centerZ,snapshot.scale(),selectedCol,selectedRow,true);
+                return true;
+            }
             mapDrag=true;
             dragStartX=dragEndX=mx;
             dragStartY=dragEndY=my;
@@ -780,6 +811,8 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 centerZ=Math.max(-16384,Math.min(16384,centerZ+dz*scale));
                 followPlayer=false;
                 request();
+            } else if(snapshot!=null && selectedMarker==null) {
+                selection.click(centerX,centerZ,snapshot.scale(),selectedCol,selectedRow,false);
             }
             return true;
         }
@@ -802,6 +835,9 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             case GLFW.GLFW_KEY_EQUAL, GLFW.GLFW_KEY_KP_ADD -> zoom(-1);
             case GLFW.GLFW_KEY_MINUS, GLFW.GLFW_KEY_KP_SUBTRACT -> zoom(1);
             case GLFW.GLFW_KEY_HOME -> resetCenter();
+            case GLFW.GLFW_KEY_G -> grid=!grid;
+            case GLFW.GLFW_KEY_BACKSPACE -> selection.clear();
+            case GLFW.GLFW_KEY_R -> { if(minecraft!=null && !selection.chunks().isEmpty()) minecraft.setScreen(new KingdomLandSelectionScreen(this,selection.chunks())); }
             default -> {return super.keyPressed(key,scan,modifiers);}
         }
         return true;

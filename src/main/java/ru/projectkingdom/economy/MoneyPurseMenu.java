@@ -48,6 +48,9 @@ public final class MoneyPurseMenu extends AbstractContainerMenu {
     }
 
     public static void open(ServerPlayer player, int slot) {
+        // The player really opened his own purse, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.WALLET_OPENED);
         NetworkHooks.openScreen(player, new MenuProvider() {
             @Override public Component getDisplayName() { return Component.translatable("screen.kingdomnpc.money_purse"); }
             @Override public AbstractContainerMenu createMenu(int id, Inventory inventory, Player ignored) {

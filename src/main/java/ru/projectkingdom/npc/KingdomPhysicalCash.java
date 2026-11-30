@@ -43,6 +43,40 @@ public final class KingdomPhysicalCash {
         return KingdomContainerAccess.resolve(level,pos);
     }
 
+    /**
+     * The vault of a city without a player in the world.
+     *
+     * <p>Used by the maintenance that joins the old city bank with the bank network. A chunk
+     * that is not loaded is never loaded here: the caller gets null and decides what to do.
+     */
+    public static Container townVault(net.minecraft.server.MinecraftServer server, java.util.UUID town,
+            AdministrativeBindingRole role) {
+        if(server==null||town==null||role==null)return null;
+        if(role==AdministrativeBindingRole.BANK_VAULT){
+            var rooms=KingdomBankVaultRooms.get(server);
+            var room=rooms.room(town);
+            if(room!=null){
+                for(var level:server.getAllLevels()){
+                    if(!level.dimension().location().toString().equals(room.dimension()))continue;
+                    BlockPos min=room.min();
+                    if(!level.hasChunkAt(min))return null;
+                    return rooms.vault(level,town);
+                }
+                return null;
+            }
+        }
+        var bindings=KingdomAdministrationData.get(server).containerBindings(town,role);
+        if(bindings.size()!=1)return null;
+        var binding=bindings.get(0);
+        for(var level:server.getAllLevels()){
+            if(!level.dimension().location().toString().equals(binding.dimension()))continue;
+            BlockPos pos=BlockPos.of(binding.packedPos());
+            if(!level.hasChunkAt(pos))return null;
+            return KingdomContainerAccess.resolve(level,pos);
+        }
+        return null;
+    }
+
     public static long value(Container vault) {
         if(vault==null)return -1;
         long sum=0;

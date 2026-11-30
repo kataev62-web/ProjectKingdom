@@ -1,5 +1,6 @@
 package ru.projectkingdom.npc;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
@@ -59,6 +60,11 @@ public final class KingdomNpcMod {
         KingdomNetwork.register();
         new KingdomFemaleOutfitSync();
         MinecraftForge.EVENT_BUS.register(new KingdomBookGuardian());
+        // The peace rules of the city territory: no hostile spawns and no
+        // attacks on players and peaceful residents inside a city.
+        MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.state.KingdomTerritoryEvents());
+        // A sign in a plot opens the land desk of that plot.
+        MinecraftForge.EVENT_BUS.register(new KingdomLandSignHandler());
         MinecraftForge.EVENT_BUS.register(this);
     }
 
@@ -392,6 +398,17 @@ public final class KingdomNpcMod {
     @SubscribeEvent
     public void commands(RegisterCommandsEvent event) {
         KingdomExpansionCommands.register(event);
+        ru.projectkingdom.state.KingdomStateCommands.register(event);
+        registerCommands(event.getDispatcher());
+    }
+
+    /**
+     * Builds the whole /knpc tree and registers it.
+     *
+     * <p>The method is static and takes the dispatcher so the tree can be built and
+     * inspected in tests without a Forge mod context.
+     */
+    static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         var root = Commands.literal("knpc");
         root.then(Commands.literal("talk")
             .then(Commands.argument("id", IntegerArgumentType.integer(1))
@@ -591,9 +608,38 @@ public final class KingdomNpcMod {
         }));
 
         // A bank counter is a real lodestone registered at its physical location.
-        root.then(Commands.literal("bank").then(Commands.literal("register").executes(ctx -> {
-            reply(ctx.getSource(),"Регистрация старых Lodestone-банков отключена. Установите блок банка; старые записи сохраняются для миграции.");return 0;
-        })));
+        // The whole branch is built before it is attached to /knpc. Brigadier turns a
+        // builder into a command node at the moment of attachment, so a child added
+        // to the builder after that moment would never reach the dispatcher.
+        var bankCmd=Commands.literal("bank")
+            .then(Commands.literal("register").executes(ctx -> {
+                reply(ctx.getSource(),"Регистрация старых Lodestone-банков отключена. Установите блок банка; старые записи сохраняются для миграции.");return 0;
+            }))
+            .then(Commands.literal("stats").executes(ctx->{
+                var server=ctx.getSource().getServer();
+                // The report must show the real numbers, so the network is refreshed first.
+                KingdomBankBridge.importLegacy(server);
+                KingdomBankBridge.syncEnterprises(server);
+                KingdomBankBridge.syncSovereign(server);
+                var network=KingdomBankNetwork.get(server);
+                var admin=ru.projectkingdom.administration.KingdomAdministrationData.get(server);
+                long cities=0,deposits=0,treasuries=0,firms=0,firmCash=0;
+                for(var town:KingdomCivicsData.get(server).towns()){
+                    cities++;
+                    deposits+=admin.bankReserve(town.id());
+                    treasuries+=admin.treasuryReserve(town.id());
+                }
+                for(var firm:KingdomEnterpriseData.get(server).all()){firms++;firmCash+=firm.cash();}
+                reply(ctx.getSource(),"Банковская сеть: банков "+network.banks().size()+", счетов "+network.accounts().size()
+                    +", кредитов "+network.loans().size()+", физический резерв "+network.totalReserves()
+                    +", обязательства клиентов "+network.totalClaims()+", непогашенные кредиты "
+                    +network.totalOutstandingLoans()+".");
+                reply(ctx.getSource(),"Города: "+cities+", вклады жителей "+deposits+", казна поселений "+treasuries
+                    +". Предприятия: "+firms+", их кассы "+firmCash+". Казна Avalon: "
+                    +KingdomBankBridge.sovereignReserve(server)+". Номиналы: "+KingdomBankNetwork.denominations()+".");
+                return 1;
+            }));
+        root.then(bankCmd);
         root.then(Commands.literal("residents").requires(s -> s.hasPermission(2))
             .then(Commands.literal("audit").executes(ctx->{
                 var player=ctx.getSource().getPlayerOrException();
@@ -605,6 +651,80 @@ public final class KingdomNpcMod {
                 KingdomResidentSafety.audit(player,true);
                 return 1;
             })));
+        // The schedule of the day, the skills and the career of every resident.
+        // The release check of the mine: a real mine, a real resident, a real
+        // depot and a real warehouse on the server itself.
+        root.then(Commands.literal("rc-mine").requires(s -> s.hasPermission(2))
+            .then(Commands.literal("start").executes(ctx -> {
+                var src=ctx.getSource();
+                String text=KingdomRcMineTest.start(src.getServer(),src.getEntity()==null
+                    ? src.getServer().getSingleplayerProfile()==null
+                        ? java.util.UUID.randomUUID()
+                        : java.util.UUID.randomUUID()
+                    : src.getEntity().getUUID());
+                reply(src,text);
+                return 1;
+            }))
+            .then(Commands.literal("report").executes(ctx -> {
+                reply(ctx.getSource(),KingdomRcMineTest.report(ctx.getSource().getServer()));
+                return 1;
+            })));
+        root.then(Commands.literal("schedule").executes(ctx -> {
+            var server=ctx.getSource().getServer();
+            var data=KingdomNpcData.get(server);
+            var development=KingdomResidentDevelopment.get(server);
+            for(var w:data.all()){
+                var mode=KingdomResidentSchedule.modeOf(server,w.entityId,w);
+                StringBuilder skills=new StringBuilder();
+                development.skillsOf(w.entityId).forEach((name,skill)->
+                    skills.append(name).append(' ').append(skill.level()).append("ур. "));
+                StringBuilder career=new StringBuilder();
+                for(var step:development.careerOf(w.entityId))career.append(step.job()).append(' ');
+                StringBuilder tools=new StringBuilder();
+                if(!w.fieldTool.isEmpty())tools.append(w.fieldTool.getHoverName().getString());
+                for(var stack:w.fieldInventory)if(!stack.isEmpty())
+                    tools.append(", ").append(stack.getHoverName().getString())
+                        .append(" x").append(stack.getCount());
+                // The real container of the resident, as the world sees it.
+                StringBuilder real=new StringBuilder();
+                StringBuilder nativeSchedule=new StringBuilder();
+                for(ServerLevel level:server.getAllLevels()){
+                    var entity=level.getEntity(w.entityId);
+                    if(!(entity instanceof Villager resident))continue;
+                    if (KingdomMcaAdapter.isResident(resident)) {
+                        var snapshot = KingdomMcaSchedule.inspect(resident,resident.getBrain().getSchedule());
+                        nativeSchedule.append(" | MCA график: ").append(snapshot.scheduledActivity())
+                            .append(" / сейчас: ").append(snapshot.currentActivity())
+                            .append(" / управление: ").append(snapshot.moveState()).append('/').append(snapshot.chore())
+                            .append(" | отдых: ").append(KingdomResidentRestController.status(w.entityId))
+                            .append(" / энергия: ").append(w.energy);
+                    }
+                    var personal=KingdomResidentInventory.personal(resident);
+                    if(personal==null){real.append("нет контейнера");break;}
+                    for(int i=0;i<personal.getContainerSize();i++){
+                        var stack=personal.getItem(i);
+                        if(stack.isEmpty())continue;
+                        if(real.length()>0)real.append(", ");
+                        real.append(stack.getHoverName().getString()).append(" x").append(stack.getCount());
+                    }
+                    if(real.length()==0)real.append("пусто");
+                    break;
+                }
+                final String skillText=skills.toString();
+                final String careerText=career.toString();
+                final String toolText=tools.toString();
+                final String realText=real.toString();
+                ctx.getSource().sendSuccess(()->Component.literal("#"+w.id+" "+w.name
+                    +" | "+KingdomResidentSchedule.describe(mode)
+                    +" | профессия: "+(w.job==null||w.job.isBlank()?"—":w.job)
+                    +" | навыки: "+(skillText.isEmpty()?"нет":skillText)
+                    +" | карьера: "+(careerText.isEmpty()?"нет":careerText)
+                    +" | сумка: "+(toolText.isEmpty()?"пусто":toolText)
+                    +" | контейнер: "+(real.length()==0?"нет жителя":real.toString())
+                    +" | состояние: "+w.mineStatus+nativeSchedule),false);
+            }
+            return 1;
+        }));
         root.then(Commands.literal("spawn").requires(s -> s.hasPermission(2))
             .then(Commands.argument("job", StringArgumentType.word()).suggests((c,b) -> {
                 for (String job : new String[]{"free", "farmer", "smith", "miner", "lumberjack", "merchant", "guard", "builder"}) b.suggest(job);
@@ -617,7 +737,7 @@ public final class KingdomNpcMod {
                 KingdomNpcData db = KingdomNpcData.get(src.getServer());
                 if (db.workers.size() >= MAX_NPCS) { reply(src, "Alpha NPC limit reached: " + MAX_NPCS); return 0; }
                 ServerLevel level = src.getLevel();
-                Villager npc = EntityType.VILLAGER.create(level);
+                Villager npc = createResident(level, false);
                 if (npc == null) return 0;
                 var pos = src.getPosition();
                 npc.moveTo(pos.x, pos.y, pos.z, 0, 0);
@@ -643,7 +763,7 @@ public final class KingdomNpcMod {
                 var db = KingdomNpcData.get(src.getServer());
                 if (db.workers.size() >= MAX_NPCS) { reply(src, "NPC limit reached: " + MAX_NPCS); return 0; }
                 var level = src.getLevel();
-                Villager npc = EntityType.VILLAGER.create(level);
+                Villager npc = createResident(level, true);
                 if (npc == null) return 0;
                 var pos = src.getPosition();
                 npc.moveTo(pos.x, pos.y, pos.z, 0, 0);
@@ -729,9 +849,11 @@ public final class KingdomNpcMod {
             var src=ctx.getSource(); var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if (w==null || !canEdit(src,w)) {reply(src,"No permission");return 0;}
             if (!w.dimension.equals(src.getLevel().dimension().location().toString())) {reply(src,"Wrong dimension");return 0;}
-            BlockPos pos=BlockPos.containing(src.getPosition());
-            w.homeX=pos.getX();w.homeY=pos.getY();w.homeZ=pos.getZ();w.hasHome=true;
-            KingdomNpcData.get(src.getServer()).setDirty();reply(src,"Home saved for #"+w.id);return 1;
+            if (!(src.getEntity() instanceof ServerPlayer player)) {reply(src,"A player must stand near the home bed");return 0;}
+            var result=KingdomResidentHome.assign(player,w);
+            reply(src,result.message());
+            if (!result.assigned()) return 0;
+            KingdomNpcData.get(src.getServer()).setDirty();return 1;
         })));
         root.then(Commands.literal("stock").then(Commands.argument("id",IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
@@ -867,7 +989,155 @@ public final class KingdomNpcMod {
             reply(ctx.getSource(),"Чанк "+(p.blockPosition().getX()>>4)+","+(p.blockPosition().getZ()>>4)+"; старое владение: "+legacy+"; город: "+city);
             return 1;
         }));
-        event.getDispatcher().register(root);
+        // ---- Project Kingdom unified material economy (MiniMax, task #01) ----
+        // The mint is administered by the server administration. The command tree stays visible
+        // to operators so that a refusal is explained, but every changing operation checks the
+        // administration itself (OP level 4 and the enabled administrator mode).
+        var mint=Commands.literal("mint").requires(source->source.hasPermission(2));
+        mint.then(Commands.literal("bind").executes(ctx->{
+            var p=player(ctx.getSource());
+            if(!KingdomMintService.isServerAdmin(p)){
+                reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+            var data=KingdomMintData.get(p.getServer());
+            var pos=p.blockPosition().relative(p.getDirection());
+            data.bindTreasury(p.serverLevel(),pos);
+            data.bindSource(p.serverLevel(),pos);
+            reply(ctx.getSource(),"Монетный двор Avalon: источник металла и казна привязаны к "+pos.toShortString()+".");
+            return 1;
+        }));
+        mint.then(Commands.literal("cap").then(Commands.argument("copper",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                int copper=IntegerArgumentType.getInteger(ctx,"copper");
+                boolean ok=data.setDailyCap(copper);
+                reply(ctx.getSource(),ok?("Дневной лимит выпуска: "+copper+" медных.")
+                    :"Недопустимый лимит выпуска.");
+                return ok?1:0;
+            })));
+        mint.then(Commands.literal("recipe")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("coins",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int coins=IntegerArgumentType.getInteger(ctx,"coins");
+                boolean ok=metal!=null&&data.setCoinsPerIngot(metal,coins);
+                reply(ctx.getSource(),ok?("Слиток "+metal.id()+" чеканит "+coins+" монет.")
+                    :"Неизвестный металл или недопустимое число монет.");
+                return ok?1:0;
+            }))));
+        mint.then(Commands.literal("run").executes(ctx->{
+            var p=player(ctx.getSource());
+            var data=KingdomMintData.get(p.getServer());
+            var source=KingdomMintService.targeted(p);
+            if(source==null)source=KingdomContainerAccess.resolve(p.serverLevel(),p.blockPosition());
+            var treasury=KingdomMintService.treasury(p);
+            KingdomMintService.Status status=KingdomMintService.mint(p,source,treasury);
+            reply(ctx.getSource(),KingdomMintService.message(status));
+            return status==KingdomMintService.Status.MINTED?1:0;
+        }));
+        mint.then(Commands.literal("price")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("copper",IntegerArgumentType.integer(0))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                if(!KingdomMintService.isServerAdmin(p)){
+                    reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+                var data=KingdomMintData.get(p.getServer());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int copper=IntegerArgumentType.getInteger(ctx,"copper");
+                boolean ok=metal!=null&&data.setPurchasePrice(metal,copper);
+                reply(ctx.getSource(),ok?("Закупка слитка "+metal.id()+": "+copper+" медных. Ноль отключает закупку.")
+                    :"Неизвестный металл или недопустимая цена.");
+                return ok?1:0;
+            }))));
+        mint.then(Commands.literal("buy")
+            .then(Commands.argument("metal",StringArgumentType.word())
+            .then(Commands.argument("count",IntegerArgumentType.integer(1))
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
+                int count=IntegerArgumentType.getInteger(ctx,"count");
+                var seller=KingdomMintService.targeted(p);
+                var treasury=KingdomMintService.treasury(p);
+                KingdomMintService.PurchaseStatus status=KingdomMintService.buy(p,seller,treasury,metal,count,"");
+                reply(ctx.getSource(),KingdomMintService.message(status));
+                return status==KingdomMintService.PurchaseStatus.BOUGHT?1:0;
+            }))));
+        mint.then(Commands.literal("stats").executes(ctx->{
+            var data=KingdomMintData.get(ctx.getSource().getServer());
+            reply(ctx.getSource(),"Монетный двор Avalon: лимит "+data.dailyCap()+" медных, сегодня выпущено "
+                +data.mintedToday()+", всего "+data.totalMintedValue()+", слитков сожжено "
+                +data.totalConsumedIngots()+". Закуплено слитков "+data.totalPurchasedIngots()
+                +" на "+data.totalPurchasedCopper()+" медных. Номиналы: "+KingdomBankNetwork.denominations()+".");
+            return 1;
+        }));
+        root.then(mint);
+
+        var enterpriseCmd=Commands.literal("enterprise");
+        enterpriseCmd.then(Commands.literal("tier").executes(ctx->{
+            var p=player(ctx.getSource());
+            var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+            if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+            var data=KingdomEnterpriseTierData.get(p.getServer());
+            var tier=data.tierOf(firm.id());
+            var limits=data.limitsOf(firm.id());
+            var next=tier.next();
+            var need=next==null?null:data.requirementsFor(next);
+            reply(ctx.getSource(),"Уровень "+tier.roman()+" ("+tier.title()+"): рабочих мест "+limits.workplaces()
+                +", радиус зоны "+limits.workZoneRadius()+", склад "+limits.warehouseSlots()
+                +", оборудование "+limits.equipmentSlots()+", торговых блоков "+limits.tradeBlockSlots()
+                +(next==null?". Следующего уровня нет."
+                    :". Следующий уровень "+next.roman()+" требует настоящее здание площадью "
+                    +need.interiorArea()+" блоков, оборудования "+need.equipment()
+                    +" и контейнеров "+need.containers()+"."));
+            return 1;
+        }));
+        enterpriseCmd.then(Commands.literal("upgrade").executes(ctx->{
+            var p=player(ctx.getSource());
+            var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+            if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+            var status=KingdomEnterpriseTierData.get(p.getServer()).upgrade(p.getServer(),firm.id(),p.getUUID());
+            reply(ctx.getSource(),KingdomEnterpriseTierData.message(status));
+            return status==KingdomEnterpriseTierData.UpgradeStatus.GRANTED?1:0;
+        }));
+        enterpriseCmd.then(Commands.literal("manager")
+            .then(Commands.argument("manager",net.minecraft.commands.arguments.EntityArgument.entities())
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+                if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+                var target=net.minecraft.commands.arguments.EntityArgument.getEntity(ctx,"manager");
+                var managers=KingdomEnterpriseManagerData.get(p.getServer());
+                boolean ok=managers.appointNpc(p.getServer(),p.getUUID(),firm.id(),target.getUUID(),
+                    target.getDisplayName().getString());
+                reply(ctx.getSource(),ok?("Управляющий назначен: "+target.getDisplayName()
+                    +(target instanceof ServerPlayer?".":" (житель)."))
+                    :"Назначить управляющего может только владелец предприятия.");
+                return ok?1:0;
+            })));
+        enterpriseCmd.then(Commands.literal("manager")
+            .executes(ctx->{
+                var p=player(ctx.getSource());
+                var firm=KingdomEnterpriseData.get(p.getServer()).owned(p.getUUID());
+                if(firm==null){reply(ctx.getSource(),"У вас нет предприятия.");return 0;}
+                var managers=KingdomEnterpriseManagerData.get(p.getServer());
+                var current=managers.managerOf(firm.id());
+                if(current==null){reply(ctx.getSource(),"Управляющий не назначен.");return 0;}
+                reply(ctx.getSource(),"Управляющий: "+(managers.managerName(firm.id()).isEmpty()?current.toString()
+                    :managers.managerName(firm.id()))
+                    +(managers.managerIsNpc(p.getServer(),firm.id())?" (житель).":"."));
+                return 1;
+            }));
+        root.then(enterpriseCmd);
+
+        dispatcher.register(root);
     }
 
     /** Text fallback for voice: only explicit "Имя, фраза" / "#id фраза" is intercepted. */
@@ -968,10 +1238,94 @@ public final class KingdomNpcMod {
     public void kingdomNpcRemoved(net.minecraftforge.event.entity.EntityLeaveLevelEvent event){
         if(!(event.getEntity() instanceof Villager villager)
                 ||!(event.getLevel() instanceof ServerLevel level))return;
+        KingdomMcaShiftArbiter.release(villager);
+        KingdomResidentRestController.forget(villager.getUUID());
+        KingdomActionEngine.forget(villager.getUUID());
         var reason=villager.getRemovalReason();
         if(reason==net.minecraft.world.entity.Entity.RemovalReason.KILLED
                 ||reason==net.minecraft.world.entity.Entity.RemovalReason.DISCARDED)
             KingdomResidentSafety.retire(level,villager);
+    }
+
+    /**
+     * Gives the navigation of every resident to exactly one owner.
+     *
+     * <p>While the Kingdom shift of a resident runs, the resident belongs to
+     * the Kingdom. Outside the shift the ordinary life of MCA takes the
+     * resident back: the schedule, the memories and the default activity come
+     * back untouched.
+     *
+     * <p>The arbitration runs on every tick, not only on the tick of the
+     * profession: the brain of MCA ticks every tick and would take the
+     * resident away between two work ticks.
+     */
+    public static void arbitrateResidentNavigation(net.minecraft.server.MinecraftServer server) {
+        if (!KingdomMcaAdapter.available()) return;
+        var residents = KingdomNpcData.get(server);
+        for (var worker : residents.all()) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+                var entity = level.getEntity(worker.entityId);
+                if (!(entity instanceof Villager resident) || !resident.isAlive()
+                        || !KingdomMcaAdapter.isResident(resident)) continue;
+                var nativeState = KingdomMcaSchedule.inspect(resident, resident.getBrain().getSchedule());
+                if (KingdomResidentRestController.refresh(server, level, resident, worker,
+                        nativeState.controlsAvailable() && !nativeState.manualOverride()
+                            && nativeState.scheduledActivity() == net.minecraft.world.entity.schedule.Activity.REST))
+                    residents.setDirty();
+                var mode = KingdomResidentSchedule.modeOf(server, worker.entityId, worker);
+                boolean shift = mode == KingdomResidentSchedule.Mode.EVACUATING
+                    || KingdomResidentSchedule.working(mode)
+                    && (KingdomNpcDuty.mayExecute(worker.job, worker.order,
+                        worker.autonomousIntent, KingdomNpcWorkday.employed(server, worker))
+                        || "courier".equals(worker.order) || "haul".equals(worker.order)
+                        || worker.employer == null && "farmer".equals(worker.job)
+                            && KingdomNpcDuty.autonomousOrder(worker.order));
+                if (shift) {
+                    KingdomMcaShiftArbiter.hold(resident);
+                    if (mode == KingdomResidentSchedule.Mode.EVACUATING) {
+                        KingdomResidentRestController.evacuate(level, resident);
+                        // A finished/blocked exit becomes native REST in this same
+                        // tick; there must never be a lingering rest movement lease.
+                        if (!KingdomResidentRestController.evacuating(resident.getUUID())) {
+                            KingdomMcaShiftArbiter.release(resident);
+                            KingdomActionEngine.forget(resident.getUUID());
+                            KingdomResidentRestController.requestNativeRest(resident, worker);
+                        }
+                    }
+                } else {
+                    if (KingdomMcaShiftArbiter.onShift(resident.getUUID())) resident.getNavigation().stop();
+                    KingdomMcaShiftArbiter.release(resident);
+                    KingdomActionEngine.forget(resident.getUUID());
+                    if (mode == KingdomResidentSchedule.Mode.KINGDOM_REST)
+                        KingdomResidentRestController.requestNativeRest(resident, worker);
+                }
+                break;
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void releaseResidentLeases(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        for (var level : event.getServer().getAllLevels())
+            for (var entity : level.getAllEntities())
+                if (entity instanceof Villager resident) KingdomMcaShiftArbiter.release(resident);
+        KingdomResidentRestController.forgetAll();
+        KingdomMcaShiftArbiter.forgetAll();
+        KingdomActionEngine.forgetAll();
+    }
+
+    /**
+     * Creates the resident of the Kingdom.
+     *
+     * <p>When Minecraft Comes Alive is installed the resident is a real MCA
+     * villager: it keeps its own personality, family, brain and inventory. The
+     * vanilla villager stays the fallback, so the Kingdom works without MCA.
+     */
+    private static Villager createResident(ServerLevel level, boolean female) {
+        Villager mca = KingdomMcaAdapter.create(level, female);
+        if (mca != null) return mca;
+        return EntityType.VILLAGER.create(level);
     }
 
     @SubscribeEvent
@@ -983,15 +1337,32 @@ public final class KingdomNpcMod {
         // Physical AI decisions are refreshed each tick, independently of the economy.
         // Vanilla villager goals otherwise re-start navigation immediately after STOP.
         controlLoadedResidents(server);
+        arbitrateResidentNavigation(server);
+        // The release check of the mine watches the world while it runs.
+        KingdomRcMineTest.tick(server);
         if (server.getTickCount() % 10 == 0) KingdomNpcBuilder.tick(server);
+        // The builder is production: during the rest of the resident the
+        // construction of the enterprise waits for the working time.
         if (server.getTickCount() % 80 == 0) KingdomNpcNeedsBroadcast.tick(server);
         if (server.getTickCount() % 200 == 0)
             ru.projectkingdom.settlement.KingdomTavernImmigration.tick(server);
         if (server.getTickCount() % 1200 == 0)
             ru.projectkingdom.settlement.KingdomTavernMeals.tick(server);
         // Revoke expired land access even when nobody opens the map or visits a bank.
-        if (server.getTickCount() % 1200 == 0)
+        if (server.getTickCount() % 1200 == 0) {
             KingdomCivicsData.get(server).expireDueLeases(System.currentTimeMillis());
+            // The states inherit the old kingdoms and the cities get their
+            // permanent settlement identifier. The migration runs once.
+            ru.projectkingdom.state.KingdomStateMaintenance.migrate(server);
+            ru.projectkingdom.state.KingdomStateMaintenance.service(server);
+        }
+        // The bank network takes over the claims of the old city bank and mirrors
+        // the enterprises and the mint of Avalon. The move is idempotent.
+        if (server.getTickCount() % 200 == 0) {
+            KingdomBankBridge.importLegacy(server);
+            KingdomBankBridge.syncEnterprises(server);
+            KingdomBankBridge.syncSovereign(server);
+        }
         if (server.getTickCount() % 100 == 0) KingdomCourierDispatch.tick(server);
         // Two municipal warehouses per minute at most; scans only already-loaded
         // physical containers and records informational seasonal shortages.
@@ -1002,11 +1373,14 @@ public final class KingdomNpcMod {
             for (var w : current.all()) if ("bake".equals(w.order)) {w.order="stay";current.setDirty();}
             boolean moved=false;
             for (var w : current.all()) {
-                if(!"haul".equals(w.order)) continue;
+                if(!"haul".equals(w.order) || !KingdomResidentSchedule.mayProduce(server,w)) continue;
                 for(ServerLevel level:server.getAllLevels()) {
                     if(!level.dimension().location().toString().equals(w.dimension))continue;
                     var ent=level.getEntity(w.entityId);
                     if(ent instanceof Villager npc && npc.isAlive()) {
+                        // The transport of goods is production: it waits for
+                        // the working time of the resident.
+                        if(!KingdomResidentSchedule.working(server,w))continue;
                         ItemStack before=w.cargo.copy();long delivered=w.deliveredItems;long baked=w.bakedBread;
                         NpcLogistics.tick(level,npc,w);
                         if(!ItemStack.matches(before,w.cargo)||delivered!=w.deliveredItems||baked!=w.bakedBread)moved=true;
@@ -1014,22 +1388,34 @@ public final class KingdomNpcMod {
                 }
             }
             for (var w : current.all()) {
-                if(!"courier".equals(w.order))continue;
+                if(!"courier".equals(w.order) || !KingdomResidentSchedule.mayProduce(server,w))continue;
                 for(ServerLevel level:server.getAllLevels()) {
                     if(!level.dimension().location().toString().equals(w.dimension))continue;
                     var ent=level.getEntity(w.entityId);
-                    if(ent instanceof Villager npc && npc.isAlive())
+                    if(ent instanceof Villager npc && npc.isAlive()) {
+                        // The courier carries the orders of the town: it waits
+                        // for the working time of the resident.
+                        if(!KingdomResidentSchedule.working(server,w))continue;
                         moved |= KingdomCourierService.tick(level,npc,w);
+                    }
                 }
             }
             // Workers travel to the warehouse and request live quotes, without remote payments.
             for (var w:current.all()) {
-                if(!"smith".equals(w.job) || KingdomNpcWorkshopData.get(server).plan(w.entityId)!=null)continue;
+                if(!"smith".equals(w.job) || !KingdomResidentSchedule.mayProduce(server,w)
+                        || KingdomNpcWorkshopData.get(server).plan(w.entityId)!=null)continue;
                 for(ServerLevel level:server.getAllLevels()) {
                     if(!w.dimension.equals(level.dimension().location().toString()))continue;
                     var entity=level.getEntity(w.entityId);
-                    if(entity instanceof Villager npc && npc.isAlive())
+                    if(entity instanceof Villager npc && npc.isAlive()) {
+                        // The supply of the smith is production and it touches
+                        // the belongings of the resident: the real container is
+                        // bound before the change and written back after it.
+                        if(!KingdomResidentSchedule.working(server,w))continue;
+                        boolean bound=KingdomResidentInventory.bind(w,npc);
                         moved |= KingdomNpcSupply.tick(level,npc,w);
+                        if(bound)KingdomResidentInventory.flush(level,npc,w);
+                    }
                 }
             }
             if(moved)current.setDirty();
@@ -1042,12 +1428,25 @@ public final class KingdomNpcMod {
                 if(!w.dimension.equals(level.dimension().location().toString()))continue;
                 var entity=level.getEntity(w.entityId);
                 if(entity instanceof Villager resident && resident.isAlive()) {
+                    // The inventory window owns the real slots of the resident
+                    // while it is open: the physical work waits.
+                    if(KingdomNpcBagMenu.isOpen(w.entityId))continue;
+                    // The physical container of the resident is the only place
+                    // where the belongings live. The working view of the
+                    // Kingdom is filled from it before the work and written
+                    // back into it afterwards.
+                    boolean bound=false;
+                    try {
+                    try {
+                    bound=KingdomResidentInventory.bind(w,resident);
+                    if(w.inventoryRecoveryRequired || w.physicalBag && !bound) continue;
                     // Food is a REAL owned item: a hungry self-employed owner
                     // can collect it even when its daily goal is EAT, not WORK.
                     executed |= KingdomNpcFoodRoutine.tick(level,resident,w);
                     // The physical adapters are shared by the workday scheduler.
-                    // Existing independent gatherers remain independent.
-                    if (KingdomNpcNutrition.permittedWorkTick(w,server.getTickCount())
+                    // Every physical profession observes the same shift authority.
+                    if (KingdomResidentSchedule.mayProduce(server,w)
+                            && KingdomNpcNutrition.permittedWorkTick(w,server.getTickCount())
                             && ((w.employer == null && KingdomNpcFarmOwner.ownedFarm(server,w)==null)
                                 || KingdomNpcDuty.mayExecute(w.job,w.order,
                                     w.autonomousIntent,KingdomNpcWorkday.employed(server,w)))) {
@@ -1063,6 +1462,21 @@ public final class KingdomNpcMod {
                             | KingdomTfcGrillWork.tick(level,resident,w)
                             | KingdomLivestockWork.tick(level,resident,w);
                     }
+                    // The belongings of the resident go back into the real
+                    // container; what does not fit stays in the world.
+                    } finally {
+                        try {
+                            if(bound)KingdomResidentInventory.flush(level,resident,w);
+                        } finally {
+                            // Ownership can change during a partial migration even if
+                            // a container rejected a later write. Persist its checkpoint.
+                            jobs.setDirty();
+                        }
+                    }
+                    } catch (RuntimeException error) {
+                        org.slf4j.LoggerFactory.getLogger(KingdomNpcMod.class)
+                            .error("Kingdom: physical work failed for resident {}", w.entityId, error);
+                    }
                 }
             }
             if(executed)jobs.setDirty();
@@ -1074,6 +1488,19 @@ public final class KingdomNpcMod {
         // Economy v2: preserve existing wages as debts, never pay from legacy virtual accounts.
         // Contract sync consumes no cash and reuses the NPC registry as the identity source.
         KingdomEnterprisePayrollData.get(server).syncNpc(server,db);
+        // The life of the residents on their own: they look for a contract, they
+        // ask for another profession and they buy with their own money.
+        for (var w : db.all()) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (!w.dimension.equals(level.dimension().location().toString())) continue;
+                var entity = level.getEntity(w.entityId);
+                if (!(entity instanceof Villager resident) || !resident.isAlive()) continue;
+                var decision = KingdomResidentLife.decide(server, w, day);
+                if (decision.action() != KingdomResidentLife.Action.NONE)
+                    KingdomResidentLife.apply(server, resident, w, decision);
+                break;
+            }
+        }
         // Also assess known residents: tax accrual must not depend only on opening a menu.
         var towns=KingdomCivicsData.get(server);
         var taxes=KingdomTaxData.get(server);
@@ -1092,8 +1519,8 @@ public final class KingdomNpcMod {
                     break;
                 }
             }
-            long timeOfDay = server.overworld().getDayTime() % TICKS_PER_DAY;
-            boolean daytime = timeOfDay >= 0 && timeOfDay < 12000;
+            boolean daytime = KingdomResidentSchedule.working(
+                KingdomResidentSchedule.modeOf(server,w.entityId,w));
             var goal = KingdomNpcGoalSelector.choose(new KingdomNpcGoalSelector.Context(
                 w.employer != null || KingdomNpcFarmOwner.ownedFarm(server,w)!=null,
                 activeContract, assignment,
@@ -1120,10 +1547,16 @@ public final class KingdomNpcMod {
             long lifeDays = NpcSimulation.elapsed(day,w.lastLifeDay);
             if(lifeDays>0){
                 w.hunger=NpcLife.stepHunger(w.hunger,lifeDays);
-                boolean working="work".equals(w.order)
-                    &&(w.employer!=null||KingdomNpcFarmOwner.ownedFarm(server,w)!=null)
-                    &&!w.contractPaused;
-                w.energy=NpcLife.stepEnergy(w.energy,lifeDays,working,w.hasHome);
+                boolean working=KingdomNpcWorkday.expendsEnergy(w.order,goal);
+                boolean mcaResident = false;
+                for (var lifeLevel : server.getAllLevels()) {
+                    var lifeEntity = lifeLevel.getEntity(w.entityId);
+                    if (lifeEntity instanceof Villager villager && KingdomMcaAdapter.isResident(villager))
+                        mcaResident = true;
+                }
+                // MCA gains energy only from observed native rest, never from owning a home.
+                if (working || !mcaResident)
+                    w.energy=NpcLife.stepEnergy(w.energy,lifeDays,working,w.hasHome);
                 w.morale=NpcLife.stepMorale(w.morale,w.hunger,w.energy,w.safety,!w.contractPaused,lifeDays);
                 KingdomNpcNutrition.age(w,lifeDays);
                 w.lastLifeDay=day;changed=true;
@@ -1171,7 +1604,12 @@ public final class KingdomNpcMod {
                 if (!level.dimension().location().toString().equals(w.dimension)) continue;
                 var entity = level.getEntity(w.entityId);
                 if (!(entity instanceof Villager npc) || !npc.isAlive()) continue;
-                if(KingdomResidentSafety.confine(server,level,npc,w,db))continue;
+                if (KingdomResidentSchedule.threatened(npc)) {
+                    if (npc.isNoAi()) npc.setNoAi(false);
+                    KingdomMcaShiftArbiter.release(npc);
+                    KingdomActionEngine.forget(npc.getUUID());
+                    continue;
+                }
                 boolean talking = false;
                 for (ServerPlayer other : level.players()) {
                     if (other.containerMenu instanceof KingdomNpcMenu menu
@@ -1180,6 +1618,20 @@ public final class KingdomNpcMod {
                         break;
                     }
                 }
+                var mode=KingdomResidentSchedule.modeOf(server,w.entityId,w);
+                if (KingdomMcaAdapter.isResident(npc)
+                        && mode == KingdomResidentSchedule.Mode.EVACUATING) {
+                    if (npc.isNoAi()) npc.setNoAi(false);
+                    continue;
+                }
+                if (KingdomMcaAdapter.isResident(npc)
+                        && (mode == KingdomResidentSchedule.Mode.EMERGENCY
+                            || !KingdomResidentSchedule.working(mode) && !talking)) {
+                    if (npc.isNoAi()) npc.setNoAi(false);
+                    continue;
+                }
+                // Native MCA life/rest owns movement outside the Kingdom lease.
+                if(KingdomResidentSafety.confine(server,level,npc,w,db))continue;
                 boolean stay = "stay".equals(w.order);
                 if (stay || talking) {
                     if (!npc.isNoAi()) npc.setNoAi(true);
@@ -1228,8 +1680,8 @@ public final class KingdomNpcMod {
                                     case WORKSHOP -> 40.0 * 40.0;
                                     // Farmer decides which of multiple assigned plots needs attention.
                                     // Generic commute must not override crop/warehouse navigation.
-                                    case FIELD -> "lumberjack".equals(w.job)
-                                        ? Double.MAX_VALUE // Lumber NPC controls forest/warehouse routes.
+                                    case FIELD -> ("lumberjack".equals(w.job) || "miner".equals(w.job))
+                                        ? Double.MAX_VALUE // Local forest/mine executor owns travel and depot routes.
                                         : ("farmer".equals(w.job) || "breeder".equals(w.job))
                                             ? 40.0 * 40.0 : 10.0 * 10.0;
                                     case DELIVERY -> 10.0 * 10.0;
