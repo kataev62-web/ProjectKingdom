@@ -59,13 +59,15 @@ def build(destination):
     try:
         with ZipFile(temporary, "w", ZIP_DEFLATED) as z:
             for p in sorted(PACK.rglob("*")):
-                if p.is_file():
-                    z.write(p, p.relative_to(PACK).as_posix())
-            # The translations of the mod itself live in the sources of the mod.
-            # The pack takes them from there, so the two copies can never disagree.
-            for p in sorted(MOD_LANG.glob("*.json")):
-                if p.is_file():
-                    z.write(p, ("assets/kingdomnpc/lang/" + p.name).replace("\\", "/"))
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(PACK).as_posix()
+                # The translations of the mod itself come from the sources of the mod,
+                # so the pack and the mod can never disagree.
+                if rel.startswith("assets/kingdomnpc/lang/") and (MOD_LANG / "ru_ru.json").is_file():
+                    z.write(MOD_LANG / "ru_ru.json", rel)
+                    continue
+                z.write(p, rel)
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)
@@ -165,6 +167,9 @@ def audit(mods):
         except Exception as exc:
             errors.append([jar.name, "", str(exc)])
     overlays = {p.parent.parent.name: load(p.read_bytes()) for p in PACK.glob("assets/*/lang/ru_ru.json")}
+    # The translations of the mod itself come from the sources of the mod.
+    if (MOD_LANG / "ru_ru.json").is_file():
+        overlays["kingdomnpc"] = load((MOD_LANG / "ru_ru.json").read_bytes())
     result = {}
     for ns in sorted({ns for ns, _ in lang} | set(overlays)):
         en = lang.get((ns, "en_us"), {})

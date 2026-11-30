@@ -1,5 +1,6 @@
 package ru.projectkingdom.npc;
 
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
@@ -398,6 +399,16 @@ public final class KingdomNpcMod {
     public void commands(RegisterCommandsEvent event) {
         KingdomExpansionCommands.register(event);
         ru.projectkingdom.state.KingdomStateCommands.register(event);
+        registerCommands(event.getDispatcher());
+    }
+
+    /**
+     * Builds the whole /knpc tree and registers it.
+     *
+     * <p>The method is static and takes the dispatcher so the tree can be built and
+     * inspected in tests without a Forge mod context.
+     */
+    static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         var root = Commands.literal("knpc");
         root.then(Commands.literal("talk")
             .then(Commands.argument("id", IntegerArgumentType.integer(1))
@@ -597,9 +608,38 @@ public final class KingdomNpcMod {
         }));
 
         // A bank counter is a real lodestone registered at its physical location.
-        root.then(Commands.literal("bank").then(Commands.literal("register").executes(ctx -> {
-            reply(ctx.getSource(),"Регистрация старых Lodestone-банков отключена. Установите блок банка; старые записи сохраняются для миграции.");return 0;
-        })));
+        // The whole branch is built before it is attached to /knpc. Brigadier turns a
+        // builder into a command node at the moment of attachment, so a child added
+        // to the builder after that moment would never reach the dispatcher.
+        var bankCmd=Commands.literal("bank")
+            .then(Commands.literal("register").executes(ctx -> {
+                reply(ctx.getSource(),"Регистрация старых Lodestone-банков отключена. Установите блок банка; старые записи сохраняются для миграции.");return 0;
+            }))
+            .then(Commands.literal("stats").executes(ctx->{
+                var server=ctx.getSource().getServer();
+                // The report must show the real numbers, so the network is refreshed first.
+                KingdomBankBridge.importLegacy(server);
+                KingdomBankBridge.syncEnterprises(server);
+                KingdomBankBridge.syncSovereign(server);
+                var network=KingdomBankNetwork.get(server);
+                var admin=ru.projectkingdom.administration.KingdomAdministrationData.get(server);
+                long cities=0,deposits=0,treasuries=0,firms=0,firmCash=0;
+                for(var town:KingdomCivicsData.get(server).towns()){
+                    cities++;
+                    deposits+=admin.bankReserve(town.id());
+                    treasuries+=admin.treasuryReserve(town.id());
+                }
+                for(var firm:KingdomEnterpriseData.get(server).all()){firms++;firmCash+=firm.cash();}
+                reply(ctx.getSource(),"Банковская сеть: банков "+network.banks().size()+", счетов "+network.accounts().size()
+                    +", кредитов "+network.loans().size()+", физический резерв "+network.totalReserves()
+                    +", обязательства клиентов "+network.totalClaims()+", непогашенные кредиты "
+                    +network.totalOutstandingLoans()+".");
+                reply(ctx.getSource(),"Города: "+cities+", вклады жителей "+deposits+", казна поселений "+treasuries
+                    +". Предприятия: "+firms+", их кассы "+firmCash+". Казна Avalon: "
+                    +KingdomBankBridge.sovereignReserve(server)+". Номиналы: "+KingdomBankNetwork.denominations()+".");
+                return 1;
+            }));
+        root.then(bankCmd);
         root.then(Commands.literal("residents").requires(s -> s.hasPermission(2))
             .then(Commands.literal("audit").executes(ctx->{
                 var player=ctx.getSource().getPlayerOrException();
@@ -1097,31 +1137,7 @@ public final class KingdomNpcMod {
             }));
         root.then(enterpriseCmd);
 
-        root.then(Commands.literal("bank").then(Commands.literal("stats").executes(ctx->{
-            var server=ctx.getSource().getServer();
-            // The report must show the real numbers, so the network is refreshed first.
-            KingdomBankBridge.importLegacy(server);
-            KingdomBankBridge.syncEnterprises(server);
-            KingdomBankBridge.syncSovereign(server);
-            var network=KingdomBankNetwork.get(server);
-            var admin=ru.projectkingdom.administration.KingdomAdministrationData.get(server);
-            long cities=0,deposits=0,treasuries=0,firms=0,firmCash=0;
-            for(var town:KingdomCivicsData.get(server).towns()){
-                cities++;
-                deposits+=admin.bankReserve(town.id());
-                treasuries+=admin.treasuryReserve(town.id());
-            }
-            for(var firm:KingdomEnterpriseData.get(server).all()){firms++;firmCash+=firm.cash();}
-            reply(ctx.getSource(),"Банковская сеть: банков "+network.banks().size()+", счетов "+network.accounts().size()
-                +", кредитов "+network.loans().size()+", физический резерв "+network.totalReserves()
-                +", обязательства клиентов "+network.totalClaims()+", непогашенные кредиты "
-                +network.totalOutstandingLoans()+".");
-            reply(ctx.getSource(),"Города: "+cities+", вклады жителей "+deposits+", казна поселений "+treasuries
-                +". Предприятия: "+firms+", их кассы "+firmCash+". Казна Avalon: "
-                +KingdomBankBridge.sovereignReserve(server)+". Номиналы: "+KingdomBankNetwork.denominations()+".");
-            return 1;
-        })));
-        event.getDispatcher().register(root);
+        dispatcher.register(root);
     }
 
     /** Text fallback for voice: only explicit "Имя, фраза" / "#id фраза" is intercepted. */
