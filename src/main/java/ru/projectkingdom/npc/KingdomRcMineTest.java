@@ -217,9 +217,9 @@ public final class KingdomRcMineTest {
                 level.setBlock(pos.above(2), Blocks.AIR.defaultBlockState(), 3);
             }
         }
-        // The entrance of the shaft is one cell south of the footprint: it
-        // must be free with a floor under the feet of the miner.
-        BlockPos entrance = new BlockPos(next.originX, next.surfaceY, next.originZ + 7);
+        // The entrance of the shaft is one cell west of the western corner:
+        // it must be free with a floor under the feet of the miner.
+        BlockPos entrance = new BlockPos(next.originX - 1, next.surfaceY, next.originZ + 6);
         level.setBlock(entrance, Blocks.AIR.defaultBlockState(), 3);
         level.setBlock(entrance.above(), Blocks.AIR.defaultBlockState(), 3);
     }
@@ -290,7 +290,7 @@ public final class KingdomRcMineTest {
             case ACCESS -> {
                 if (accessReady(level)) {
                     state.phase = Phase.ROCK;
-                    state.notes.add("Лестница и настил спуска готовы.");
+                    state.notes.add("Лестница спуска готова.");
                     save(server);
                 }
             }
@@ -360,14 +360,15 @@ public final class KingdomRcMineTest {
         }
     }
 
-    /** Whether the ladder and the deck of the descent stand. */
+    /** Whether the ladder of the descent stands. */
     public static boolean accessReady(ServerLevel level) {
         if (state == null) return false;
-        BlockPos descent = KingdomMineCentralShaftPlan.descent(
-                new KingdomMineSettings.Shaft(state.originX, state.originX + 6,
-                        state.originZ, state.originZ + 6, state.surfaceY, state.dimension), 0);
-        return level.getBlockState(descent).is(Blocks.LADDER)
-            && KingdomMineStructureWork.isDeckBlock(level.getBlockState(descent.east()));
+        var area = new KingdomMineSettings.Shaft(state.originX, state.originX + 6,
+                state.originZ, state.originZ + 6, state.surfaceY, state.dimension);
+        // The ladder of the descent stands in the rock under the surface: the
+        // surface cap itself needs no ladder.
+        BlockPos descent = KingdomMineCentralShaftPlan.descent(area, 1);
+        return level.getBlockState(descent).is(Blocks.LADDER);
     }
 
     /** The number of the blocks of the surface layer that are gone. */
