@@ -230,7 +230,8 @@ public final class KingdomTfcForestry {
             if(!near(npc,source)){walk(npc,source);return false;}
             for(int slot=0;slot<raw.getContainerSize();slot++){
                 ItemStack stack=raw.getItem(slot);
-                if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack))continue;
+                if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack)
+                    ||!NpcFieldWork.canFit(w,List.of(stack.copyWithCount(1))))continue;
                 ItemStack taken=raw.removeItem(slot,1);
                 if(taken.isEmpty())return false;
                 NpcFieldWork.put(w,taken);

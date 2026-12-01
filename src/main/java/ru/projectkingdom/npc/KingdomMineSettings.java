@@ -42,13 +42,53 @@ public final class KingdomMineSettings extends SavedData {
     }
 
     public static final int LEVEL_INTERVAL=5;
-    public static final int MAX_LEVELS=4;
+    public static final int MAX_LEVELS=32;
+    private int[] tierLimits={5,10,15};
+    public int floorLimit(int tier){return tierLimits[Math.max(0,Math.min(2,tier-1))];}
+    public boolean configureTierLimits(int first,int second,int third){
+        if(first!=5||second<first||third<second||third>MAX_LEVELS)return false;
+        tierLimits=new int[]{first,second,third};setDirty();return true;
+    }
+    public static int floorAtDepth(int depth){return depth<LEVEL_INTERVAL?-1:depth/LEVEL_INTERVAL-1;}
+    public record Tunnel(UUID id,BlockPos origin,int floor,Heading heading,int width,int height,int length) {
+        public boolean valid(){return id!=null&&origin!=null&&heading!=null&&floor>=0&&floor<MAX_LEVELS
+            &&width>=3&&width<=9&&height>=3&&height<=9&&length>=1&&length<=64;}
+    }
+    private final Map<UUID,java.util.List<Tunnel>> tunnels=new HashMap<>();
+    public java.util.List<Tunnel> tunnels(UUID mine){return java.util.List.copyOf(tunnels.getOrDefault(mine,java.util.List.of()));}
+    /** Owner/territory and existing-origin checks belong to the server operation. */
+    public boolean addTunnel(UUID mine,Tunnel tunnel,int tier){
+        if(mine==null||tunnel==null||!tunnel.valid()||tunnel.floor()>=floorLimit(tier))return false;
+        var list=tunnels.computeIfAbsent(mine,k->new java.util.ArrayList<>());
+        if(list.size()>=32||list.stream().anyMatch(t->t.id().equals(tunnel.id())))return false;
+        list.add(tunnel);setDirty();return true;
+    }
+    private final Map<UUID,Integer> shaftLayers=new HashMap<>();
+    private final Map<UUID,Map<UUID,Integer>> tunnelProgress=new HashMap<>();
+    public int shaftLayer(UUID mine){return shaftLayers.getOrDefault(mine,0);}
+    public int tunnelDistance(UUID mine,UUID route){return tunnelProgress.getOrDefault(mine,java.util.Map.of()).getOrDefault(route,0);}
+    public void advanceShaftLayer(UUID mine,int layer){
+        if(mine!=null&&layer>shaftLayer(mine)&&layer<=MAX_LEVELS*LEVEL_INTERVAL+1){shaftLayers.put(mine,layer);setDirty();}
+    }
+    public void advanceTunnel(UUID mine,UUID route,int distance){
+        if(mine!=null&&route!=null&&distance>tunnelDistance(mine,route)&&distance<=64){
+            tunnelProgress.computeIfAbsent(mine,k->new HashMap<>()).put(route,distance);setDirty();
+        }
+    }
     private final Map<UUID,Integer> levelCounts=new HashMap<>();
     private final Map<UUID,Heading> headings=new HashMap<>();
-    public int levels(UUID mine){return levelCounts.getOrDefault(mine,3);}
+    public int levels(UUID mine){return levelCounts.getOrDefault(mine,5);}
     public Heading heading(UUID mine){return headings.getOrDefault(mine,Heading.NORTH);}
     public boolean chooseLevels(UUID mine,int value){
-        if(mine==null||started(mine)||value<1||value>MAX_LEVELS)return false;
+        return chooseLevels(mine,value,1);
+    }
+    public boolean chooseLevels(UUID mine,int value,int tier){
+        if(mine==null||started(mine)||value<1||value>floorLimit(tier))return false;
+        levelCounts.put(mine,value);setDirty();return true;
+    }
+    /** Enterprise upgrade may extend a live shaft but cannot move or shrink it. */
+    public boolean expandLevels(UUID mine,int value,int tier){
+        if(mine==null||value<=levels(mine)||value>floorLimit(tier))return false;
         levelCounts.put(mine,value);setDirty();return true;
     }
     public boolean chooseHeading(UUID mine,Heading value){
@@ -89,18 +129,37 @@ public final class KingdomMineSettings extends SavedData {
         return true;
     }
 
-    private static KingdomMineSettings load(CompoundTag root){
+    static KingdomMineSettings load(CompoundTag root){
         var data=new KingdomMineSettings();
+        int[] limits=root.getIntArray("TierLimits");
+        if(limits.length==3)data.configureTierLimits(limits[0],limits[1],limits[2]);
         ListTag entries=root.getList("Mines",Tag.TAG_COMPOUND);
         for(int i=0;i<entries.size();i++){
             CompoundTag t=entries.getCompound(i);
             if(!t.hasUUID("Id"))continue;
             UUID id=t.getUUID("Id");
+            data.advanceShaftLayer(id,t.getInt("ShaftLayer"));
+            CompoundTag progress=t.getCompound("TunnelProgress");
+            int read=0;
+            for(String route:progress.getAllKeys()){
+                if(read++>=32)break;
+                try{data.advanceTunnel(id,UUID.fromString(route),progress.getInt(route));}catch(IllegalArgumentException ignored){}
+            }
             if("DOWN".equals(t.getString("Start")))data.starts.put(id,Start.DOWN);
             int levels=t.contains("Levels",Tag.TAG_INT)?t.getInt("Levels"):3;
             if(levels>=1&&levels<=MAX_LEVELS)data.levelCounts.put(id,levels);
             try{data.headings.put(id,Heading.valueOf(t.getString("Heading")));}
             catch(IllegalArgumentException ignored){data.headings.put(id,Heading.NORTH);}
+            ListTag routes=t.getList("Tunnels",Tag.TAG_COMPOUND);
+            for(int j=0;j<Math.min(routes.size(),32);j++){
+                CompoundTag r=routes.getCompound(j);
+                try{if(r.hasUUID("Id")){
+                    var route=new Tunnel(r.getUUID("Id"),BlockPos.of(r.getLong("Origin")),
+                        r.getInt("Floor"),Heading.valueOf(r.getString("Heading")),r.getInt("Width"),r.getInt("Height"),r.getInt("Length"));
+                    if(route.valid())data.tunnels.computeIfAbsent(id,k->new java.util.ArrayList<>()).add(route);
+                }}
+                catch(IllegalArgumentException ignored){}
+            }
             if(t.getBoolean("Started"))data.started.add(id);
             if(t.contains("Shaft",Tag.TAG_COMPOUND)){
                 CompoundTag s=t.getCompound("Shaft");
@@ -115,15 +174,22 @@ public final class KingdomMineSettings extends SavedData {
     }
 
     @Override public CompoundTag save(CompoundTag root){
+        root.putIntArray("TierLimits",tierLimits);
         ListTag entries=new ListTag();
         java.util.Set<UUID> ids=new java.util.HashSet<>(starts.keySet());
         ids.addAll(started);
         ids.addAll(shafts.keySet());
         ids.addAll(levelCounts.keySet());
         ids.addAll(headings.keySet());
+        ids.addAll(tunnels.keySet());
+        ids.addAll(shaftLayers.keySet());ids.addAll(tunnelProgress.keySet());
         for(UUID id:ids){
             CompoundTag tag=new CompoundTag();
             tag.putUUID("Id",id);
+            tag.putInt("ShaftLayer",shaftLayer(id));
+            CompoundTag progress=new CompoundTag();
+            tunnelProgress.getOrDefault(id,java.util.Map.of()).forEach((route,distance)->progress.putInt(route.toString(),distance));
+            tag.put("TunnelProgress",progress);
             tag.putString("Start",start(id).name());
             tag.putInt("Levels",levels(id));
             tag.putString("Heading",heading(id).name());
@@ -137,6 +203,13 @@ public final class KingdomMineSettings extends SavedData {
                 s.putString("Dimension",area.dimension());
                 tag.put("Shaft",s);
             }
+            ListTag routes=new ListTag();
+            for(Tunnel tunnel:tunnels(id)){
+                var r=new CompoundTag();r.putUUID("Id",tunnel.id());r.putLong("Origin",tunnel.origin().asLong());
+                r.putInt("Floor",tunnel.floor());r.putString("Heading",tunnel.heading().name());
+                r.putInt("Width",tunnel.width());r.putInt("Height",tunnel.height());r.putInt("Length",tunnel.length());routes.add(r);
+            }
+            tag.put("Tunnels",routes);
             entries.add(tag);
         }
         root.put("Mines",entries);

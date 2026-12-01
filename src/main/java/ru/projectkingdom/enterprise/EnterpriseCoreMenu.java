@@ -251,7 +251,9 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
                         ?ru.projectkingdom.npc.KingdomMineSettings.Start.FORWARD
                         :ru.projectkingdom.npc.KingdomMineSettings.Start.DOWN);
                 case MINE_LEVELS -> settings.chooseLevels(enterpriseId,
-                    settings.levels(enterpriseId)%ru.projectkingdom.npc.KingdomMineSettings.MAX_LEVELS+1);
+                    settings.levels(enterpriseId)%settings.floorLimit(
+                        ru.projectkingdom.npc.KingdomEnterpriseTierData.get(server.getServer()).tierOf(enterpriseId).ordinal()+1)+1,
+                    ru.projectkingdom.npc.KingdomEnterpriseTierData.get(server.getServer()).tierOf(enterpriseId).ordinal()+1);
                 case MINE_HEADING -> settings.chooseHeading(enterpriseId,
                     settings.heading(enterpriseId).next());
                 default -> false;

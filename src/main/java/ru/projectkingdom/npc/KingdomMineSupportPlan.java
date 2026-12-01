@@ -14,7 +14,7 @@ import net.minecraft.core.BlockPos;
  */
 public final class KingdomMineSupportPlan {
     private KingdomMineSupportPlan() {}
-    public static final int SPACING = 5;
+    public static final int SPACING = 4;
 
     /**
      * One support frame of the mine.
@@ -35,7 +35,7 @@ public final class KingdomMineSupportPlan {
         public int beamHeight() { return crossbeam.getY()-walkway.getY(); }
     }
 
-    /** At depth 5/10/15/20 of each level, posts are two blocks apart. */
+    /** At depth 4/8/12/16/20/24 of each level, posts are two blocks apart. */
     public static List<Frame> frames(BlockPos entrance) {
         return frames(entrance,net.minecraft.core.Direction.NORTH,
             KingdomMineGalleryPlan.MAIN_LENGTH);

@@ -44,7 +44,7 @@ public final class KingdomNpcWorkday {
         if (kind == KingdomNpcDuty.Kind.DELIVERY) return true;
         // A mine uses the enterprise's surveyed area, not a craft workstation.
         // Do not route a miner through the generic FIELD depot as its worksite.
-        if ("miner".equals(worker.job)) {
+        if (("miner".equals(worker.job)||"geologist".equals(worker.job))) {
             var mine=KingdomMineSite.inspect(server,level,worker);
             return mine.ready();
         }
@@ -77,7 +77,7 @@ public final class KingdomNpcWorkday {
                 || KingdomNpcFarmOwner.workOwner(level,worker) == null) return null;
         var land = KingdomTerritories.get(server);
         var kind = KingdomNpcDuty.kind(worker.job);
-        if ("miner".equals(worker.job)) {
+        if (("miner".equals(worker.job)||"geologist".equals(worker.job))) {
             var mine=KingdomMineSite.inspect(server,level,worker);
             return mine.ready()?mine.entrance():null;
         }

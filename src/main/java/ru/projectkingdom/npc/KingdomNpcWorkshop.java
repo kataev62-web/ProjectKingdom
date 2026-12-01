@@ -36,6 +36,8 @@ public final class KingdomNpcWorkshop {
     public static String configure(ServerPlayer owner, KingdomNpcData.Worker w){
         if(w==null||w.employer==null||!w.employer.equals(owner.getUUID())
                 ||!w.hasSource||!w.hasDestination||!w.hasWorkstation)return "Назначь предприятие, оба склада и рабочий стол.";
+        if(!KingdomNpcWorkshopData.get(owner.getServer()).product(w.entityId).isEmpty())
+            return "Сначала доставь уже изготовленную продукцию на склад.";
         var enterprises=KingdomEnterpriseData.get(owner.getServer());
         var e=enterprises.owned(owner.getUUID());
         if(e==null)return "Предприятие не выбрано.";
@@ -199,9 +201,11 @@ public final class KingdomNpcWorkshop {
             if(!remainder.isEmpty() && !insert(input,raw,remainder))return false;
         }
         if(!insert(dest,output,made))return false;
+        // The native recipe assembled exactly this physical stack. Keep it with the
+        // worker until arrival at FINISHED; never publish undelivered goods as stock.
+        if(!KingdomNpcWorkshopData.get(level.getServer()).carryProduct(p.worker(),made))return false;
         for(int i=0;i<input.size();i++)raw.setItem(i,input.get(i));
-        for(int i=0;i<dest.size();i++)output.setItem(i,dest.get(i));
-        raw.setChanged();output.setChanged();return true;
+        raw.setChanged();return true;
     }
     /** Main worker loop: runs only for actual nearby loaded villagers and on a low-frequency tick. */
     public static boolean tick(ServerLevel level,Villager npc,KingdomNpcData.Worker w){
@@ -241,6 +245,22 @@ public final class KingdomNpcWorkshop {
            station.distSqr(new BlockPos(w.destX,w.destY,w.destZ))>36)return false;
         Container raw=source(level,w,firm.owner()),finished=destination(level,w,firm.owner());
         if(raw==null||finished==null||raw==finished)return false;
+        var carried=data.product(w.entityId);
+        if(!carried.isEmpty()) {
+            BlockPos arrival=new BlockPos(w.destX,w.destY,w.destZ);
+            if(npc.distanceToSqr(arrival.getX()+.5,arrival.getY()+.5,arrival.getZ()+.5)>6.25) {
+                npc.getNavigation().moveTo(arrival.getX()+.5,arrival.getY(),arrival.getZ()+.5,.75);
+                return false;
+            }
+            var delivery=copy(finished);
+            if(!insert(delivery,finished,carried))return false;
+            for(int i=0;i<delivery.size();i++)finished.setItem(i,delivery.get(i));
+            finished.setChanged();data.releaseProduct(w.entityId);
+            KingdomEnterpriseData.get(level.getServer()).publishWorkshop(level.getServer(),w.entityId,p.enterprise(),p.salePrice());
+            w.workUnits++;w.produced+=carried.getCount();w.skillXp++;
+            w.energy=Math.max(0,w.energy-1);KingdomNpcData.get(level.getServer()).setDirty();
+            return true;
+        }
         if(npc.distanceToSqr(station.getX()+0.5,station.getY()+0.5,station.getZ()+0.5)>6.25){
             npc.getNavigation().moveTo(station.getX()+0.5,station.getY(),station.getZ()+0.5,0.75);return false;
         }
@@ -272,12 +292,7 @@ public final class KingdomNpcWorkshop {
         if(stage==null){data.start(w.entityId,p.recipe(),now+p.duration(),product.getCount());return false;}
         if(now<stage.readyAt())return false;
         if(!complete(level,raw,finished,p)){data.clear(w.entityId);return false;}
-        // Advertisement names real, loaded workshop storage; no goods or money appear here.
-        KingdomEnterpriseData.get(level.getServer()).publishWorkshop(level.getServer(),w.entityId,p.enterprise(),p.salePrice());
         data.clear(w.entityId);
-        w.workUnits++;w.produced+=product.getCount();w.skillXp++;
-        w.energy=Math.max(0,w.energy-1);
-        KingdomNpcData.get(level.getServer()).setDirty();
         return true;
     }
     /** Bounded local purchase. Buyer is a real employed NPC in reach of BOTH company counters.
