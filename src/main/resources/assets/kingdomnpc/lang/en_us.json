@@ -2,5 +2,18 @@
   "itemGroup.kingdomnpc.blocks": "Project Kingdom — Blocks",
   "block.kingdomnpc.textile_core": "Textile Workshop Core",
   "block.kingdomnpc.tannery_core": "Tannery Workshop Core",
-  "key.kingdomnpc.borders": "Show/hide city borders"
+  "key.kingdomnpc.borders": "Show/hide city borders",
+  "screen.kingdomnpc.quest.previous": "Previous page",
+  "screen.kingdomnpc.quest.next": "Next page",
+  "screen.kingdomnpc.quest.progress": "Completed %s of %s",
+  "screen.kingdomnpc.quest.completed": "Completed",
+  "screen.kingdomnpc.quest.locked": "Locked",
+  "screen.kingdomnpc.quest.available": "Available",
+  "screen.kingdomnpc.quest.empty": "Quest journal unavailable.",
+  "screen.kingdomnpc.quest.page": "%s / %s",
+  "screen.kingdomnpc.land.contract": "Lease: %s copper; hours remaining: %s",
+  "screen.kingdomnpc.land.debt": "Arrears: %s copper",
+  "screen.kingdomnpc.land.reservation_unavailable": "Lease reservation unavailable. Land is not sold.",
+  "screen.kingdomnpc.land.reserve": "Reserve lease",
+  "screen.kingdomnpc.land.lease_selected": "Pay for selected plot"
 }

@@ -42,6 +42,17 @@ class AvalonQuestProgressTest {
         assertEquals(LOCKED,new AvalonQuestProgress().status("wallet"));
         assertThrows(IllegalArgumentException.class, () -> p.status("invalid"));
     }
+    @Test void unreleasedMilitaryAndTransportRemainInCatalogButLocked() {
+        var p = new AvalonQuestProgress(List.of("TAVERN_VISIT"));
+        assertEquals(33, p.entries().size());
+        for (String id : List.of("cargo", "port", "military", "patrol"))
+            assertEquals(LOCKED, p.status(id));
+        assertEquals(AVAILABLE, p.status("farm"));
+        // A later integrated server subsystem may report an actually verified fact.
+        assertTrue(p.record("MILITARY_ENLISTED"));
+        assertEquals(COMPLETED, p.status("military"));
+        assertEquals(LOCKED, p.status("patrol"));
+    }
     @Test void onlyRealWageEventCompletesWage() {
         var p = new AvalonQuestProgress(List.of("TAVERN_VISIT","JOB_BOARD","EMPLOYED","WORK_ACCEPTED"));
         assertEquals(AVAILABLE,p.status("wage"));

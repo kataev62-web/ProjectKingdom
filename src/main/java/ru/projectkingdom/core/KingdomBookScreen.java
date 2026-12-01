@@ -2,6 +2,7 @@ package ru.projectkingdom.core;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -28,6 +29,28 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
 
     private BookModel.Section selected = BookModel.Section.PLAYER;
     private AbstractButton worldAtlasButton;
+    private Button questPrevious, questNext;
+    private int questPage, selectedQuest;
+
+    private static String tr(String key, Object... args) {
+        return Component.translatable("screen.kingdomnpc.quest." + key, args).getString();
+    }
+
+    private void updateQuestButtons() {
+        if (questPrevious == null || questNext == null) return;
+        boolean visible = selected == BookModel.Section.QUESTS;
+        int count = menu.quests().size();
+        questPage = QuestJournalPages.clamp(questPage, count);
+        questPrevious.visible = questNext.visible = visible;
+        questPrevious.active = visible && questPage > 0;
+        questNext.active = visible && questPage + 1 < QuestJournalPages.pageCount(count);
+    }
+
+    private void changeQuestPage(int delta) {
+        questPage = QuestJournalPages.clamp(questPage + delta, menu.quests().size());
+        selectedQuest = QuestJournalPages.start(questPage, menu.quests().size());
+        updateQuestButtons();
+    }
 
     public KingdomBookScreen(KingdomBookMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -51,6 +74,15 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         };
         worldAtlasButton.visible = selected == BookModel.Section.WORLD || selected == BookModel.Section.STATE;
         addRenderableWidget(worldAtlasButton);
+        var rightPage = KingdomBookLayout.rightPage();
+        int buttonY = topPos + rightPage.bottom() - 28;
+        questPrevious = addRenderableWidget(Button.builder(Component.literal("◀"), button -> changeQuestPage(-1))
+                .bounds(leftPos + rightPage.x() + 10, buttonY, 20, 15).build());
+        questNext = addRenderableWidget(Button.builder(Component.literal("▶"), button -> changeQuestPage(1))
+                .bounds(leftPos + rightPage.right() - 29, buttonY, 20, 15).build());
+        questPrevious.setTooltip(Tooltip.create(Component.translatable("screen.kingdomnpc.quest.previous")));
+        questNext.setTooltip(Tooltip.create(Component.translatable("screen.kingdomnpc.quest.next")));
+        updateQuestButtons();
         var bounds = KingdomBookLayout.tabs();
         var sections = BookModel.Section.values();
         for (int index = 0; index < sections.length; index++) {
@@ -105,9 +137,15 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
             }
             case WORLD -> wrapped(graphics, "Карты владений и общий атлас.", page, y + 24);
             case QUESTS -> {
-                wrapped(graphics, "Квесты и поручения Avalon", page, y + 24);
-                centerText(graphics, "Выполнено " + menu.completedQuests() + " из " + menu.quests().size(),
-                        center, y + 44, BURGUNDY_DARK);
+                centerText(graphics, tr("progress", menu.completedQuests(), menu.quests().size()),
+                        center, y + 22, BURGUNDY_DARK);
+                if (selectedQuest >= 0 && selectedQuest < menu.quests().size()) {
+                    var quest = menu.quests().get(selectedQuest);
+                    label(graphics, tr(quest.completed() ? "completed" : quest.locked() ? "locked" : "available"), page.x() + 10, y + 36);
+                    wrapped(graphics, quest.title() + ": " + quest.objective(), page, y + 48);
+                } else {
+                    wrapped(graphics, tr("empty"), page, y + 36);
+                }
             }
         }
     }
@@ -145,28 +183,43 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         }
     }
 
-    /** The journal of the quests of Avalon as it was sent by the server. */
+    /** Page through the server snapshot; selecting a row never records a quest fact. */
     private void renderQuests(GuiGraphics graphics, KingdomBookLayout.Rect page, int y) {
         var quests = menu.quests();
         if (quests.isEmpty()) {
-            wrapped(graphics, "Журнал заданий пока пуст: ни одно задание ещё не выполнено.", page, y);
+            wrapped(graphics, tr("empty"), page, y);
             return;
         }
-        int line = y;
-        int shown = 0;
-        for (var quest : quests) {
-            if (shown >= 9 || line + 9 > page.bottom() - 14) break;
+        int start = QuestJournalPages.start(questPage, quests.size());
+        int end = QuestJournalPages.end(questPage, quests.size());
+        for (int index = start; index < end; index++) {
+            var quest = quests.get(index);
+            int line = y + (index - start) * 11;
             String mark = quest.completed() ? "✔ " : quest.locked() ? "· " : "▸ ";
             int color = quest.completed() ? SUCCESS : quest.locked() ? INK_MUTED : BURGUNDY_DARK;
-            graphics.drawString(font, KingdomFonts.readable(mark + quest.title()), page.x() + 10, line, color, false);
-            line += 10;
-            shown++;
+            if (index == selectedQuest) graphics.fill(page.x() + 8, line - 1, page.right() - 7, line + 10, 0x55C6A46A);
+            String title = mark + quest.title();
+            if (font.width(title) > page.width() - 20)
+                title = font.plainSubstrByWidth(title, page.width() - 26) + "…";
+            graphics.drawString(font, KingdomFonts.readable(title), page.x() + 10, line, color, false);
         }
-        int done = menu.completedQuests();
-        divider(graphics, page, line + 2);
-        wrapped(graphics, "Выполнено " + done + " из " + quests.size()
-                + ". Награда отмечается в журнале: деньги выдаёт та система, которая совершила действие.",
-                page, line + 12);
+        centerText(graphics, tr("page", questPage + 1, QuestJournalPages.pageCount(quests.size())),
+                page.x() + page.width() / 2, page.bottom() - 24, INK);
+    }
+
+    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (selected == BookModel.Section.QUESTS && button == 0) {
+            var page = KingdomBookLayout.rightPage();
+            double x = mouseX - leftPos, y = mouseY - topPos - page.y() - 34;
+            if (x >= page.x() + 8 && x < page.right() - 7 && y >= 0 && y < QuestJournalPages.PAGE_SIZE * 11) {
+                int index = QuestJournalPages.start(questPage, menu.quests().size()) + (int)(y / 11);
+                if (index < QuestJournalPages.end(questPage, menu.quests().size())) {
+                    selectedQuest = index;
+                    return true;
+                }
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     private void renderAmount(GuiGraphics graphics, KingdomBookLayout.Rect page, int y,
@@ -254,6 +307,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         @Override
         public void onPress() {
             selected = section;
+            updateQuestButtons();
             if (worldAtlasButton != null) worldAtlasButton.visible = section == BookModel.Section.WORLD || section == BookModel.Section.STATE;
         }
 
