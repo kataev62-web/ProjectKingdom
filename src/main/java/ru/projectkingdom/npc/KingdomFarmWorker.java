@@ -186,7 +186,10 @@ public final class KingdomFarmWorker {
         UUID enterprise=farm(level,w);if(enterprise==null)return false;
         // Decisions are cheap, bounded and only applied to an actually NPC-owned farm.
         if(level.getServer().getTickCount()%1200==0
-                && KingdomNpcFarmOwner.ownedFarm(level.getServer(),w)!=null)
+                && KingdomNpcFarmOwner.ownedFarm(level.getServer(),w)!=null
+                && KingdomFarmFieldData.get(level.getServer()).of(enterprise).stream()
+                    .filter(f->f.enabled()&&f.dimension().equals(w.dimension))
+                    .allMatch(f->KingdomPrimaryProductionSoil.climateAreaLoaded(level,f.centerCrop())))
             KingdomFarmAutonomy.review(level,w,enterprise);
         var planned=KingdomFarmFieldData.get(level.getServer()).of(enterprise).stream()
             .filter(f->f.enabled()&&!f.seedId().isBlank()
@@ -209,7 +212,8 @@ public final class KingdomFarmWorker {
             boolean restingForRotation=KingdomFarmAutonomy.leaveForRotation(level,w,field);
             for(int x=field.minX();x<=field.maxX();x++)for(int z=field.minZ();z<=field.maxZ();z++){
                 BlockPos soil=new BlockPos(x,field.y(),z),crop=soil.above();
-                if(!level.hasChunkAt(crop)||!land.canUse(level,soil,KingdomNpcFarmOwner.workOwner(level,w)))continue;
+                if(!level.hasChunkAt(crop)||!KingdomPrimaryProductionSoil.climateAreaLoaded(level,crop)
+                    ||!land.canUse(level,soil,KingdomNpcFarmOwner.workOwner(level,w)))continue;
                 BlockState found=level.getBlockState(crop);
                 double distance= crop.distSqr(npc.blockPosition());
                 if(cropMatches(found,field)&&mature(found)&&distance<harvestDistance) {
@@ -252,6 +256,7 @@ public final class KingdomFarmWorker {
         if(nutritionTarget!=null && level.hasChunkAt(nutritionTarget)
                 && land.canUse(level,nutritionTarget,KingdomNpcFarmOwner.workOwner(level,w)))
             return fertilize(level,npc,w,nutritionTarget,nutritionState);
+        if(KingdomPrimaryProductionSoil.tick(level,npc,w,planned))return true;
         return hasProduce(w,planned)&&NpcFieldWork.deposit(level,npc,w);
     }
 }

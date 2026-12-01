@@ -18,7 +18,7 @@ final class KingdomMineWorkplaceIntegrationTest {
         assertTrue(site.contains("KingdomMineCentralShaftPlan.entrance(area)"));
         assertTrue(site.contains("KingdomNpcWorkday.employed(server,worker)"));
         assertFalse(site.contains("worker.hasWorkstation"));
-        assertTrue(workday.contains("if (\"miner\".equals(worker.job))"));
+        assertTrue(workday.contains("\"miner\".equals(worker.job)||\"geologist\".equals(worker.job)"));
         assertTrue(workday.contains("KingdomMineSite.inspect(server,level,worker)"));
         assertTrue(workday.contains("return mine.ready()?mine.entrance():null"));
     }

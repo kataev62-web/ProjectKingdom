@@ -49,7 +49,13 @@ public final class KingdomMineLayerWork {
                                KingdomMineSettings.Heading heading) {
         if (level == null || npc == null || worker == null || area == null) return false;
         int maxDepth = levels * KingdomMineSettings.LEVEL_INTERVAL;
-        for (int layer = 0; layer <= maxDepth; layer++) {
+        java.util.UUID mine;
+        try{mine=java.util.UUID.fromString(worker.workplaceId);}catch(RuntimeException invalid){return false;}
+        var settings=KingdomMineSettings.get(level.getServer());
+        // Completed layers are durable infrastructure. Revalidate only the
+        // current frontier and real approach; restart never repeats old scans.
+        int first=settings.shaftLayer(mine);
+        for (int layer = first; layer <= maxDepth&&layer==first; layer++) {
             List<KingdomMineGalleryPlan.Cell> cells = new java.util.ArrayList<>(
                     KingdomMineCentralShaftPlan.layer(area, layer));
             BlockPos ladderCell = KingdomMineCentralShaftPlan.descent(area, layer);
@@ -97,6 +103,7 @@ public final class KingdomMineLayerWork {
                 }
                 BlockState state = level.getBlockState(target);
                 if (cleared(area, layer, target, state)) continue;
+                if(!KingdomMineTunnelWork.reservations(level).acquire(worker.dimension,mine,target,worker.entityId,level.getGameTime()))continue;
                 BlockPos approach = approach(level, npc, target, cell.approach());
                 if (approach == null) {
                     status(level, worker, "Нет безопасного места для добычи: " + target.toShortString());
@@ -151,6 +158,7 @@ public final class KingdomMineLayerWork {
                     status(level, worker, outcome.message());
                     return false;
                 }
+                KingdomMineTunnelWork.reservations(level).release(worker.entityId);
                 KingdomNpcData.get(level.getServer()).setDirty();
                 KingdomResidentDevelopment.get(level.getServer())
                         .award(worker.entityId, "mining", 1);
@@ -165,7 +173,7 @@ public final class KingdomMineLayerWork {
             }
             // The surface cap needs no ladder: its supporting side wall may
             // not exist above ground. Descending layers extend the real ladder.
-            if (layer == 0) continue;
+            if (layer == 0) {settings.advanceShaftLayer(mine,1);return false;}
             // The layer is clear: the descent gets its ladder and its deck.
             BlockPos descent = KingdomMineCentralShaftPlan.descent(area, layer);
             if (descent == null || !level.hasChunkAt(descent)) {
@@ -213,6 +221,8 @@ public final class KingdomMineLayerWork {
                     }
                 }
             }
+            settings.advanceShaftLayer(mine,layer+1);
+            if(layer<maxDepth)return false;
         }
         status(level, worker, "Все слои шахты пройдены");
         return false;
