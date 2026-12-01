@@ -23,8 +23,7 @@ public final class KingdomLivestockWork {
     private KingdomLivestockWork(){}
     private static boolean loaded,compatible;
     private static Class<?> tfcAnimal;
-    private static Method hungry,isFood,getCalendar,lastFed,getFamiliarity,
-        setFamiliarity,getFamiliarityCap,setFamiliarityDecay;
+    private static Method hungry,eatFood;
     private static boolean init(){
         if(loaded)return compatible;
         loaded=true;
@@ -32,13 +31,10 @@ public final class KingdomLivestockWork {
         try{
             tfcAnimal=Class.forName("net.dries007.tfc.common.entities.livestock.TFCAnimalProperties");
             hungry=tfcAnimal.getMethod("isHungry");
-            isFood=tfcAnimal.getMethod("isFood",ItemStack.class);
-            getCalendar=tfcAnimal.getMethod("getCalendar");
-            lastFed=tfcAnimal.getMethod("setLastFed",long.class);
-            getFamiliarity=tfcAnimal.getMethod("getFamiliarity");
-            setFamiliarity=tfcAnimal.getMethod("setFamiliarity",float.class);
-            getFamiliarityCap=tfcAnimal.getMethod("getAdultFamiliarityCap");
-            setFamiliarityDecay=tfcAnimal.getMethod("setLastFamiliarityDecay",long.class);
+            // isFood is a mapped Minecraft method, not a stable reflective TFC name.
+            eatFood=tfcAnimal.getMethod("eatFood",ItemStack.class,
+                net.minecraft.world.InteractionHand.class,
+                net.minecraft.world.entity.player.Player.class);
             compatible=true;
         }catch(ReflectiveOperationException|LinkageError ex){
             System.err.println("[Kingdom] TFC husbandry unavailable: "+ex);
@@ -54,24 +50,37 @@ public final class KingdomLivestockWork {
     }
     private static boolean food(Animal animal,ItemStack item) {
         if(item.isEmpty()||item.hasCraftingRemainingItem())return false;
-        try{return Boolean.TRUE.equals(isFood.invoke(animal,item));}
-        catch(ReflectiveOperationException|RuntimeException ex){return false;}
+        // Virtual dispatch preserves native food tags and FoodCapability.isRotten.
+        return animal.isFood(item);
     }
-    private static boolean feed(Animal animal,ItemStack item){
+    private static boolean feed(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
+                                Animal animal,ItemStack item){
         if(!hungry(animal)||!food(animal,item))return false;
+        var fake=net.minecraftforge.common.util.FakePlayerFactory.get(level,
+            new com.mojang.authlib.GameProfile(UUID.nameUUIDFromBytes(
+                ("kingdom-feed:"+w.entityId).getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "[KingdomRancher]"));
+        fake.moveTo(npc.getX(),npc.getY(),npc.getZ(),npc.getYRot(),npc.getXRot());
+        fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,item);
+        int before=item.getCount();
         try{
-            Object calendar=getCalendar.invoke(animal);
-            long day=((Number)calendar.getClass().getMethod("getTotalDays").invoke(calendar)).longValue();
-            float familiar=((Number)getFamiliarity.invoke(animal)).floatValue();
-            float cap=((Number)getFamiliarityCap.invoke(animal)).floatValue();
-            // Native TFC properties, following its feed-state semantics.
-            lastFed.invoke(animal,day);
-            setFamiliarityDecay.invoke(animal,day);
-            setFamiliarity.invoke(animal,Math.min(cap,familiar+0.06f));
-            animal.heal(1f);
-            item.shrink(1);
-            return true;
+            // Native eatFood owns consumption, healing, calendar, child/adult familiarity
+            // and food container returns. Native brain breeding then uses that fed state.
+            eatFood.invoke(animal,item,net.minecraft.world.InteractionHand.MAIN_HAND,fake);
+            return item.getCount()<before;
         }catch(ReflectiveOperationException|RuntimeException ex){return false;}
+        finally{
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,ItemStack.EMPTY);
+            // Dynamic food capabilities may return a bowl without a crafting remainder.
+            // Keep every real return, including when a native callback throws.
+            for(int slot=0;slot<fake.getInventory().getContainerSize();slot++){
+                ItemStack returned=fake.getInventory().removeItemNoUpdate(slot);
+                if(returned.isEmpty())continue;
+                if(NpcFieldWork.canFit(w,List.of(returned)))NpcFieldWork.put(w,returned);
+                else net.minecraft.world.level.block.Block.popResource(level,animal.blockPosition(),returned);
+            }
+            KingdomNpcData.get(level.getServer()).setDirty();
+        }
     }
     private static UUID farm(ServerLevel level,KingdomNpcData.Worker w) {
         UUID owned=KingdomNpcFarmOwner.ownedFarm(level.getServer(),w);
@@ -172,13 +181,17 @@ public final class KingdomLivestockWork {
         for(int i=0;i<w.fieldInventory.size();i++){
             ItemStack in=w.fieldInventory.get(i);
             if(!food(animal,in))continue;
-            if(!feed(animal,in))return false;
+            if(!feed(level,npc,w,animal,in))return false;
             if(in.isEmpty())w.fieldInventory.remove(i);
             w.workUnits++;w.energy=Math.max(0,w.energy-1);w.skillXp++;
             KingdomNpcData.get(level.getServer()).setDirty();
             return true;
         }
         return false;
+    }
+    static boolean usableShears(ItemStack stack){
+        // TFC metal shears are real ShearsItem instances, with native durability.
+        return !stack.isEmpty() && stack.getItem() instanceof net.minecraft.world.item.ShearsItem;
     }
     private static boolean shearAnimal(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                        Animal animal,Container raw,BlockPos rawPos){
@@ -187,11 +200,11 @@ public final class KingdomLivestockWork {
         if(!animal.getClass().getName().startsWith("net.dries007.tfc.common.entities.livestock"))
             return false;
         ItemStack shears=w.fieldTool;
-        if(!shears.is(Items.SHEARS)){
+        if(!usableShears(shears)){
             if(!nearby(npc,rawPos)){walk(npc,rawPos);return false;}
             for(int i=0;i<raw.getContainerSize();i++) {
                 ItemStack in=raw.getItem(i);
-                if(in.is(Items.SHEARS) && raw.canTakeItem(raw,i,in)){
+                if(usableShears(in) && raw.canTakeItem(raw,i,in)){
                     if(!shears.isEmpty())return false;
                     w.fieldTool=raw.removeItem(i,1);
                     raw.setChanged();KingdomNpcData.get(level.getServer()).setDirty();

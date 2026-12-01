@@ -24,7 +24,7 @@ public final class KingdomNpcQuickSetup {
         if(job==null||kind==null)return false;
         return switch(job){
             case "farmer","breeder" -> kind==EnterpriseKind.FARM;
-            case "miner" -> kind==EnterpriseKind.MINE;
+            case "miner","geologist" -> kind==EnterpriseKind.MINE;
             case "lumberjack" -> kind==EnterpriseKind.LUMBER;
             case "smith" -> kind==EnterpriseKind.SMITHY;
             case "baker","cook","butcher" -> kind==EnterpriseKind.BAKERY;

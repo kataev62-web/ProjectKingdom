@@ -151,6 +151,18 @@ public final class KingdomSettlementDirectory extends SavedData {
         return true;
     }
 
+    /** Add another mod identity to a legal record without moving residents or property. */
+    public boolean linkExternal(UUID legalId, Source source, String externalId) {
+        if (legalId == null || !entries.containsKey(legalId) || source == null
+                || source == Source.KINGDOM || externalId == null || externalId.isBlank()) return false;
+        String key = externalKey(source, externalId);
+        UUID owner = externalIndex.get(key);
+        if (owner != null) return owner.equals(legalId);
+        externalIndex.put(key, legalId);
+        setDirty();
+        return true;
+    }
+
     /** Привязка поселения к городу Kingdom: у одного города одно поселение. */
     public boolean attachTown(UUID settlementId, UUID townId) {
         Entry entry = entries.get(settlementId);
@@ -262,6 +274,12 @@ public final class KingdomSettlementDirectory extends SavedData {
                 data.borderChunks.put(id, keys);
             }
         }
+        for (Tag aliasTag : root.getList("Aliases", Tag.TAG_COMPOUND)) {
+            CompoundTag alias = (CompoundTag)aliasTag;
+            Source source = parseSource(alias.getString("Source"));
+            if (source != null && alias.hasUUID("Legal"))
+                data.linkExternal(alias.getUUID("Legal"),source,alias.getString("External"));
+        }
         return data;
     }
 
@@ -290,6 +308,19 @@ public final class KingdomSettlementDirectory extends SavedData {
             }
             rows.add(row);
         }
+        ListTag aliases = new ListTag();
+        for (var alias : externalIndex.entrySet()) {
+            int split = alias.getKey().indexOf('|');
+            if (split < 0 || !entries.containsKey(alias.getValue())) continue;
+            Source source = parseSource(alias.getKey().substring(0,split));
+            if (source == null || source == Source.KINGDOM) continue;
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("Legal",alias.getValue());
+            tag.putString("Source",source.name());
+            tag.putString("External",alias.getKey().substring(split+1));
+            aliases.add(tag);
+        }
+        root.put("Aliases",aliases);
         root.put("Entries", rows);
         root.putInt("DataVersion", DATA_VERSION);
         return root;

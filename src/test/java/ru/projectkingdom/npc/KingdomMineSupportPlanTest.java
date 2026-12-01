@@ -9,9 +9,9 @@ class KingdomMineSupportPlanTest {
     @Test void fourFramesPerLevelAreThreeWideAndLeaveWalkwayFree() {
         BlockPos entrance=new BlockPos(30,70,-19);
         var frames=KingdomMineSupportPlan.frames(entrance);
-        assertEquals(4,frames.size());
-        assertEquals(5,frames.get(0).depth());
-        assertEquals(20,frames.get(3).depth());
+        assertEquals(6,frames.size());
+        assertEquals(4,frames.get(0).depth());
+        assertEquals(24,frames.get(5).depth());
         var occupied=new HashSet<BlockPos>();
         for(var frame:frames) {
             assertTrue(KingdomMineSupportPlan.valid(frame));

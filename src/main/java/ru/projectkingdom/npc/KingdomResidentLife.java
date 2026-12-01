@@ -62,17 +62,45 @@ public final class KingdomResidentLife {
         if (server == null || worker == null || worker.entityId == null) return List.of();
         var enterprises = KingdomEnterpriseData.get(server);
         var payroll = KingdomEnterprisePayrollData.get(server);
+        if (payroll.all().size() > 512) return List.of(); // Defer instead of an unbounded contract scan.
+        int examined = 0;
         for (var firm : enterprises.all()) {
+            if (++examined > 128) break;
             var kind = enterprises.kind(firm.id());
             if (kind == null) continue;
             var core = enterprises.core(firm.id());
-            if (core == null || !core.active()) continue;
+            if (core == null || !core.active() || !core.dimension().equals(worker.dimension)) continue;
+            boolean loadedCore = false;
+            for (var level : server.getAllLevels())
+                if (level.dimension().location().toString().equals(core.dimension()))
+                    loadedCore = ru.projectkingdom.enterprise.EnterpriseAccessService.snapshot(level, enterprises,
+                            firm.id(), ru.projectkingdom.enterprise.EnterpriseBindingRole.CASHBOX).status()
+                            == ru.projectkingdom.enterprise.EnterpriseAccessService.Status.BOUND_AVAILABLE;
+            if (!loadedCore) continue;
+            int used = 0;
+            for (var contract : payroll.all())
+                if (contract.enterprise().equals(firm.id()) && contract.active()) used++;
+            if (used >= KingdomEnterpriseTierData.get(server).limitsOf(firm.id()).workplaces()) continue;
             if (payroll.contract(firm.id(), worker.entityId) != null) continue;
             String job = jobOf(kind.id());
             if (job == null) continue;
-            found.add(new Vacancy(firm.id(), firm.name(), job, worker.dailyWage));
+            var mandate = KingdomResidentAutonomyData.get(server).mandate(firm.id());
+            long wage = mandate == null ? 0 : mandate.offeredDailyWage();
+            found.add(new Vacancy(firm.id(), firm.name(), job, wage));
         }
+        found.sort(vacancyOrder(worker.entityId, KingdomResidentDevelopment.get(server).skillsOf(worker.entityId)));
         return List.copyOf(found);
+    }
+
+    static java.util.Comparator<Vacancy> vacancyOrder(UUID resident,
+            java.util.Map<String, KingdomResidentDevelopment.Skill> skills) {
+        return java.util.Comparator.<Vacancy>comparingInt(v -> {
+            var skill = skills.get(KingdomLivingWorldService.skill(v.job()));
+            return skill == null ? 0 : skill.xp();
+        }).reversed().thenComparing(java.util.Comparator.<Vacancy>comparingInt(v ->
+                KingdomLivingWorldService.aptitude(resident, v.job())).reversed())
+                .thenComparing(java.util.Comparator.comparingLong(Vacancy::wage).reversed())
+                .thenComparing(v -> v.enterprise().toString());
     }
 
     /** The profession of the kind of an enterprise. */
@@ -81,8 +109,12 @@ public final class KingdomResidentLife {
         return switch (enterpriseKind) {
             case "mine" -> "miner";
             case "farm" -> "farmer";
-            case "forestry" -> "lumberjack";
-            case "smith" -> "smith";
+            case "lumber", "forestry" -> "lumberjack";
+            case "smithy", "smith" -> "smith";
+            case "bakery" -> "baker";
+            case "pottery" -> "potter";
+            case "textile" -> "weaver";
+            case "tannery" -> "tanner";
             case "construction" -> "builder";
             case "courier" -> "courier";
             default -> null;
@@ -99,6 +131,7 @@ public final class KingdomResidentLife {
      */
     public static Decision decide(MinecraftServer server, KingdomNpcData.Worker worker, long day) {
         if (server == null || worker == null) return Decision.none("нет жителя");
+        if (worker.ageYears < 18) return Decision.none("житель ещё несовершеннолетний");
         var development = KingdomResidentDevelopment.get(server);
         var career = KingdomNpcCareerPolicy.inspect(worker,
                 KingdomEnterpriseData.get(server));
@@ -118,14 +151,18 @@ public final class KingdomResidentLife {
         String currentJob = worker.job == null ? "" : worker.job;
         for (var vacancy : vacancies(server, worker)) {
             if (vacancy.job().equals(currentJob)) continue;
-            if (!development.skillsOf(worker.entityId).containsKey(vacancy.job())) continue;
+            var desiredSkill = development.skillsOf(worker.entityId)
+                    .get(KingdomLivingWorldService.skill(vacancy.job()));
+            var currentSkill = development.skillsOf(worker.entityId)
+                    .get(KingdomLivingWorldService.skill(currentJob));
+            if (desiredSkill == null || desiredSkill.xp() <= (currentSkill == null ? 0 : currentSkill.xp())) continue;
             return new Decision(Action.APPLY_FOR_PROFESSION, vacancy.enterprise(), vacancy.job(),
                     "", 0, vacancy.wage(), "хочет сменить профессию на " + vacancy.job());
         }
         // 3. The tool: a resident without a working tool buys one.
         var missing = missingTool(worker);
         if (missing != null) {
-            long price = marketPrice(server, missing);
+            long price = nearbyPrice(server, worker, missing);
             if (price > 0 && savings >= price)
                 return new Decision(Action.BUY, null, currentJob, missing, 1, price,
                         "покупает " + missing + " на свои деньги");
@@ -167,6 +204,21 @@ public final class KingdomResidentLife {
                     || stack.is(net.minecraft.tags.ItemTags.HOES);
             default -> false;
         };
+    }
+
+    private static long nearbyPrice(MinecraftServer server, KingdomNpcData.Worker worker, String itemId) {
+        var market = KingdomWarehouseMarket.get(server);
+        if (market.all().size() > 128) return 0;
+        for (var level : server.getAllLevels()) {
+            if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+            if (!(level.getEntity(worker.entityId) instanceof Villager npc) || !npc.isAlive()) return 0;
+            for (var quote : market.search(level, itemId, 1))
+                if (quote.stall() != null && !quote.stall().owner().equals(worker.entityId)
+                        && npc.distanceToSqr(quote.stall().pos().getX()+0.5,
+                            quote.stall().pos().getY()+0.5,quote.stall().pos().getZ()+0.5) <= 36)
+                    return quote.totalCopper();
+        }
+        return 0;
     }
 
     /** The price of an item on the market, zero when it is not sold. */
@@ -262,10 +314,15 @@ public final class KingdomResidentLife {
                 current.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
                         .resolve("data/kingdom-resident-purchases")));
         if (journal.blocked()) return false;
+        if (KingdomWarehouseMarket.get(server).all().size() > 128) return false;
         var quotes = KingdomWarehouseMarket.get(server).search(level, itemId, amount);
         if (quotes.isEmpty()) return false;
-        var quote = quotes.get(0);
-        if (quote.stall() == null || quote.available() < amount
+        var quote = quotes.stream().filter(q -> q.stall() != null
+                && !q.stall().owner().equals(worker.entityId)
+                && resident.distanceToSqr(q.stall().pos().getX()+0.5,
+                    q.stall().pos().getY()+0.5,q.stall().pos().getZ()+0.5) <= 36
+                && q.totalCopper() == priceCopper).findFirst().orElse(null);
+        if (quote == null || quote.stall() == null || quote.available() < amount
                 || quote.totalCopper() != priceCopper || priceCopper > 1_000_000) return false;
         var stall = quote.stall();
         BlockPos pos = stall.pos();
@@ -283,7 +340,8 @@ public final class KingdomResidentLife {
                     || seller.getClass() == net.minecraft.world.level.block.entity.BarrelBlockEntity.class)) return false;
         var plan = ResidentPhysicalPurchase.prepare(worker.wagePurse, seller, bag,
                 stack -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem())
-                        .toString().equals(itemId), amount, priceCopper, KingdomCurrency::value);
+                        .toString().equals(itemId) && !KingdomNpcNutrition.spoiled(stack),
+                amount, priceCopper, KingdomCurrency::value);
         if (plan == null) return false;
         var evidence = plan.evidence();
         evidence.putUUID("Operation", UUID.nameUUIDFromBytes((worker.entityId + ":"

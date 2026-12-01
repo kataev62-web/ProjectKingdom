@@ -102,19 +102,17 @@ public final class KingdomMineWork {
             status(level,worker,"Доставка добычи на склад");
             return NpcFieldWork.deposit(level,npc,worker);
         }
-        // Central shaft selects shovel or pickaxe from the actual target block.
-        // Requiring a pickaxe first would block a soil-only start with a shovel.
-        if(KingdomMineSettings.get(level.getServer()).start(id)
-                ==KingdomMineSettings.Start.FORWARD
-            &&!NpcFieldWork.borrowTool(level,npc,worker)) {
-            status(level,worker,"Нужна исправная кирка на складе сырья");
-            return false;
-        }
-
         var settings=KingdomMineSettings.get(level.getServer());
         var start=settings.start(id);
         var area=settings.shaft(id);
         boolean central=start==KingdomMineSettings.Start.DOWN;
+        // New Forward routes use the configured full section. Already-started
+        // legacy worlds retain their original route and physical excavation.
+        if(!central&&!settings.started(id)&&settings.tunnels(id).isEmpty()){
+            UUID route=UUID.nameUUIDFromBytes((id+":forward").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            settings.addTunnel(id,new KingdomMineSettings.Tunnel(route,core.north(),0,
+                settings.heading(id),3,3,KingdomMineGalleryPlan.MAIN_LENGTH),1);
+        }
         BlockPos entrance=central && area!=null
             ?KingdomMineCentralShaftPlan.entrance(area):core.north();
         if(!level.hasChunkAt(entrance)
@@ -143,6 +141,17 @@ public final class KingdomMineWork {
                 status(level, worker, "Возвращает последнюю добычу на склад");
                 return NpcFieldWork.deposit(level,npc,worker);
             }
+            if(!changed&&"Все слои шахты пройдены".equals(worker.mineStatus)&&!settings.tunnels(id).isEmpty()){
+                changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
+                if(changed)settings.markStarted(id);
+            }
+            return changed;
+        }
+        if(!settings.tunnels(id).isEmpty()){
+            boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
+            if(changed)settings.markStarted(id);
+            if(!changed && worker.mineStatus.startsWith("Тоннели пройдены") && KingdomMineCargo.minedCount(worker)>0)
+                return NpcFieldWork.deposit(level,npc,worker);
             return changed;
         }
         var anchors=KingdomMineLevelPlan.anchors(core,start);

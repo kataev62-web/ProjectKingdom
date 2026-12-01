@@ -913,12 +913,10 @@ public final class KingdomNpcMod {
         root.then(Commands.literal("hire").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource(); var p=player(src); var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if(w==null || w.employer!=null || !NpcIdentity.canHire(w.ageYears)) {reply(src,"NPC unavailable for hire (must be adult)");return 0;}
-            if(KingdomEnterpriseData.get(src.getServer()).owned(p.getUUID())==null){
-                reply(src,"Сначала зарегистрируй предприятие и кассу для зарплаты NPC.");return 0;
-            }
-            w.employer=p.getUUID(); w.lastPaidDay=src.getServer().overworld().getDayTime()/TICKS_PER_DAY;
-            w.unpaidDays=0; w.contractPaused=false;
-            KingdomNpcData.get(src.getServer()).setDirty(); reply(src,"NPC #"+w.id+" нанят. Зарплата начисляется как долг из бюджета предприятия.");return 1;
+            var choices=KingdomLivingWorldService.workplaces(src.getServer(),p.getUUID());
+            if(choices.size()!=1){reply(src,"Выбери предприятие: /knpc living workplaces, затем /knpc living hire <id> <uuid> <ставка/день>");return 0;}
+            var result=KingdomLivingWorldService.hire(src.getServer(),p.getUUID(),choices.get(0).id(),w.entityId,w.dailyWage);
+            reply(src,result.reason());return result.accepted()?1:0;
         })));
         root.then(Commands.literal("fire").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
@@ -1137,6 +1135,7 @@ public final class KingdomNpcMod {
             }));
         root.then(enterpriseCmd);
 
+        KingdomLivingWorldCommands.register(root);
         dispatcher.register(root);
     }
 
@@ -1186,6 +1185,8 @@ public final class KingdomNpcMod {
             p.sendSystemMessage(Component.literal("[Королевство] Житель принят в систему, №" + found.id));
         }
         if(found==null)return;
+        // Plain interaction belongs to MCA; Kingdom management remains Shift+right-click/book.
+        if(KingdomMcaAdapter.isResident(npc) && !p.isShiftKeyDown())return;
         npc.setSilent(true);
         ru.projectkingdom.npc.voice.NpcApproachSpeech.greetOnInteraction(p, found);
         // Freeze immediately, not after the next simulation update.
@@ -1231,8 +1232,10 @@ public final class KingdomNpcMod {
     @SubscribeEvent
     public void kingdomNpcDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(event.getEntity() instanceof Villager villager
-                &&villager.level() instanceof ServerLevel level)
+                &&villager.level() instanceof ServerLevel level) {
+            KingdomOwnedWorkCargo.onDeath(level,villager);
             KingdomResidentSafety.retire(level,villager);
+        }
     }
     @SubscribeEvent
     public void kingdomNpcRemoved(net.minecraftforge.event.entity.EntityLeaveLevelEvent event){
@@ -1240,6 +1243,7 @@ public final class KingdomNpcMod {
                 ||!(event.getLevel() instanceof ServerLevel level))return;
         KingdomMcaShiftArbiter.release(villager);
         KingdomResidentRestController.forget(villager.getUUID());
+        KingdomResidentAttendance.get(level.getServer()).forget(villager.getUUID());
         KingdomActionEngine.forget(villager.getUUID());
         var reason=villager.getRemovalReason();
         if(reason==net.minecraft.world.entity.Entity.RemovalReason.KILLED
@@ -1333,6 +1337,7 @@ public final class KingdomNpcMod {
         if (event.phase != TickEvent.Phase.END) return;
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
+        KingdomResidentAutonomy.tick(server);
         // Payroll debt is accrued and collected by the worker at the treasury, never auto-paid.
         // Physical AI decisions are refreshed each tick, independently of the economy.
         // Vanilla villager goals otherwise re-start navigation immediately after STOP.
@@ -1421,13 +1426,17 @@ public final class KingdomNpcMod {
             if(moved)current.setDirty();
         }
         // Bounded physical work; each resident checks the nearby loaded area once per 40 ticks.
-        if(server.getTickCount() % 40 == 0) {
+        if(server.getTickCount() % 10 == 0) {
             KingdomNpcData jobs=KingdomNpcData.get(server);
             boolean executed=false;
             for(var w:jobs.all()) for(ServerLevel level:server.getAllLevels()) {
                 if(!w.dimension.equals(level.dimension().location().toString()))continue;
                 var entity=level.getEntity(w.entityId);
                 if(entity instanceof Villager resident && resident.isAlive()) {
+                    boolean onDuty=KingdomResidentSchedule.mayProduce(server,w);
+                    KingdomResidentAttendance.get(server).observe(w.entityId,level.getGameTime(),onDuty);
+                    if(server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
+                    if(server.getTickCount()%1200==0)KingdomMcaSettlementBridge.synchronize(server,resident,w);
                     // The inventory window owns the real slots of the resident
                     // while it is open: the physical work waits.
                     if(KingdomNpcBagMenu.isOpen(w.entityId))continue;
@@ -1450,7 +1459,13 @@ public final class KingdomNpcMod {
                             && ((w.employer == null && KingdomNpcFarmOwner.ownedFarm(server,w)==null)
                                 || KingdomNpcDuty.mayExecute(w.job,w.order,
                                     w.autonomousIntent,KingdomNpcWorkday.employed(server,w)))) {
-                        executed |= ("lumberjack".equals(w.job)
+                        int previousXp=w.skillXp;
+                        String skillName=KingdomLivingWorldService.skill(w.job);
+                        var development=KingdomResidentDevelopment.get(server);
+                        int priorSkill=development.skillsOf(w.entityId).getOrDefault(skillName,
+                            new KingdomResidentDevelopment.Skill(skillName,0,0)).xp();
+                        executed |= ("geologist".equals(w.job) ? KingdomGeologistWork.tick(level,resident,w)
+                            : "lumberjack".equals(w.job)
                                 ? KingdomTfcForestry.tick(level,resident,w)
                                 : NpcFieldWork.tick(level,resident,w))
                             | KingdomNpcWorkshop.tick(level,resident,w)
@@ -1461,6 +1476,9 @@ public final class KingdomNpcMod {
                             | KingdomTfcPotWork.tick(level,resident,w)
                             | KingdomTfcGrillWork.tick(level,resident,w)
                             | KingdomLivestockWork.tick(level,resident,w);
+                        if(w.skillXp>previousXp && development.skillsOf(w.entityId).getOrDefault(skillName,
+                                new KingdomResidentDevelopment.Skill(skillName,0,0)).xp()==priorSkill)
+                            development.award(w.entityId,skillName,Math.min(10,w.skillXp-previousXp));
                     }
                     // The belongings of the resident go back into the real
                     // container; what does not fit stays in the world.
@@ -1488,19 +1506,7 @@ public final class KingdomNpcMod {
         // Economy v2: preserve existing wages as debts, never pay from legacy virtual accounts.
         // Contract sync consumes no cash and reuses the NPC registry as the identity source.
         KingdomEnterprisePayrollData.get(server).syncNpc(server,db);
-        // The life of the residents on their own: they look for a contract, they
-        // ask for another profession and they buy with their own money.
-        for (var w : db.all()) {
-            for (ServerLevel level : server.getAllLevels()) {
-                if (!w.dimension.equals(level.dimension().location().toString())) continue;
-                var entity = level.getEntity(w.entityId);
-                if (!(entity instanceof Villager resident) || !resident.isAlive()) continue;
-                var decision = KingdomResidentLife.decide(server, w, day);
-                if (decision.action() != KingdomResidentLife.Action.NONE)
-                    KingdomResidentLife.apply(server, resident, w, decision);
-                break;
-            }
-        }
+        // Loaded-only resident decisions run through the bounded autonomy cursor above.
         // Also assess known residents: tax accrual must not depend only on opening a menu.
         var towns=KingdomCivicsData.get(server);
         var taxes=KingdomTaxData.get(server);
