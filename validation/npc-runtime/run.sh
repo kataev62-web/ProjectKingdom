@@ -15,6 +15,11 @@ if [[ -e "$target" ]]; then
 fi
 agent=("$libs"/*-runtime-validation-agent.jar)
 helper=("$libs"/*-runtime-validation.jar)
+# The test artifacts live in their own folder, apart from the gameplay JAR.
+if [[ ! -f ${agent[0]:-} || ! -f ${helper[0]:-} ]]; then
+  agent=("$libs"/validation/*-runtime-validation-agent.jar)
+  helper=("$libs"/validation/*-runtime-validation.jar)
+fi
 [[ ${#agent[@]} == 1 && -f ${agent[0]} && ${#helper[@]} == 1 && -f ${helper[0]} ]]
 probe=${NPC_RUNTIME_PROBE:-standard}
 case "$probe" in
@@ -25,9 +30,34 @@ case "$probe" in
 esac
 rock=${NPC_RUNTIME_ROCK:-false}
 if [[ "$probe" == autonomous && "$rock" == true ]]; then phases=2; fi
+# The argument file of Forge carries the class path separator of the platform.
+forge_dir="libraries/net/minecraftforge/forge/${NPC_RUNTIME_FORGE:-1.20.1-47.4.10}"
+forge_args="$forge_dir/unix_args.txt"
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) forge_args="$forge_dir/win_args.txt" ;;
+esac
 mkdir -p "$target/mods" "$target/npc-runtime-world"
-ln -s "$baseline/libraries" "$target/libraries"
+# A Windows junction exposes the libraries of the baseline without copying them.
+link_dir() {
+  local src="$1" dst="$2"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      local src_win dst_win
+      src_win="$(cygpath -w "$src")"
+      dst_win="$(cygpath -w "$dst")"
+      if MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -ExecutionPolicy Bypass \
+          -Command "New-Item -ItemType Junction -Path '$dst_win' -Target '$src_win' | Out-Null" \
+          >/dev/null 2>&1; then
+        return 0
+      fi
+      ;;
+  esac
+  cp -R "$src" "$dst"
+}
+link_dir "$baseline/libraries" "$target/libraries"
 cp "$baseline/eula.txt" "$target/eula.txt"
+# The game jar of the server lives in the versions of the baseline.
+[[ ! -d "$baseline/versions" ]] || link_dir "$baseline/versions" "$target/versions"
 # Copy only the installed dependency jars, replacing every older Kingdom JAR.
 for dependency in "$baseline"/mods/*.jar; do
   case "$(basename "$dependency")" in kingdomnpc-*.jar) continue ;; esac
@@ -52,14 +82,21 @@ max-tick-time=120000
 PROPERTIES
 echo disposable-npc-runtime-validation-v1 > "$target/npc-runtime-world/.npc-runtime-validation-world"
 cd "$target"
+# The JVM understands the paths of the platform, not the ones of the shell.
+java_path() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) cygpath -w "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 for ((phase=1; phase<=phases; phase++)); do
   timeout --signal=TERM --kill-after=20s "${timeout_seconds}s" java -XX:ActiveProcessorCount=2 -Xms512m -Xmx2G \
     -Dnpc.runtime.enabled=true \
     "-Dnpc.runtime.rock=$rock" \
     "-Dnpc.runtime.probeClass=$probe_class" \
-    "-Dnpc.runtime.allowedWorld=$target/npc-runtime-world" \
-    "-javaagent:${agent[0]}=${helper[0]}" \
-    @libraries/net/minecraftforge/forge/${NPC_RUNTIME_FORGE:-1.20.1-47.4.10}/unix_args.txt nogui \
+    "-Dnpc.runtime.allowedWorld=$(java_path "$target/npc-runtime-world")" \
+    "-javaagent:$(java_path "${agent[0]}")=$(java_path "${helper[0]}")" \
+    @${forge_args} nogui \
     > "npc-runtime-phase-$phase.log" 2>&1
   if rg -q '\[NPC-(RUNTIME|AUTONOMOUS)\] FAIL' "npc-runtime-phase-$phase.log"; then
     cat "npc-runtime-phase-$phase.log" >&2

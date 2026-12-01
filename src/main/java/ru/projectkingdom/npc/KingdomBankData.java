@@ -244,8 +244,14 @@ public final class KingdomBankData extends SavedData {
                 ||!covered(KingdomPhysicalCash.value(vault),admin.bankReserve(town),
                         admin.treasuryReserve(town),admin.heldExpansionProceeds(town))
                 ||!KingdomPhysicalCash.deposit(player,vault,amount))return false;
-        if(!admin.depositBankReserve(town,amount))
-            throw new IllegalStateException("Bank reserve update failed after physical deposit");
+        if(!admin.depositBankReserve(town,amount)){
+            // The coins already left the wallet. Give them back instead of
+            // throwing: an unbooked deposit must never swallow the money.
+            boolean returned=KingdomPhysicalCash.withdraw(player,vault,amount);
+            KingdomServerAdminData.get(player.getServer()).record(player.getUUID(),
+                "BANK_DEPOSIT_ROLLBACK town="+town+" amount="+amount+" returned="+returned);
+            return false;
+        }
         accountHomes.put(player.getUUID(),town);
         KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),previous+amount);
         accounts.remove(player.getUUID());
@@ -261,8 +267,14 @@ public final class KingdomBankData extends SavedData {
                 ||!covered(KingdomPhysicalCash.value(vault),admin.bankReserve(town),
                         admin.treasuryReserve(town),admin.heldExpansionProceeds(town))
                 ||!KingdomPhysicalCash.withdraw(player,vault,amount))return false;
-        if(!admin.withdrawBankReserve(town,amount))
-            throw new IllegalStateException("Bank reserve update failed after physical withdrawal");
+        if(!admin.withdrawBankReserve(town,amount)){
+            // The coins already reached the wallet. Put them back into the
+            // vault: an unbooked withdrawal must never create money.
+            boolean returned=KingdomPhysicalCash.deposit(player,vault,amount);
+            KingdomServerAdminData.get(player.getServer()).record(player.getUUID(),
+                "BANK_WITHDRAW_ROLLBACK town="+town+" amount="+amount+" returned="+returned);
+            return false;
+        }
         KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),balance(player.getUUID())-amount);
         accounts.remove(player.getUUID());
         player.getInventory().setChanged();setDirty();return true;

@@ -181,6 +181,10 @@ public final class KingdomActionEngine {
                     net.minecraft.world.level.ClipContext.Fluid.NONE, resident));
             if (!sight.getBlockPos().equals(target))
                 return new Outcome(Status.BLOCKED, "блок закрыт препятствием");
+            // The work is visible: the resident turns to the block and swings
+            // the tool that breaks it.
+            resident.getLookControl().setLookAt(target.getX()+.5,target.getY()+.5,target.getZ()+.5);
+            resident.swing(InteractionHand.MAIN_HAND);
             float speed = state.getDestroyProgress(actor, level, target);
             if (!Float.isFinite(speed) || speed <= 0)
                 return new Outcome(Status.BLOCKED, "блок нельзя добыть этим инструментом");
@@ -279,6 +283,17 @@ public final class KingdomActionEngine {
         }
     }
 
+    /** The yaw of the look at the given horizontal direction. */
+    private static float yawOf(net.minecraft.core.Direction direction) {
+        return switch(direction){
+            case SOUTH -> 0f;
+            case WEST -> 90f;
+            case NORTH -> 180f;
+            case EAST -> 270f;
+            default -> 0f;
+        };
+    }
+
     /** Native placement with the same owner/protection context as excavation. */
     public static Outcome placeBlock(ServerLevel level, Villager resident,
                                      KingdomNpcData.Worker worker, BlockPos target,
@@ -305,6 +320,12 @@ public final class KingdomActionEngine {
             actor.setItemInHand(InteractionHand.MAIN_HAND, material);
             BlockState before = level.getBlockState(target);
             var face = supportDirection.getOpposite();
+            // The vanilla ladder takes its FACING from the look of the player:
+            // the resident looks at the wall that has to hold the ladder, so
+            // the ladder leans on the chosen wall and not on a chamber that is
+            // dug away later.
+            if(supportDirection.getAxis()!=net.minecraft.core.Direction.Axis.Y)
+                actor.setYRot(yawOf(supportDirection));
             var hit = new net.minecraft.world.phys.BlockHitResult(
                     Vec3.atCenterOf(support).add(face.getStepX()*.5, face.getStepY()*.5, face.getStepZ()*.5),
                     face, support, false);

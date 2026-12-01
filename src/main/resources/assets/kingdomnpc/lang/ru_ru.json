@@ -37,6 +37,8 @@
   "item.kingdomnpc.managed_storage": "Складская ячейка",
   "block.kingdomnpc.demand_board": "Доска потребностей",
   "item.kingdomnpc.demand_board": "Доска потребностей",
+  "block.kingdomnpc.avalon_mint": "Монетный двор Avalon",
+  "item.kingdomnpc.avalon_mint": "Монетный двор Avalon",
   "key.categories.kingdomnpc": "Project Kingdom",
   "key.kingdomnpc.talk": "Говорить с NPC",
   "itemGroup.kingdomnpc.blocks": "Project Kingdom — Блоки",

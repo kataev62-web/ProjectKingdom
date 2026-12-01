@@ -128,7 +128,7 @@ public final class KingdomMineSelection {
         player.sendSystemMessage(Component.literal("[Шахта] Центральный ствол: "
             +width+"×"+length+", глубина "
             +(KingdomMineSettings.get(player.getServer()).levels(p.mine())*5)
-            +". Схема сохранена. Вход рассчитан по центру южной стены. "
+            +". Схема сохранена. Вход рассчитан у западного угла ствола. "
             +"Режим «Сразу вниз» включён автоматически. Направление галерей — в блоке предприятия."));
         return true;
     }
