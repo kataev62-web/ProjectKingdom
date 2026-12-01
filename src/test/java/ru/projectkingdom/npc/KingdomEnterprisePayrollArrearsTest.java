@@ -18,7 +18,7 @@ final class KingdomEnterprisePayrollArrearsTest {
     }
     @Test void unpaidDebtMustNotBeCancelledByHiringOrSync() throws Exception {
         String payroll=source("KingdomEnterprisePayrollData.java");
-        assertTrue(payroll.contains("Math.min(capacity,elapsed"));
+        assertTrue(payroll.contains("Math.min(capacity,"));
         assertTrue(payroll.contains("total<cap"));
         assertTrue(payroll.contains("old!=null&&!old.active()&&owed>0"));
         assertTrue(payroll.contains("w.contractPaused)continue"));

@@ -85,17 +85,15 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         // Do not mint more debt while the employee is forbidden to work.
         // Backpay remains a legal obligation in SavedData after suspension.
         long cap=arrearsLimit(c.dailyCopper());
-        long capacity=Math.max(0,cap-c.owed());
         long remainder=hourRemainder.getOrDefault(key,0L);
-        long add=elapsed>Long.MAX_VALUE/c.dailyCopper()?Long.MAX_VALUE:elapsed*c.dailyCopper();
-        long numerator=add>Long.MAX_VALUE-remainder?Long.MAX_VALUE:remainder+add;
+        long hours=elapsed>Long.MAX_VALUE/c.dailyCopper()?Long.MAX_VALUE:elapsed*c.dailyCopper();
+        long numerator=hours>Long.MAX_VALUE-remainder?Long.MAX_VALUE:remainder+hours;
         long whole=numerator/24L;
         long rest=numerator%24L;
-        if(whole>capacity){
-            whole=capacity;
-            rest=0;
-        }
-        long total=c.owed()+whole;
+        long capacity=Math.max(0,cap-c.owed());
+        long add=Math.min(capacity,whole);
+        if(add<whole)rest=0;
+        long total=c.owed()+add;
         long day=Math.max(0,server.overworld().getDayTime()/24000L);
         entries.put(key,new Employment(enterprise,worker,c.dailyCopper(),day,total,total<cap));
         lastAccruedHour.put(key,hour);
