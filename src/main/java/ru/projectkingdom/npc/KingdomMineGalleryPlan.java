@@ -24,6 +24,26 @@ public final class KingdomMineGalleryPlan {
 
     public record Cell(BlockPos target, BlockPos approach) {}
 
+    /** Full section, roof first; each slice is reached from the cleared preceding slice. */
+    public static List<Cell> tunnel(KingdomMineSettings.Tunnel route) {
+        if(route==null||!route.valid())return List.of();
+        List<Cell> result=new ArrayList<>();
+        for(int distance=1;distance<=route.length();distance++)result.addAll(slice(route,distance));
+        return List.copyOf(result);
+    }
+    /** Runtime work uses only one bounded frontier (at most81 blocks), never the full route. */
+    public static List<Cell> slice(KingdomMineSettings.Tunnel route,int distance){
+        if(route==null||!route.valid()||distance<1||distance>route.length())return List.of();
+        List<Cell> result=new ArrayList<>(route.width()*route.height());
+        var direction=route.heading().direction();var across=direction.getClockWise();
+        BlockPos center=route.origin().relative(direction,distance);
+        BlockPos approach=route.origin().relative(direction,distance-1);
+        for(int height=route.height()-1;height>=0;height--)
+            for(int offset=0;offset<route.width();offset++)
+                result.add(new Cell(center.relative(across,offset-route.width()/2).above(height),approach));
+        return List.copyOf(result);
+    }
+
     public static List<Cell> cells(BlockPos mineCore) {
         if (mineCore == null) return List.of();
         List<Cell> plan = new ArrayList<>(MAIN_LENGTH - 1

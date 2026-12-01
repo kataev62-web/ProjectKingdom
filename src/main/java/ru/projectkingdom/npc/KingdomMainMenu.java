@@ -628,8 +628,12 @@ public final class KingdomMainMenu extends ChestMenu {
                     ?"Начисленная зарплата получена":"Нет долга или доступной кассы с деньгами");draw();}
                 else if(slot>=18 && slot<22){
                     java.util.UUID selected=tradeSlots.get(slot);
-                    if(selected!=null)say(db.buy(viewer,selected,button==1?16:1)
-                        ?"Товар приобретён, деньги перечислены продавцу":"Покупка отклонена: проверь деньги, товары и свободные слоты");
+                    if(selected!=null){
+                        boolean bought=db.buy(viewer,selected,button==1?16:1);
+                        if(bought)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(viewer,
+                                ru.projectkingdom.quest.AvalonQuestHooks.Fact.PURCHASE);
+                        say(bought?"Товар приобретён, деньги перечислены продавцу":"Покупка отклонена: проверь деньги, товары и свободные слоты");
+                    }
                     draw();
                 }
             }

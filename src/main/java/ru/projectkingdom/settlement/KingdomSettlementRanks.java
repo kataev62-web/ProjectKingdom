@@ -8,6 +8,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import ru.projectkingdom.npc.KingdomCivicsData;
 
 /** Persist approved settlement ranks; eligibility is recomputed from real conditions. */
 public final class KingdomSettlementRanks extends SavedData {
@@ -34,6 +35,15 @@ public final class KingdomSettlementRanks extends SavedData {
             ranks.put(town,rank);setDirty();
         }
         return rank;
+    }
+
+    /** Current rank of a town: the approved rank, or the recomputed eligibility. */
+    public KingdomSettlementGrowth.Rank rankOf(MinecraftServer server,KingdomCivicsData civics,
+                                               UUID townId,String dimension){
+        if(server==null||civics==null||townId==null)return KingdomSettlementGrowth.Rank.HAMLET;
+        var stage=KingdomSettlementGrowth.forTown(civics,ru.projectkingdom.npc.KingdomConstructionData.get(server),
+                townId,dimension,server);
+        return current(townId,stage);
     }
 
     /** Exactly one authorized rank increase at a time; no silent downgrades. */

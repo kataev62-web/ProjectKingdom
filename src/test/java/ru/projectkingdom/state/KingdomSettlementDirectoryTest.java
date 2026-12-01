@@ -100,4 +100,31 @@ class KingdomSettlementDirectoryTest {
         assertNotNull(restored.idOfExternal(KingdomSettlementDirectory.Source.MCA, "mca:42"));
         assertEquals(7, restored.population(id));
     }
+
+    @Test void externalAliasUsesOneLegalRecordAndPersistsWithoutLosingAssets() {
+        var directory = new KingdomSettlementDirectory();
+        UUID id=UUID.randomUUID();
+        directory.register(id,"Legal","minecraft:overworld",1,2,id,0);
+        directory.reportPopulation(id,9);
+        assertTrue(directory.linkExternal(id,KingdomSettlementDirectory.Source.MCA,"village42"));
+        assertTrue(directory.linkExternal(id,KingdomSettlementDirectory.Source.LIVING_VILLAGES,"village7"));
+        var restored=KingdomSettlementDirectory.load(directory.save(new CompoundTag()));
+        assertEquals(1,restored.entries().size());
+        assertEquals(id,restored.idOfExternal(KingdomSettlementDirectory.Source.MCA,"village42"));
+        assertEquals(id,restored.idOfExternal(KingdomSettlementDirectory.Source.LIVING_VILLAGES,"village7"));
+        assertEquals(9,restored.population(id));
+    }
+
+    @Test void linkingNeverStealsAnotherExternalVillageOrMergesExistingPropertyRecords() {
+        var directory = new KingdomSettlementDirectory();
+        UUID first=UUID.randomUUID(), second=UUID.randomUUID();
+        directory.register(first,"A","minecraft:overworld",0,0,first,0);
+        directory.register(second,"B","minecraft:overworld",1,1,second,0);
+        assertTrue(directory.linkExternal(first,KingdomSettlementDirectory.Source.MCA,"same"));
+        assertTrue(directory.linkExternal(first,KingdomSettlementDirectory.Source.MCA,"same"));
+        assertFalse(directory.linkExternal(second,KingdomSettlementDirectory.Source.MCA,"same"));
+        assertFalse(directory.linkExternal(UUID.randomUUID(),KingdomSettlementDirectory.Source.MCA,"x"));
+        assertFalse(directory.linkExternal(second,KingdomSettlementDirectory.Source.KINGDOM,"x"));
+        assertEquals(2,directory.entries().size());
+    }
 }

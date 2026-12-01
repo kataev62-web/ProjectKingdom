@@ -32,7 +32,7 @@ class KingdomMineEnterpriseMenuContractTest {
         String work=read("npc/KingdomMineWork.java");
         String selection=read("npc/KingdomMineSelection.java");
         assertTrue(settings.contains("LEVEL_INTERVAL=5"));
-        assertTrue(settings.contains("MAX_LEVELS=4"));
+        assertTrue(settings.contains("tierLimits={5,10,15}"));
         assertTrue(work.contains("settings.levels(id)"));
         assertTrue(work.contains("settings.heading(id)"));
         assertTrue(work.contains("floorAt("));

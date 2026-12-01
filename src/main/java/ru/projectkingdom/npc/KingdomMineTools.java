@@ -27,14 +27,16 @@ public final class KingdomMineTools {
 
     public static Tool required(BlockState state) {
         String id=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        // The ground wants a shovel: soil, sand and the loose gravel of TFC.
         if(id.equals("minecraft:dirt")||id.equals("minecraft:grass_block")
             ||id.equals("minecraft:coarse_dirt")||id.equals("minecraft:rooted_dirt")
             ||id.equals("minecraft:gravel")||id.equals("minecraft:sand")
             ||id.equals("minecraft:red_sand")||id.equals("minecraft:clay")
             ||id.equals("minecraft:mud")||id.startsWith("tfc:dirt/")
             ||id.startsWith("tfc:grass/")||id.startsWith("tfc:clay/")
-            ||id.startsWith("tfc:gravel/")||id.startsWith("tfc:sand/")
-            ||id.startsWith("tfc:soil/"))return Tool.SHOVEL;
+            ||id.startsWith("tfc:clay_grass/")||id.startsWith("tfc:sand/")
+            ||id.startsWith("tfc:rock/gravel/"))return Tool.SHOVEL;
+        // Everything else that is stone wants a pickaxe.
         return KingdomMineWork.naturalRock(id)?Tool.PICKAXE:Tool.BLOCKED;
     }
 

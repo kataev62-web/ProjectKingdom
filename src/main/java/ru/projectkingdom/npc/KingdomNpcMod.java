@@ -45,11 +45,21 @@ public final class KingdomNpcMod {
     public static final String MOD_ID = "kingdomnpc";
     private static final int TICKS_PER_DAY = 24000;
     private static final int MAX_NPCS = 50; // Alpha safeguard; not a population ceiling in final design.
+    /**
+     * The residents that are in the middle of a physical action.
+     *
+     * <p>The sweep of the physical work runs once per forty ticks, but a
+     * resident that is already working continues on the next tick: the time
+     * between two broken blocks is the time of the block, not the time of the
+     * sweep.
+     */
+    private static final java.util.Set<UUID> ACTIVE_WORK = new java.util.HashSet<>();
 
     public KingdomNpcMod() {
         KingdomCurrency.register();
         KingdomManagedStorage.register();
         KingdomDemandBoardBlock.register();
+        KingdomAvalonMintBlock.register();
         KingdomBookRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomEconomyRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomEnterpriseRegistry.register();
@@ -272,17 +282,24 @@ public final class KingdomNpcMod {
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
             if (!(level.getBlockEntity(position) instanceof net.minecraft.world.Container cashbox)) return;
-            net.minecraft.world.Container warehouse = null;
-            for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                var adjacent = position.relative(direction);
-                if (!level.hasChunkAt(adjacent)) continue;
-                if (level.getBlockEntity(adjacent) instanceof net.minecraft.world.Container found && found != cashbox) {
-                    warehouse = found;
-                    break;
-                }
+            // The trade block works only with the cash desk and the raw storage
+            // bound to this enterprise. Any neighbouring container is not a store.
+            var cashBinding=enterprises.storageBinding(firm.id(),
+                    ru.projectkingdom.enterprise.EnterpriseBindingRole.CASHBOX);
+            if(cashBinding!=null&&!cashBinding.pos().equals(position)){
+                player.sendSystemMessage(Component.literal("[Торговля] Это не привязанная касса предприятия."));
+                return;
+            }
+            var rawBinding=enterprises.storageBinding(firm.id(),
+                    ru.projectkingdom.enterprise.EnterpriseBindingRole.RAW_STORAGE);
+            net.minecraft.world.Container warehouse=null;
+            if(rawBinding!=null&&rawBinding.dimension().equals(level.dimension().location().toString())){
+                var rawPos=rawBinding.pos();
+                if(level.hasChunkAt(rawPos)&&level.getBlockEntity(rawPos) instanceof net.minecraft.world.Container found
+                        &&found!=cashbox)warehouse=found;
             }
             if (warehouse == null) {
-                player.sendSystemMessage(Component.literal("[Торговля] Рядом с кассой нужен складской контейнер."));
+                player.sendSystemMessage(Component.literal("[Торговля] Привяжите склад сырья предприятия в его меню."));
                 return;
             }
             try {
@@ -913,12 +930,10 @@ public final class KingdomNpcMod {
         root.then(Commands.literal("hire").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource(); var p=player(src); var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if(w==null || w.employer!=null || !NpcIdentity.canHire(w.ageYears)) {reply(src,"NPC unavailable for hire (must be adult)");return 0;}
-            if(KingdomEnterpriseData.get(src.getServer()).owned(p.getUUID())==null){
-                reply(src,"Сначала зарегистрируй предприятие и кассу для зарплаты NPC.");return 0;
-            }
-            w.employer=p.getUUID(); w.lastPaidDay=src.getServer().overworld().getDayTime()/TICKS_PER_DAY;
-            w.unpaidDays=0; w.contractPaused=false;
-            KingdomNpcData.get(src.getServer()).setDirty(); reply(src,"NPC #"+w.id+" нанят. Зарплата начисляется как долг из бюджета предприятия.");return 1;
+            var choices=KingdomLivingWorldService.workplaces(src.getServer(),p.getUUID());
+            if(choices.size()!=1){reply(src,"Выбери предприятие: /knpc living workplaces, затем /knpc living hire <id> <uuid> <ставка/день>");return 0;}
+            var result=KingdomLivingWorldService.hire(src.getServer(),p.getUUID(),choices.get(0).id(),w.entityId,w.dailyWage);
+            reply(src,result.reason());return result.accepted()?1:0;
         })));
         root.then(Commands.literal("fire").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
@@ -999,11 +1014,34 @@ public final class KingdomNpcMod {
             if(!KingdomMintService.isServerAdmin(p)){
                 reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
             var data=KingdomMintData.get(p.getServer());
-            var pos=p.blockPosition().relative(p.getDirection());
-            data.bindTreasury(p.serverLevel(),pos);
-            data.bindSource(p.serverLevel(),pos);
-            reply(ctx.getSource(),"Монетный двор Avalon: источник металла и казна привязаны к "+pos.toShortString()+".");
-            return 1;
+            // The treasury and the source of the metal are two different chests:
+            // the coins must never fall back into the chest of the raw metal.
+            var hit=p.pick(5.0F,0.0F,false);
+            if(!(hit instanceof net.minecraft.world.phys.BlockHitResult block)
+                    ||KingdomContainerAccess.resolve(p.serverLevel(),block.getBlockPos())==null){
+                reply(ctx.getSource(),"Посмотрите на сундук, который станет казной монетного двора.");return 0;}
+            boolean ok=data.bindTreasury(p.serverLevel(),block.getBlockPos());
+            if(ok)KingdomServerAdminData.get(p.getServer()).record(p.getUUID(),
+                "mint bind treasury "+block.getBlockPos().toShortString());
+            reply(ctx.getSource(),ok?("Казна монетного двора Avalon привязана к "+block.getBlockPos().toShortString()+".")
+                :"Не удалось привязать казну монетного двора.");
+            return ok?1:0;
+        }));
+        mint.then(Commands.literal("bind-source").executes(ctx->{
+            var p=player(ctx.getSource());
+            if(!KingdomMintService.isServerAdmin(p)){
+                reply(ctx.getSource(),"Настраивать монетный двор может только администрация сервера.");return 0;}
+            var data=KingdomMintData.get(p.getServer());
+            var hit=p.pick(5.0F,0.0F,false);
+            if(!(hit instanceof net.minecraft.world.phys.BlockHitResult block)
+                    ||KingdomContainerAccess.resolve(p.serverLevel(),block.getBlockPos())==null){
+                reply(ctx.getSource(),"Посмотрите на сундук со слитками TFC.");return 0;}
+            boolean ok=data.bindSource(p.serverLevel(),block.getBlockPos());
+            if(ok)KingdomServerAdminData.get(p.getServer()).record(p.getUUID(),
+                "mint bind source "+block.getBlockPos().toShortString());
+            reply(ctx.getSource(),ok?("Источник металла монетного двора привязан к "+block.getBlockPos().toShortString()+".")
+                :"Не удалось привязать источник металла.");
+            return ok?1:0;
         }));
         mint.then(Commands.literal("cap").then(Commands.argument("copper",IntegerArgumentType.integer(0))
             .executes(ctx->{
@@ -1013,6 +1051,8 @@ public final class KingdomNpcMod {
                 var data=KingdomMintData.get(p.getServer());
                 int copper=IntegerArgumentType.getInteger(ctx,"copper");
                 boolean ok=data.setDailyCap(copper);
+                if(ok)KingdomServerAdminData.get(p.getServer()).record(p.getUUID(),
+                    "mint cap "+copper+" copper");
                 reply(ctx.getSource(),ok?("Дневной лимит выпуска: "+copper+" медных.")
                     :"Недопустимый лимит выпуска.");
                 return ok?1:0;
@@ -1028,6 +1068,8 @@ public final class KingdomNpcMod {
                 var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
                 int coins=IntegerArgumentType.getInteger(ctx,"coins");
                 boolean ok=metal!=null&&data.setCoinsPerIngot(metal,coins);
+                if(ok)KingdomServerAdminData.get(p.getServer()).record(p.getUUID(),
+                    "mint recipe "+metal.id()+"="+coins);
                 reply(ctx.getSource(),ok?("Слиток "+metal.id()+" чеканит "+coins+" монет.")
                     :"Неизвестный металл или недопустимое число монет.");
                 return ok?1:0;
@@ -1053,6 +1095,8 @@ public final class KingdomNpcMod {
                 var metal=KingdomMintData.Metal.byId(StringArgumentType.getString(ctx,"metal"));
                 int copper=IntegerArgumentType.getInteger(ctx,"copper");
                 boolean ok=metal!=null&&data.setPurchasePrice(metal,copper);
+                if(ok)KingdomServerAdminData.get(p.getServer()).record(p.getUUID(),
+                    "mint price "+metal.id()+"="+copper);
                 reply(ctx.getSource(),ok?("Закупка слитка "+metal.id()+": "+copper+" медных. Ноль отключает закупку.")
                     :"Неизвестный металл или недопустимая цена.");
                 return ok?1:0;
@@ -1137,6 +1181,7 @@ public final class KingdomNpcMod {
             }));
         root.then(enterpriseCmd);
 
+        KingdomLivingWorldCommands.register(root);
         dispatcher.register(root);
     }
 
@@ -1186,6 +1231,8 @@ public final class KingdomNpcMod {
             p.sendSystemMessage(Component.literal("[Королевство] Житель принят в систему, №" + found.id));
         }
         if(found==null)return;
+        // Plain interaction belongs to MCA; Kingdom management remains Shift+right-click/book.
+        if(KingdomMcaAdapter.isResident(npc) && !p.isShiftKeyDown())return;
         npc.setSilent(true);
         ru.projectkingdom.npc.voice.NpcApproachSpeech.greetOnInteraction(p, found);
         // Freeze immediately, not after the next simulation update.
@@ -1231,8 +1278,10 @@ public final class KingdomNpcMod {
     @SubscribeEvent
     public void kingdomNpcDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(event.getEntity() instanceof Villager villager
-                &&villager.level() instanceof ServerLevel level)
+                &&villager.level() instanceof ServerLevel level) {
+            KingdomOwnedWorkCargo.onDeath(level,villager);
             KingdomResidentSafety.retire(level,villager);
+        }
     }
     @SubscribeEvent
     public void kingdomNpcRemoved(net.minecraftforge.event.entity.EntityLeaveLevelEvent event){
@@ -1240,6 +1289,7 @@ public final class KingdomNpcMod {
                 ||!(event.getLevel() instanceof ServerLevel level))return;
         KingdomMcaShiftArbiter.release(villager);
         KingdomResidentRestController.forget(villager.getUUID());
+        KingdomResidentAttendance.get(level.getServer()).forget(villager.getUUID());
         KingdomActionEngine.forget(villager.getUUID());
         var reason=villager.getRemovalReason();
         if(reason==net.minecraft.world.entity.Entity.RemovalReason.KILLED
@@ -1328,11 +1378,89 @@ public final class KingdomNpcMod {
         return EntityType.VILLAGER.create(level);
     }
 
+    /**
+     * The physical work of one resident.
+     *
+     * <p>The sweep carries the slow parts of the life of the resident, the
+     * fast pass only continues the physical action that is already running.
+     *
+     * @return true when the resident was engaged in a physical action.
+     */
+    private static boolean physicalWork(net.minecraft.server.MinecraftServer server,
+            ServerLevel level,Villager resident,KingdomNpcData.Worker w,boolean sweep) {
+        // The inventory window owns the real slots of the resident while it is
+        // open: the physical work waits.
+        if(KingdomNpcBagMenu.isOpen(w.entityId))return false;
+        // The physical container of the resident is the only place where the
+        // belongings live. The working view of the Kingdom is filled from it
+        // before the work and written back into it afterwards.
+        boolean bound=false;
+        try {
+        try {
+        bound=KingdomResidentInventory.bind(w,resident);
+        if(w.inventoryRecoveryRequired || w.physicalBag && !bound) return false;
+        boolean executed=false;
+        if(sweep) {
+            // Food is a REAL owned item: a hungry self-employed owner can
+            // collect it even when its daily goal is EAT, not WORK.
+            executed |= KingdomNpcFoodRoutine.tick(level,resident,w);
+        }
+        // The physical adapters are shared by the workday scheduler.
+        // Every physical profession observes the same shift authority.
+        if (KingdomResidentSchedule.mayProduce(server,w)
+                && KingdomNpcNutrition.permittedWorkTick(w,server.getTickCount())
+                && ((w.employer == null && KingdomNpcFarmOwner.ownedFarm(server,w)==null)
+                    || KingdomNpcDuty.mayExecute(w.job,w.order,
+                        w.autonomousIntent,KingdomNpcWorkday.employed(server,w)))) {
+            int previousXp=w.skillXp;
+            String skillName=KingdomLivingWorldService.skill(w.job);
+            var development=KingdomResidentDevelopment.get(server);
+            int priorSkill=development.skillsOf(w.entityId).getOrDefault(skillName,
+                new KingdomResidentDevelopment.Skill(skillName,0,0)).xp();
+            executed |= ("geologist".equals(w.job)
+                    ? KingdomGeologistWork.tick(level,resident,w)
+                    : "lumberjack".equals(w.job)
+                        ? KingdomTfcForestry.tick(level,resident,w)
+                        : NpcFieldWork.tick(level,resident,w))
+                | KingdomNpcWorkshop.tick(level,resident,w)
+                | KingdomTfcSmithWork.tick(level,resident,w)
+                | KingdomTfcQuernWork.tick(level,resident,w)
+                | KingdomTfcLoomWork.tick(level,resident,w)
+                | KingdomTfcTanneryWork.tick(level,resident,w)
+                | KingdomTfcPotWork.tick(level,resident,w)
+                | KingdomTfcGrillWork.tick(level,resident,w)
+                | KingdomLivestockWork.tick(level,resident,w);
+            if(w.skillXp>previousXp && development.skillsOf(w.entityId).getOrDefault(skillName,
+                    new KingdomResidentDevelopment.Skill(skillName,0,0)).xp()==priorSkill)
+                development.award(w.entityId,skillName,Math.min(10,w.skillXp-previousXp));
+            // The resident works: it continues on the next tick.
+            return true;
+        }
+        return executed;
+        } finally {
+            try {
+                // The belongings of the resident go back into the real
+                // container; what does not fit stays in the world.
+                if(bound)KingdomResidentInventory.flush(level,resident,w);
+            } finally {
+                // Ownership can change during a partial migration even if
+                // a container rejected a later write. Persist its checkpoint.
+                KingdomNpcData.get(server).setDirty();
+            }
+        }
+        } catch (RuntimeException error) {
+            org.slf4j.LoggerFactory.getLogger(KingdomNpcMod.class)
+                .error("Kingdom: physical work failed for resident {}", w.entityId, error);
+            return false;
+        }
+    }
+
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
+        KingdomResidentAutonomy.tick(server);
         // Payroll debt is accrued and collected by the worker at the treasury, never auto-paid.
         // Physical AI decisions are refreshed each tick, independently of the economy.
         // Vanilla villager goals otherwise re-start navigation immediately after STOP.
@@ -1421,65 +1549,56 @@ public final class KingdomNpcMod {
             if(moved)current.setDirty();
         }
         // Bounded physical work; each resident checks the nearby loaded area once per 40 ticks.
-        if(server.getTickCount() % 40 == 0) {
+        if(server.getTickCount() % 10 == 0) {
             KingdomNpcData jobs=KingdomNpcData.get(server);
             boolean executed=false;
+            java.util.Set<UUID> engagedBefore=new java.util.HashSet<>(ACTIVE_WORK);
+            ACTIVE_WORK.clear();
             for(var w:jobs.all()) for(ServerLevel level:server.getAllLevels()) {
                 if(!w.dimension.equals(level.dimension().location().toString()))continue;
                 var entity=level.getEntity(w.entityId);
                 if(entity instanceof Villager resident && resident.isAlive()) {
-                    // The inventory window owns the real slots of the resident
-                    // while it is open: the physical work waits.
-                    if(KingdomNpcBagMenu.isOpen(w.entityId))continue;
-                    // The physical container of the resident is the only place
-                    // where the belongings live. The working view of the
-                    // Kingdom is filled from it before the work and written
-                    // back into it afterwards.
-                    boolean bound=false;
-                    try {
-                    try {
-                    bound=KingdomResidentInventory.bind(w,resident);
-                    if(w.inventoryRecoveryRequired || w.physicalBag && !bound) continue;
-                    // Food is a REAL owned item: a hungry self-employed owner
-                    // can collect it even when its daily goal is EAT, not WORK.
-                    executed |= KingdomNpcFoodRoutine.tick(level,resident,w);
-                    // The physical adapters are shared by the workday scheduler.
-                    // Every physical profession observes the same shift authority.
-                    if (KingdomResidentSchedule.mayProduce(server,w)
-                            && KingdomNpcNutrition.permittedWorkTick(w,server.getTickCount())
-                            && ((w.employer == null && KingdomNpcFarmOwner.ownedFarm(server,w)==null)
-                                || KingdomNpcDuty.mayExecute(w.job,w.order,
-                                    w.autonomousIntent,KingdomNpcWorkday.employed(server,w)))) {
-                        executed |= ("lumberjack".equals(w.job)
-                                ? KingdomTfcForestry.tick(level,resident,w)
-                                : NpcFieldWork.tick(level,resident,w))
-                            | KingdomNpcWorkshop.tick(level,resident,w)
-                            | KingdomTfcSmithWork.tick(level,resident,w)
-                            | KingdomTfcQuernWork.tick(level,resident,w)
-                            | KingdomTfcLoomWork.tick(level,resident,w)
-                            | KingdomTfcTanneryWork.tick(level,resident,w)
-                            | KingdomTfcPotWork.tick(level,resident,w)
-                            | KingdomTfcGrillWork.tick(level,resident,w)
-                            | KingdomLivestockWork.tick(level,resident,w);
-                    }
-                    // The belongings of the resident go back into the real
-                    // container; what does not fit stays in the world.
-                    } finally {
-                        try {
-                            if(bound)KingdomResidentInventory.flush(level,resident,w);
-                        } finally {
-                            // Ownership can change during a partial migration even if
-                            // a container rejected a later write. Persist its checkpoint.
-                            jobs.setDirty();
-                        }
-                    }
-                    } catch (RuntimeException error) {
-                        org.slf4j.LoggerFactory.getLogger(KingdomNpcMod.class)
-                            .error("Kingdom: physical work failed for resident {}", w.entityId, error);
+                    boolean onDuty=KingdomResidentSchedule.mayProduce(server,w);
+                    KingdomResidentAttendance.get(server).observe(w.entityId,level.getGameTime(),onDuty);
+                    // A resident in the middle of a physical action continues
+                    // on every tick; a new action starts when its cadence is due.
+                    boolean engaged=engagedBefore.contains(w.entityId);
+                    if(!engaged&&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
+                    if(server.getTickCount()%1200==0)KingdomMcaSettlementBridge.synchronize(server,resident,w);
+                    if(physicalWork(server,level,resident,w,true)) {
+                        executed=true;
+                        // The resident continues on the next tick: the gap
+                        // between two broken blocks is not a whole sweep.
+                        ACTIVE_WORK.add(w.entityId);
+                    } else {
+                        ACTIVE_WORK.remove(w.entityId);
                     }
                 }
             }
             if(executed)jobs.setDirty();
+        } else if(!ACTIVE_WORK.isEmpty()) {
+            // The residents in the middle of a physical action continue at
+            // once: the sweep only finds them, it does not pace them.
+            KingdomNpcData jobs=KingdomNpcData.get(server);
+            for(var w:jobs.all()) {
+                if(!ACTIVE_WORK.contains(w.entityId))continue;
+                for(ServerLevel level:server.getAllLevels()) {
+                    if(!w.dimension.equals(level.dimension().location().toString()))continue;
+                    var entity=level.getEntity(w.entityId);
+                    if(entity instanceof Villager resident && resident.isAlive()) {
+                        if(physicalWork(server,level,resident,w,false)) {
+                            ACTIVE_WORK.add(w.entityId);
+                        } else {
+                            // The physical action is over: the resident waits
+                            // for the next cadence of its profession.
+                            ACTIVE_WORK.remove(w.entityId);
+                        }
+                    } else {
+                        ACTIVE_WORK.remove(w.entityId);
+                    }
+                    break;
+                }
+            }
         }
         if (server.getTickCount() % 200 != 0) return;
         KingdomNpcData db = KingdomNpcData.get(server);
@@ -1488,19 +1607,7 @@ public final class KingdomNpcMod {
         // Economy v2: preserve existing wages as debts, never pay from legacy virtual accounts.
         // Contract sync consumes no cash and reuses the NPC registry as the identity source.
         KingdomEnterprisePayrollData.get(server).syncNpc(server,db);
-        // The life of the residents on their own: they look for a contract, they
-        // ask for another profession and they buy with their own money.
-        for (var w : db.all()) {
-            for (ServerLevel level : server.getAllLevels()) {
-                if (!w.dimension.equals(level.dimension().location().toString())) continue;
-                var entity = level.getEntity(w.entityId);
-                if (!(entity instanceof Villager resident) || !resident.isAlive()) continue;
-                var decision = KingdomResidentLife.decide(server, w, day);
-                if (decision.action() != KingdomResidentLife.Action.NONE)
-                    KingdomResidentLife.apply(server, resident, w, decision);
-                break;
-            }
-        }
+        // Loaded-only resident decisions run through the bounded autonomy cursor above.
         // Also assess known residents: tax accrual must not depend only on opening a menu.
         var towns=KingdomCivicsData.get(server);
         var taxes=KingdomTaxData.get(server);

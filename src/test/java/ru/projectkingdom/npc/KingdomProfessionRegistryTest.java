@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class KingdomProfessionRegistryTest {
     @Test void identifiersAreUniqueAndPersistedNamesRemainStable() {
         var professions = KingdomProfessionRegistry.all();
-        assertEquals(26, professions.size());
+        assertEquals(27, professions.size());
         assertEquals(professions.size(), new HashSet<>(professions.stream().map(KingdomProfessionRegistry.Profession::id).toList()).size());
         assertEquals("free", professions.get(0).id());
         assertEquals("farmer", KingdomProfessionRegistry.next("free"));

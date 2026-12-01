@@ -17,6 +17,7 @@ public final class KingdomProfessionRegistry {
         new Profession("farmer", "Фермер", true),
         new Profession("smith", "Кузнец", true),
         new Profession("miner", "Шахтёр", true),
+        new Profession("geologist", "Геолог", true),
         new Profession("lumberjack", "Лесоруб", true),
         new Profession("merchant", "Купец", false),
         new Profession("guard", "Стражник", false),

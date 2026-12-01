@@ -26,16 +26,25 @@ public final class KingdomGraphicAtlasData {
     public static final int MAX_CELLS = COLUMNS * ROWS;
     public static final int[] SCALES = {1, 4, 16, 64};
     public enum Layer { LAND, POLITICAL, ENTERPRISES, INFRASTRUCTURE }
+    /** Land status of a single chunk: reserved for purchase, or leased out. */
+    public record PlotStatus(String dimension, int x, int z, boolean reserved, boolean leased) {}
     public record Tile(int claims, boolean own, boolean mixed, boolean planned,
                        int townColor, int nationColor, int enterprises,
                        String town, String nation, String business,
-                       int terrain, int elevation) {
+                       int terrain, int elevation, boolean reserved, boolean leased) {
         /** Keep existing test fixtures and packet callers source compatible. */
         public Tile(int claims, boolean own, boolean mixed, boolean planned,
                     int townColor, int nationColor, int enterprises,
                     String town, String nation, String business) {
             this(claims, own, mixed, planned, townColor, nationColor, enterprises,
-                    town, nation, business, KingdomAtlasTerrain.Type.UNKNOWN.ordinal(), 0);
+                    town, nation, business, KingdomAtlasTerrain.Type.UNKNOWN.ordinal(), 0, false, false);
+        }
+        public Tile(int claims, boolean own, boolean mixed, boolean planned,
+                    int townColor, int nationColor, int enterprises,
+                    String town, String nation, String business,
+                    int terrain, int elevation) {
+            this(claims, own, mixed, planned, townColor, nationColor, enterprises,
+                    town, nation, business, terrain, elevation, false, false);
         }
         public Tile {
             town = safe(town);
@@ -43,7 +52,15 @@ public final class KingdomGraphicAtlasData {
             business = safe(business);
         }
         public boolean empty() { return claims == 0 && enterprises == 0 && !planned
+                && !reserved && !leased
                 && terrain == KingdomAtlasTerrain.Type.UNKNOWN.ordinal(); }
+        /** Human readable land status shown on the map and in the inspector. */
+        public String statusText() {
+            if (reserved && leased) return "зарезервирован и сдан в аренду";
+            if (reserved) return "зарезервирован";
+            if (leased) return "сдан в аренду";
+            return claims == 0 ? "свободен" : "в собственности города";
+        }
     }
     public record Snapshot(int requestId, int centerX, int centerZ, int scale,
                            Layer layer, List<Tile> tiles,
@@ -74,7 +91,7 @@ public final class KingdomGraphicAtlasData {
 
     private static final class MutableTile {
         int claims, enterprises, townColor, nationColor, terrain, elevation;
-        boolean own, mixed, planned;
+        boolean own, mixed, planned, reserved, leased;
         String town="", nation="", business="";
     }
     private KingdomGraphicAtlasData() {}
@@ -115,8 +132,10 @@ public final class KingdomGraphicAtlasData {
         }
         var terrain = KingdomAtlasTerrainCache.get(player.getServer())
                 .view(player.serverLevel(), centerX, centerZ, scale);
+        var statuses = plotStatuses(player, dimension, civic);
         var projected = project(requestId, centerX, centerZ, scale, layer, dimension,
-                ownId, civic, businesses, planned, terrain, stateNames(player.getServer()));
+                ownId, civic, businesses, planned, terrain, stateNames(player.getServer()),
+                statuses);
         // UI names grow naturally without renaming the actual Town key.
         java.util.Map<String,String> labels=new java.util.HashMap<>();
         var buildings=ru.projectkingdom.npc.KingdomConstructionData.get(player.getServer());
@@ -132,7 +151,7 @@ public final class KingdomGraphicAtlasData {
             labeled.add(name.equals(tile.town())?tile:new Tile(tile.claims(),tile.own(),
                     tile.mixed(),tile.planned(),tile.townColor(),tile.nationColor(),
                     tile.enterprises(),name,tile.nation(),tile.business(),
-                    tile.terrain(),tile.elevation()));
+                    tile.terrain(),tile.elevation(),tile.reserved(),tile.leased()));
         }
         var markers = KingdomAtlasInfrastructure.forPlayer(player, centerX, centerZ, scale);
         var outlines = KingdomAtlasBuildingOutlines.forPlayer(player, centerX, centerZ, scale);
@@ -179,6 +198,44 @@ public final class KingdomGraphicAtlasData {
                                    Collection<KingdomExpansionPlans.Cell> plan,
                                    Collection<KingdomAtlasTerrain.Cell> terrainCells,
                                    Map<UUID,String> stateNames) {
+        return project(requestId, centerX, centerZ, scale, layer, dimension, ownTown,
+                civic, businesses, plan, terrainCells, stateNames, List.of());
+    }
+
+    /** Land status of the real registries: purchase reservations and active leases. */
+    private static List<PlotStatus> plotStatuses(ServerPlayer player, String dimension,
+                                                  KingdomCivicsData civic) {
+        List<PlotStatus> result = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        try {
+            for (var reservation : ru.projectkingdom.npc.KingdomLandReservations
+                    .get(player.getServer()).all()) {
+                if (reservation.state() == ru.projectkingdom.npc.KingdomLandReservations.State.PAID)
+                    continue;
+                if (reservation.state() == ru.projectkingdom.npc.KingdomLandReservations.State.RESERVED
+                        && reservation.until() <= now) continue;
+                if (!dimension.equals(reservation.dimension())) continue;
+                result.add(new PlotStatus(dimension, reservation.x(), reservation.z(), true, false));
+            }
+        } catch (RuntimeException ignored) {
+            // A missing reservation registry must never break the map.
+        }
+        for (var plot : civic.mapPlots(dimension)) {
+            boolean leased = plot.tenant() != null
+                    || civic.leaseContract(dimension, plot.x(), plot.z()) != null;
+            if (leased) result.add(new PlotStatus(dimension, plot.x(), plot.z(), false, true));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Full projection including the real land status of every chunk. */
+    public static Snapshot project(int requestId, int centerX, int centerZ, int scale,
+                                   Layer layer, String dimension, UUID ownTown,
+                                   KingdomCivicsData civic, Collection<Business> businesses,
+                                   Collection<KingdomExpansionPlans.Cell> plan,
+                                   Collection<KingdomAtlasTerrain.Cell> terrainCells,
+                                   Map<UUID,String> stateNames,
+                                   Collection<PlotStatus> statuses) {
         if (!supportedScale(scale) || layer == null || dimension == null)
             throw new IllegalArgumentException("Unsupported atlas request");
         long startX = (long)centerX - (COLUMNS / 2L) * scale;
@@ -230,11 +287,19 @@ public final class KingdomGraphicAtlasData {
             int idx = index(plotted.x(), plotted.z(), startX, startZ, scale);
             if (idx >= 0 && cells[idx].claims == 0) cells[idx].planned = true;
         }
+        if (statuses != null) for (var status : statuses) {
+            if (!dimension.equals(status.dimension())) continue;
+            int idx = index(status.x(), status.z(), startX, startZ, scale);
+            if (idx < 0) continue;
+            if (status.reserved()) cells[idx].reserved = true;
+            if (status.leased()) cells[idx].leased = true;
+        }
         List<Tile> result = new ArrayList<>(MAX_CELLS);
         for (MutableTile cell : cells) {
             result.add(new Tile(cell.claims, cell.own, cell.mixed, cell.planned,
                     cell.townColor, cell.nationColor, cell.enterprises,
-                    cell.town, cell.nation, cell.business, cell.terrain, cell.elevation));
+                    cell.town, cell.nation, cell.business, cell.terrain, cell.elevation,
+                    cell.reserved, cell.leased));
         }
         return new Snapshot(requestId, centerX, centerZ, scale, layer, result);
     }

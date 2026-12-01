@@ -7,13 +7,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class KingdomMineStructurePlanTest {
+    @org.junit.jupiter.api.BeforeAll static void bootstrap(){
+        net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();
+    }
+
     @Test void laddersEveryTwoAndDecksEveryFive() {
         for(int depth=1;depth<=20;depth++){
             assertEquals(depth%2==0,KingdomMineStructurePlan.requiresLadder(depth));
             assertEquals(depth%5==0,KingdomMineStructurePlan.isLevel(depth));
         }
-        assertFalse(KingdomMineStructurePlan.requiresLadder(22));
-        assertFalse(KingdomMineStructurePlan.isLevel(25));
+        assertTrue(KingdomMineStructurePlan.requiresLadder(22));
+        assertTrue(KingdomMineStructurePlan.isLevel(25));
+        assertFalse(KingdomMineStructurePlan.isLevel(161));
     }
 
     @Test void twoBlockBandLeavesCentralOpeningAndNextStairClear() {

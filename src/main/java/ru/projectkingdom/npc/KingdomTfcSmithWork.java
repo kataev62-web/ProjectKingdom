@@ -104,18 +104,26 @@ public final class KingdomTfcSmithWork {
     }
     private static boolean intoChest(Container chest,ItemStack carried){
         if(chest==null||carried.isEmpty())return false;
-        for(int i=0;i<chest.getContainerSize();i++){
-            ItemStack existing=chest.getItem(i);
-            if(existing.isEmpty()&&chest.canPlaceItem(i,carried)){
-                chest.setItem(i,carried.copy());chest.setChanged();return true;
-            }
-            if(!existing.isEmpty()&&ItemStack.isSameItemSameTags(existing,carried)
-                    &&chest.canPlaceItem(i,carried)
-                    &&existing.getCount()<=Math.min(chest.getMaxStackSize(),existing.getMaxStackSize())-carried.getCount()){
-                existing.grow(carried.getCount());chest.setChanged();return true;
-            }
+        var planned=new ArrayList<ItemStack>();
+        for(int i=0;i<chest.getContainerSize();i++)planned.add(chest.getItem(i).copy());
+        ItemStack left=carried.copy();
+        for(int i=0;i<planned.size()&&!left.isEmpty();i++) {
+            var stack=planned.get(i);
+            if(stack.isEmpty()||!ItemStack.isSameItemSameTags(stack,left)
+                    ||!chest.canPlaceItem(i,left))continue;
+            int moved=Math.min(left.getCount(),Math.max(0,
+                Math.min(chest.getMaxStackSize(),stack.getMaxStackSize())-stack.getCount()));
+            stack.grow(moved);left.shrink(moved);
         }
-        return false;
+        for(int i=0;i<planned.size()&&!left.isEmpty();i++) {
+            if(!planned.get(i).isEmpty()||!chest.canPlaceItem(i,left))continue;
+            int moved=Math.min(left.getCount(),Math.min(chest.getMaxStackSize(),left.getMaxStackSize()));
+            if(moved<=0)continue;
+            planned.set(i,left.copyWithCount(moved));left.shrink(moved);
+        }
+        if(!left.isEmpty())return false;
+        for(int i=0;i<planned.size();i++)chest.setItem(i,planned.get(i));
+        chest.setChanged();return true;
     }
     /** A filled TFC mold is removed only after the ACTUAL fluid has cooled.
      * Empty molds never count as output, and no casting recipe is fabricated.
@@ -178,10 +186,11 @@ public final class KingdomTfcSmithWork {
     private static Object selectedRecipe(List<?> options,String id){
         if(options==null||options.isEmpty())return null;
         if(id==null||id.isBlank())return options.size()==1?options.get(0):null;
-        for(Object option:options)try{
-            if(id.equals(option.getClass().getMethod("getId").invoke(option).toString()))
-                return option;
-        }catch(ReflectiveOperationException ignored){}
+        // Recipe#getId is a Minecraft method: use typed bytecode so Forge reobfuscates
+        // it to the production SRG name. A reflected Mojmap string fails in a real jar.
+        for(Object option:options)
+            if(option instanceof net.minecraft.world.item.crafting.Recipe<?> recipe
+                    &&id.equals(recipe.getId().toString()))return option;
         return null;
     }
 
@@ -225,7 +234,9 @@ public final class KingdomTfcSmithWork {
             if(!(choices instanceof List<?> list)||list.isEmpty())return "Нет подходящего TFC-рецепта.";
             var ids=new ArrayList<String>();
             for(Object candidate:list)
-                ids.add(candidate.getClass().getMethod("getId").invoke(candidate).toString());
+                if(candidate instanceof net.minecraft.world.item.crafting.Recipe<?> nativeRecipe)
+                    ids.add(nativeRecipe.getId().toString());
+            if(ids.isEmpty())return "Нет подходящего TFC-рецепта.";
             Collections.sort(ids);
             int old=ids.indexOf(w.smithRecipeId);
             w.smithRecipeId=ids.get((old+1)%ids.size());
@@ -371,12 +382,14 @@ public final class KingdomTfcSmithWork {
         BlockPos toPos=new BlockPos(w.destX,w.destY,w.destZ);
         var land=KingdomTerritories.get(server);
         if(!level.hasChunkAt(fromPos)||!level.hasChunkAt(toPos)
+                ||forgePos.distSqr(fromPos)>36||forgePos.distSqr(toPos)>36
+                ||!land.usable(level,forgePos,w.employer,"workstation")
                 ||!land.usable(level,fromPos,w.employer,"raw")
                 ||!land.usable(level,toPos,w.employer,"finished")
                 ||!(level.getBlockEntity(fromPos) instanceof Container raw)
-                ||!(level.getBlockEntity(toPos) instanceof Container finished))return false;
+                ||!(level.getBlockEntity(toPos) instanceof Container finished)||raw==finished)return false;
         BlockPos anvilPos=findAnvil(level,building,forgePos);
-        if(anvilPos==null)return false;
+        if(anvilPos==null||!land.usable(level,anvilPos,w.employer,"workstation"))return false;
         BlockEntity anvil=level.getBlockEntity(anvilPos);
         IItemHandlerModifiable anvilInv=inventory(anvil);
         if(anvilInv==null||anvilInv.getSlots()<4)return false;
@@ -391,6 +404,19 @@ public final class KingdomTfcSmithWork {
                     w.smithOutputReady=false;KingdomNpcData.get(server).setDirty();return true;
                 }
                 return false; // Real output waits until the finished chest has space.
+            }
+            if(!hotEnough(anvilInv.getStackInSlot(0))) {
+                // Cooling does not erase the native forging recipe/steps. Return the
+                // same physical stack to a free heating slot; TFC alone supplies heat.
+                var heating=inventory(forge);
+                if(heating==null)return false;
+                ItemStack cold=anvilInv.getStackInSlot(0);
+                for(int slot=5;slot<=9&&slot<heating.getSlots();slot++) {
+                    if(!heating.getStackInSlot(slot).isEmpty()||!nativeValid(forge,slot,cold))continue;
+                    heating.setStackInSlot(slot,cold.copy());anvilInv.setStackInSlot(0,ItemStack.EMPTY);
+                    forge.setChanged();anvil.setChanged();return true;
+                }
+                return false;
             }
             if(anvilWork(level,npc,anvil,anvilInv,w))return true;
             return false;
@@ -416,14 +442,7 @@ public final class KingdomTfcSmithWork {
                     net.minecraft.world.level.block.state.BlockState.class)
                     .invoke(forge,level.getBlockState(forgePos))))return false;
         }catch(ReflectiveOperationException|RuntimeException ex){return false;}
-        // 3: actual molten metal molds/casting vessels occupy native extra slots.
-        for(int slot=10;slot<=13;slot++)if(fromChest(raw,forge,forgeInv,slot,
-                stack->!forgeFuel(stack)))return true;
-        // 4: input ores/metal are heated by TFC, never generated by Kingdom.
-        for(int slot=5;slot<=9;slot++)if(fromChest(raw,forge,forgeInv,slot,
-                stack->!forgeFuel(stack)&&!nativeValid(forge,10,stack)))return true;
-        if(anvilInv.getStackInSlot(2).isEmpty())return false;
-        for(int slot=5;slot<=9;slot++){
+        if(!anvilInv.getStackInSlot(2).isEmpty())for(int slot=5;slot<=9;slot++){
             ItemStack heated=forgeInv.getStackInSlot(slot);
             if(heated.isEmpty()||!hotEnough(heated)||forgeCapability(heated)==null)continue;
             if(!selectUniqueAnvilRecipePreflight(level,anvil,heated,w))continue;
@@ -432,6 +451,12 @@ public final class KingdomTfcSmithWork {
             forgeInv.setStackInSlot(slot,ItemStack.EMPTY);
             forge.setChanged();anvil.setChanged();return true;
         }
+        // 3: actual molten metal molds/casting vessels occupy native extra slots.
+        for(int slot=10;slot<=13;slot++)if(fromChest(raw,forge,forgeInv,slot,
+                stack->!forgeFuel(stack)))return true;
+        // 4: input ores/metal are heated by TFC, never generated by Kingdom.
+        for(int slot=5;slot<=9;slot++)if(fromChest(raw,forge,forgeInv,slot,
+                stack->!forgeFuel(stack)&&!nativeValid(forge,10,stack)))return true;
         return false;
     }
     private static boolean selectUniqueAnvilRecipePreflight(ServerLevel level,BlockEntity anvil,

@@ -17,6 +17,10 @@ public final class KingdomEnterprisePayrollData extends SavedData {
     }
     public record Employment(UUID enterprise,UUID worker,long dailyCopper,long lastDay,long owed,boolean active) {}
     private final Map<String,Employment> entries=new LinkedHashMap<>();
+    /** The game hour of the last accrual of a contract. */
+    private final Map<String,Long> lastAccruedHour=new LinkedHashMap<>();
+    /** The unpaid remainder of an hour, counted in copper hundredths. */
+    private final Map<String,Long> hourRemainder=new LinkedHashMap<>();
     private static String key(UUID firm,UUID worker){return firm+"|"+worker;}
     public static KingdomEnterprisePayrollData get(MinecraftServer server){
         return server.overworld().getDataStorage().computeIfAbsent(KingdomEnterprisePayrollData::load,KingdomEnterprisePayrollData::new,KEY);
@@ -67,18 +71,39 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         String key=key(enterprise,worker);Employment c=entries.get(key);
         if(c==null)return 0;
         if(!c.active())return c.owed();
-        long day=Math.max(0,server.overworld().getDayTime()/24000L);
-        long elapsed=Math.max(0,day-c.lastDay());
+        long hour=Math.max(0,server.overworld().getGameTime()/1000L);
+        Long prior=lastAccruedHour.get(key);
+        if(prior==null){
+            // A contract loaded from the world keeps its debt and starts to
+            // accrue from the current hour: no retroactive wage, no lost debt.
+            lastAccruedHour.put(key,hour);
+            hourRemainder.putIfAbsent(key,0L);
+            setDirty();return c.owed();
+        }
+        long elapsed=Math.max(0,hour-prior);
         if(elapsed==0)return c.owed();
         // Do not mint more debt while the employee is forbidden to work.
         // Backpay remains a legal obligation in SavedData after suspension.
         long cap=arrearsLimit(c.dailyCopper());
+        long remainder=hourRemainder.getOrDefault(key,0L);
+        long hours=elapsed>Long.MAX_VALUE/c.dailyCopper()?Long.MAX_VALUE:elapsed*c.dailyCopper();
+        long numerator=hours>Long.MAX_VALUE-remainder?Long.MAX_VALUE:remainder+hours;
+        long whole=numerator/24L;
+        long rest=numerator%24L;
         long capacity=Math.max(0,cap-c.owed());
-        long add=Math.min(capacity,elapsed>Long.MAX_VALUE/c.dailyCopper()
-                ?Long.MAX_VALUE:elapsed*c.dailyCopper());
+        long add=Math.min(capacity,whole);
+        if(add<whole)rest=0;
         long total=c.owed()+add;
+        long day=Math.max(0,server.overworld().getDayTime()/24000L);
         entries.put(key,new Employment(enterprise,worker,c.dailyCopper(),day,total,total<cap));
+        lastAccruedHour.put(key,hour);
+        hourRemainder.put(key,rest);
         setDirty();return total;
+    }
+    /** The hourly rate of a contract: the daily rate spread over the hours of a day. */
+    public long hourlyCopper(UUID enterprise,UUID worker){
+        Employment c=entries.get(key(enterprise,worker));
+        return c==null?0L:c.dailyCopper()/24L;
     }
     /** Stop wages after a registered NPC dies. Preserve accrued debts, never mint or erase cash. */
     public void retireDeceasedNpc(MinecraftServer server,UUID worker){
@@ -262,12 +287,28 @@ public final class KingdomEnterprisePayrollData extends SavedData {
             Employment e=new Employment(t.getUUID("Firm"),t.getUUID("Worker"),rate,Math.max(0,t.getLong("Day")),Math.max(0,t.getLong("Owed")),active);
             data.entries.put(key(e.enterprise(),e.worker()),e);
         }
+        for(Tag row:root.getList("Remainders",Tag.TAG_COMPOUND)){
+            CompoundTag t=(CompoundTag)row;
+            if(!t.hasUUID("Firm")||!t.hasUUID("Worker"))continue;
+            long rest=t.getLong("Rest");
+            if(rest>0&&rest<24)data.hourRemainder.put(key(t.getUUID("Firm"),t.getUUID("Worker")),rest);
+        }
         return data;
     }
     @Override public CompoundTag save(CompoundTag root){
         ListTag a=new ListTag();for(Employment e:entries.values()){
             CompoundTag t=new CompoundTag();t.putUUID("Firm",e.enterprise());t.putUUID("Worker",e.worker());
             t.putLong("Rate",e.dailyCopper());t.putLong("Day",e.lastDay());t.putLong("Owed",e.owed());t.putBoolean("Active",e.active());a.add(t);
-        }root.put("Jobs",a);return root;
+        }root.put("Jobs",a);
+        a=new ListTag();
+        for(var entry:hourRemainder.entrySet()){
+            String[] parts=entry.getKey().split("\\|");
+            if(parts.length!=2)continue;
+            try{
+                CompoundTag t=new CompoundTag();t.putUUID("Firm",UUID.fromString(parts[0]));
+                t.putUUID("Worker",UUID.fromString(parts[1]));t.putLong("Rest",entry.getValue());a.add(t);
+            }catch(IllegalArgumentException ignored){}
+        }
+        root.put("Remainders",a);return root;
     }
 }

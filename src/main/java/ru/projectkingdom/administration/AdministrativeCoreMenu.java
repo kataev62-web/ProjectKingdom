@@ -24,6 +24,8 @@ import ru.projectkingdom.settlement.KingdomSettlementGrowth;
 import ru.projectkingdom.settlement.KingdomSettlementRanks;
 
 public final class AdministrativeCoreMenu extends AbstractContainerMenu {
+    /** A lease line of the bank section: plot, price and what the button does. */
+    public record LeaseRow(String dimension,int x,int z,long price,boolean renewal,String label){}
     private final Inventory inventory;
     private final BlockPos corePos;
     private final UUID townId,founder,mayor;
@@ -40,6 +42,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
     private final List<KingdomTownHallCandidates.Candidate> appointmentCandidates;
     private final int rankIndex;
     private final boolean canPromote;
+    private final boolean hallServices;
+    private final List<LeaseRow> leaseRows;
     private final String growthSummary,growthRequirements;
     private final String founderName,mayorName;
 
@@ -49,11 +53,12 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                 buffer.readLong(),buffer.readLong(),buffer.readLong(),buffer.readLong(),buffer.readLong(),readRows(buffer),buffer.readBoolean(),buffer.readBoolean(),buffer.readLong(),buffer.readLong(),
                 buffer.readLong(),buffer.readLong(),buffer.readLong(),buffer.readUtf(96),buffer.readLong(),readWarehouseRows(buffer),
                 MunicipalFoodView.read(buffer),KingdomTownHallCandidates.read(buffer),
-                 buffer.readVarInt(),buffer.readBoolean(),buffer.readUtf(160),buffer.readUtf(160),buffer.readUtf(64),buffer.readUtf(64));
+                 buffer.readVarInt(),buffer.readBoolean(),buffer.readUtf(160),buffer.readUtf(160),buffer.readUtf(64),buffer.readUtf(64),
+                buffer.readBoolean(),readLeaseRows(buffer));
     }
     private AdministrativeCoreMenu(int id,Inventory inventory,BlockPos corePos,UUID townId,AdministrativeKind kind,
                                    String townName,UUID founder,UUID mayor,boolean manager,boolean publicAccess){
-        this(id,inventory,corePos,townId,kind,townName,founder,mayor,manager,publicAccess,0,0,0,0,0,List.of(),false,false,0,0,0,0,0,"",0,List.of(),MunicipalFoodView.empty(),List.of(),0,false,"","","Не назначен","Не назначен");
+        this(id,inventory,corePos,townId,kind,townName,founder,mayor,manager,publicAccess,0,0,0,0,0,List.of(),false,false,0,0,0,0,0,"",0,List.of(),MunicipalFoodView.empty(),List.of(),0,false,"","","Не назначен","Не назначен",false,List.of());
     }
     private AdministrativeCoreMenu(int id,Inventory inventory,BlockPos corePos,UUID townId,AdministrativeKind kind,
                                    String townName,UUID founder,UUID mayor,boolean manager,boolean publicAccess,
@@ -62,7 +67,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                                    long legacyBank,long legacyTown,long legacyPersonal,String vaultRoomInfo,long vaultCopper,
                                    List<String> warehouseRooms,MunicipalFoodView foodView,
                                     List<KingdomTownHallCandidates.Candidate> appointmentCandidates,
-                                     int rankIndex,boolean canPromote,String growthSummary,String growthRequirements,String founderName,String mayorName){
+                                     int rankIndex,boolean canPromote,String growthSummary,String growthRequirements,String founderName,String mayorName,
+                                     boolean hallServices,List<LeaseRow> leaseRows){
         super(KingdomAdministrationRegistry.CORE_MENU.get(),id);this.inventory=inventory;this.corePos=corePos;this.townId=townId;
         this.kind=kind;this.townName=townName;this.founder=founder;this.mayor=mayor;this.manager=manager;this.publicAccess=publicAccess;
         this.bankAccount=bankAccount;this.bankReserve=bankReserve;this.treasuryBalance=treasuryBalance;this.treasuryReserve=treasuryReserve;this.historicalTreasury=historicalTreasury;
@@ -76,6 +82,20 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
         this.canPromote=canPromote;
         this.growthSummary=growthSummary;this.growthRequirements=growthRequirements;
         this.founderName=founderName;this.mayorName=mayorName;
+        this.hallServices=hallServices;this.leaseRows=List.copyOf(leaseRows);
+    }
+    private static List<LeaseRow> readLeaseRows(FriendlyByteBuf buffer){
+        int n=buffer.readVarInt();
+        if(n<0||n>64)throw new IllegalArgumentException("Lease rows limit");
+        List<LeaseRow> rows=new ArrayList<>();
+        for(int i=0;i<n;i++){
+            String dimension=buffer.readUtf(48);
+            int x=buffer.readVarInt(),z=buffer.readVarInt();
+            long price=buffer.readLong();
+            boolean renewal=buffer.readBoolean();
+            rows.add(new LeaseRow(dimension,x,z,price,renewal,buffer.readUtf(96)));
+        }
+        return List.copyOf(rows);
     }
     private static List<String> readWarehouseRows(FriendlyByteBuf buffer){
         int n=buffer.readVarInt();
@@ -163,9 +183,35 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                 ?KingdomSettlementGrowth.inspect(civics,KingdomConstructionData.get(player.getServer()),
                     town.id(),player.serverLevel().dimension().location().toString(),player.getServer())
                 :null;
-        var rank=growth==null?KingdomSettlementGrowth.Rank.HAMLET
-                :KingdomSettlementRanks.get(player.getServer()).current(town.id(),growth.eligible());
+        String dimension=player.serverLevel().dimension().location().toString();
+        var eligible=KingdomSettlementGrowth.forTown(civics,KingdomConstructionData.get(player.getServer()),
+                town.id(),dimension,player.getServer());
+        var rank=KingdomSettlementRanks.get(player.getServer()).current(town.id(),eligible);
         int rankIndex=rank.ordinal();
+        // A hamlet keeps the bank, the treasury and the central warehouse inside the town hall.
+        boolean hallServices=core.kind()==AdministrativeKind.TOWN_HALL
+                &&rank==KingdomSettlementGrowth.Rank.HAMLET;
+        List<LeaseRow> leaseRows=new ArrayList<>();
+        if(core.kind()==AdministrativeKind.BANK||core.kind()==AdministrativeKind.TREASURY
+                ||core.kind()==AdministrativeKind.TOWN_HALL){
+            for(int page=0;page<8;page++){
+                var plots=civics.townPlots(town.id(),page,32);
+                if(plots.isEmpty())break;
+                for(var plot:plots){
+                    var offer=civics.leaseOffer(plot.dimension(),plot.x(),plot.z());
+                    var contract=civics.leaseContract(plot.dimension(),plot.x(),plot.z());
+                    if(offer!=null&&(contract==null||!player.getUUID().equals(contract.tenant())))
+                        leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),offer.priceCopper(),false,
+                                "Участок "+plot.x()+", "+plot.z()+" | аренда "+offer.priceCopper()+" мед."));
+                    if(contract!=null&&(player.getUUID().equals(contract.tenant())
+                            ||player.getUUID().equals(contract.landlord())))
+                        leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),contract.paidCopper(),true,
+                                "Участок "+plot.x()+", "+plot.z()+" | продление "+contract.paidCopper()+" мед."));
+                    if(leaseRows.size()>=24)break;
+                }
+                if(leaseRows.size()>=24)break;
+            }
+        }
         boolean canPromote=growth!=null&&rankIndex+1<KingdomSettlementGrowth.Rank.values().length
                 &&growth.eligible().ordinal()>rankIndex;
         String growthSummary=growth==null?"":growth.summary();
@@ -180,7 +226,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                         account,manager?bankReserve:0L,manager?town.treasury():0L,manager?treasuryReserve:0L,
                         manager?historical:0L,rows,member,canJoin,taxDebt,walletCoins,
                         legacyBank,legacyTown,legacyPersonal,roomInfo,physicalCoins,warehouseRooms,foodView,
-                         appointmentCandidates,rankIndex,canPromote,growthSummary,growthRequirements,founderName,mayorName);
+                         appointmentCandidates,rankIndex,canPromote,growthSummary,growthRequirements,founderName,mayorName,
+                        hallServices,leaseRows);
             }
         },buffer->{buffer.writeBlockPos(core.getBlockPos());buffer.writeUUID(town.id());buffer.writeUtf(core.kind().id(),32);
             buffer.writeUtf(town.name(),48);buffer.writeUUID(founder);buffer.writeUUID(town.mayor());buffer.writeBoolean(manager);buffer.writeBoolean(publicAccess);
@@ -197,7 +244,13 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
             KingdomTownHallCandidates.write(buffer,appointmentCandidates);
             buffer.writeVarInt(rankIndex);buffer.writeBoolean(canPromote);
             buffer.writeUtf(growthSummary,160);buffer.writeUtf(growthRequirements,160);
-            buffer.writeUtf(founderName,64);buffer.writeUtf(mayorName,64);});
+            buffer.writeUtf(founderName,64);buffer.writeUtf(mayorName,64);
+            buffer.writeBoolean(hallServices);
+            buffer.writeVarInt(leaseRows.size());
+            for(var row:leaseRows){
+                buffer.writeUtf(row.dimension(),48);buffer.writeVarInt(row.x());buffer.writeVarInt(row.z());
+                buffer.writeLong(row.price());buffer.writeBoolean(row.renewal());buffer.writeUtf(row.label(),96);
+            }});
     }
     public BlockPos corePos(){return corePos;}public UUID townId(){return townId;}public AdministrativeKind kind(){return kind;}public String townName(){return townName;}
     public UUID founder(){return founder;}public UUID mayor(){return mayor;}public boolean manager(){return manager;}public boolean publicAccess(){return publicAccess;}
@@ -217,6 +270,9 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
     public List<String> warehouseRooms(){return warehouseRooms;}
     public MunicipalFoodView foodView(){return foodView;}
     public int rankIndex(){return rankIndex;}
+    /** True when a hamlet keeps the bank, the treasury and the warehouse inside the town hall. */
+    public boolean hallServices(){return hallServices;}
+    public List<LeaseRow> leaseRows(){return leaseRows;}
     public String rankTitle(){return KingdomSettlementGrowth.Rank.values()[rankIndex].title();}
     public String nextRankTitle(){return rankIndex>=3?"":KingdomSettlementGrowth.Rank.values()[rankIndex+1].title();}
     public boolean canPromote(){return canPromote;}

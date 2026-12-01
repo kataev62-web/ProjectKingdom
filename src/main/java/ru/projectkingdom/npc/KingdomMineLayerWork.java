@@ -49,7 +49,13 @@ public final class KingdomMineLayerWork {
                                KingdomMineSettings.Heading heading) {
         if (level == null || npc == null || worker == null || area == null) return false;
         int maxDepth = levels * KingdomMineSettings.LEVEL_INTERVAL;
-        for (int layer = 0; layer <= maxDepth; layer++) {
+        java.util.UUID mine;
+        try{mine=java.util.UUID.fromString(worker.workplaceId);}catch(RuntimeException invalid){return false;}
+        var settings=KingdomMineSettings.get(level.getServer());
+        // Completed layers are durable infrastructure. Revalidate only the
+        // current frontier and real approach; restart never repeats old scans.
+        int first=settings.shaftLayer(mine);
+        for (int layer = first; layer <= maxDepth&&layer==first; layer++) {
             List<KingdomMineGalleryPlan.Cell> cells = new java.util.ArrayList<>(
                     KingdomMineCentralShaftPlan.layer(area, layer));
             BlockPos ladderCell = KingdomMineCentralShaftPlan.descent(area, layer);
@@ -80,8 +86,13 @@ public final class KingdomMineLayerWork {
                                 ? "Нужны лестницы на складе сырья"
                                 : route == KingdomMineStructureWork.Result.WALKING
                                     ? "Несёт лестницы к спуску"
-                                    : "Нет безопасной стены для лестницы спуска");
-                    return route == KingdomMineStructureWork.Result.BUILT;
+                                    : route == KingdomMineStructureWork.Result.NEED_TOOL
+                                        ? "Нужен инструмент для стены лестницы"
+                                        : "Спуск: " + KingdomMineStructureWork.lastReason());
+                    if (route == KingdomMineStructureWork.Result.BUILT) return true;
+                    // A refused wall must not stop the excavation: the miner
+                    // digs the layer and tries the ladder again.
+                    if (pauses(route)) return false;
                 }
             }
             for (KingdomMineGalleryPlan.Cell cell : cells) {
@@ -92,6 +103,7 @@ public final class KingdomMineLayerWork {
                 }
                 BlockState state = level.getBlockState(target);
                 if (cleared(area, layer, target, state)) continue;
+                if(!KingdomMineTunnelWork.reservations(level).acquire(worker.dimension,mine,target,worker.entityId,level.getGameTime()))continue;
                 BlockPos approach = approach(level, npc, target, cell.approach());
                 if (approach == null) {
                     status(level, worker, "Нет безопасного места для добычи: " + target.toShortString());
@@ -104,7 +116,7 @@ public final class KingdomMineLayerWork {
                     return false;
                 }
                 if (safety == KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM) {
-                    if (!support(level, npc, worker, approach, target)) return false;
+                    if (!support(level, npc, worker, area, approach, target)) return false;
                     if (KingdomMineSupportSafety.inspect(level, target)
                             != KingdomMineSupportSafety.Result.SAFE) return false;
                 }
@@ -146,6 +158,7 @@ public final class KingdomMineLayerWork {
                     status(level, worker, outcome.message());
                     return false;
                 }
+                KingdomMineTunnelWork.reservations(level).release(worker.entityId);
                 KingdomNpcData.get(level.getServer()).setDirty();
                 KingdomResidentDevelopment.get(level.getServer())
                         .award(worker.entityId, "mining", 1);
@@ -160,7 +173,7 @@ public final class KingdomMineLayerWork {
             }
             // The surface cap needs no ladder: its supporting side wall may
             // not exist above ground. Descending layers extend the real ladder.
-            if (layer == 0) continue;
+            if (layer == 0) {settings.advanceShaftLayer(mine,1);return false;}
             // The layer is clear: the descent gets its ladder and its deck.
             BlockPos descent = KingdomMineCentralShaftPlan.descent(area, layer);
             if (descent == null || !level.hasChunkAt(descent)) {
@@ -179,8 +192,13 @@ public final class KingdomMineLayerWork {
                         ? "Нужны лестницы на складе сырья"
                         : ladder == KingdomMineStructureWork.Result.WALKING
                             ? "Идёт за лестницами"
-                            : "Невозможно установить лестницу спуска");
-                    return false;
+                            : ladder == KingdomMineStructureWork.Result.NEED_TOOL
+                                ? "Нужен инструмент для стены лестницы"
+                                : "Спуск без лестницы: "
+                                    + KingdomMineStructureWork.lastReason());
+                    // The excavation continues without the ladder: the next
+                    // layer is dug and the ladder is tried again.
+                    if (pauses(ladder)) return false;
                 }
                 // The deck of planks gives the miner a solid floor at the descent.
                 BlockPos deck = descent.east();
@@ -203,9 +221,24 @@ public final class KingdomMineLayerWork {
                     }
                 }
             }
+            settings.advanceShaftLayer(mine,layer+1);
+            if(layer<maxDepth)return false;
         }
         status(level, worker, "Все слои шахты пройдены");
         return false;
+    }
+
+    /**
+     * Whether the work pauses after a refused structure.
+     *
+     * <p>Only the shortage of the material, the walk to the depot and the
+     * missing tool pause the excavation. A refused wall must not stop the
+     * miner: it digs the layer and tries the ladder again.
+     */
+    static boolean pauses(KingdomMineStructureWork.Result route) {
+        return route == KingdomMineStructureWork.Result.NEED_MATERIAL
+            || route == KingdomMineStructureWork.Result.WALKING
+            || route == KingdomMineStructureWork.Result.NEED_TOOL;
     }
 
     static boolean complete(KingdomMineSettings.Shaft area, int layer,
@@ -278,10 +311,17 @@ public final class KingdomMineLayerWork {
      * @return true when the work may continue.
      */
     private static boolean support(ServerLevel level, Villager npc, KingdomNpcData.Worker worker,
+                                   KingdomMineSettings.Shaft area,
                                    BlockPos previous, BlockPos floorCell) {
         var frame = KingdomMineSupportPlan.emergency(previous, floorCell);
         if (frame == null) {
             status(level, worker, "Опасная порода: нет безопасного места для установки опор TFC");
+            return false;
+        }
+        // The vertical shaft keeps its permanent walls: a cross beam inside
+        // the shaft would block the descent and the ladder of the layer.
+        if (crossesShaft(area, frame)) {
+            status(level, worker, "В стволе не ставятся поперечные опоры: стена постоянная");
             return false;
         }
         var preparation = KingdomMineSupportExcavation.tick(level, npc, worker, frame);
@@ -333,6 +373,16 @@ public final class KingdomMineLayerWork {
                 return true;
             }
         }
+    }
+
+    /** A frame that crosses the open shaft would block the descent of the miner. */
+    private static boolean crossesShaft(KingdomMineSettings.Shaft area,
+                                        KingdomMineSupportPlan.Frame frame) {
+        if (area == null || frame == null) return false;
+        return KingdomMineCentralShaftPlan.interior(area, frame.crossbeam())
+            || KingdomMineCentralShaftPlan.interior(area, frame.walkway())
+            || KingdomMineCentralShaftPlan.interior(area, frame.leftPost())
+            || KingdomMineCentralShaftPlan.interior(area, frame.rightPost());
     }
 
     /** Whether a planned shaft cell already contains constructed access. */

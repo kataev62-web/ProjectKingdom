@@ -26,6 +26,25 @@ public final class KingdomConstructionData extends SavedData {
     /** Up to eight explicitly invited player builders per project. */
     private final HashMap<UUID,LinkedHashSet<UUID>> assistants = new HashMap<>();
     private static final int MAX_ASSISTANTS = 8;
+    /** One actual depot item in transit; never included in the depot stock twice. */
+    public record Cargo(UUID project, int cell, net.minecraft.world.item.ItemStack material) {
+        public Cargo { material=material.copy(); }
+        @Override public net.minecraft.world.item.ItemStack material() { return material.copy(); }
+    }
+    private final Map<UUID,Cargo> cargo=new HashMap<>();
+    public Cargo cargo(UUID worker) { return cargo.get(worker); }
+    boolean carry(UUID worker,UUID project,int cell,net.minecraft.world.item.ItemStack material) {
+        if(worker==null||!projects.containsKey(project)||cargo.containsKey(worker)
+                ||cell!=progress(project)||material.isEmpty()||material.getCount()!=1)return false;
+        cargo.put(worker,new Cargo(project,cell,material));setDirty();return true;
+    }
+    /** Server lifecycle hook: remove custody before dropping/transferring its actual item. */
+    public net.minecraft.world.item.ItemStack releaseCargo(UUID worker) {
+        Cargo removed=cargo.remove(worker);
+        if(removed==null)return net.minecraft.world.item.ItemStack.EMPTY;
+        setDirty();return removed.material();
+    }
+
 
     public Set<UUID> assistants(UUID siteId) {
         return Collections.unmodifiableSet(assistants.getOrDefault(siteId, new LinkedHashSet<>()));
@@ -154,6 +173,15 @@ public final class KingdomConstructionData extends SavedData {
                 if (!members.isEmpty()) data.assistants.put(p.id(), members);
             } catch(IllegalArgumentException ignored) { }
         }
+        for(Tag raw:tag.getList("Cargo",Tag.TAG_COMPOUND)) {
+            var row=(CompoundTag)raw;
+            if(!row.hasUUID("Worker")||!row.hasUUID("Project"))continue;
+            var material=net.minecraft.world.item.ItemStack.of(row.getCompound("Material"));
+            UUID site=row.getUUID("Project");
+            if(!data.projects.containsKey(site)||material.isEmpty()||material.getCount()!=1
+                    ||row.getInt("Cell")<0)continue;
+            data.cargo.putIfAbsent(row.getUUID("Worker"),new Cargo(site,row.getInt("Cell"),material));
+        }
         return data;
     }
     @Override public CompoundTag save(CompoundTag out) {
@@ -167,6 +195,13 @@ public final class KingdomConstructionData extends SavedData {
             r.put("Assistants", invited);
             rows.add(r);
         }
-        out.put("Projects",rows);return out;
+        out.put("Projects",rows);
+        var shipments=new ListTag();
+        cargo.forEach((worker,load)->{
+            var row=new CompoundTag();row.putUUID("Worker",worker);row.putUUID("Project",load.project());
+            row.putInt("Cell",load.cell());row.put("Material",load.material().save(new CompoundTag()));
+            shipments.add(row);
+        });
+        out.put("Cargo",shipments);return out;
     }
 }

@@ -93,7 +93,8 @@ public record AdministrativeActionPacket(UUID townId,AdministrativeKind kind,int
                 return;
             }
             if(packet.action==CONSOLIDATE_BANK){
-                if(packet.kind!=AdministrativeKind.BANK||!menu.manager())return;
+                if((packet.kind!=AdministrativeKind.BANK&&!(packet.kind==AdministrativeKind.TOWN_HALL&&menu.hallServices()))
+                        ||!menu.manager())return;
                 var bank=KingdomBankData.get(sender.getServer());
                 if(!packet.townId.equals(bank.bankTown(sender)))return;
                 var result=bank.consolidateOldTownVault(sender);
@@ -111,7 +112,8 @@ public record AdministrativeActionPacket(UUID townId,AdministrativeKind kind,int
                 return;
             }
             if(packet.action==BIND_BANK){
-                if(packet.kind!=AdministrativeKind.BANK || !menu.manager())return;
+                if((packet.kind!=AdministrativeKind.BANK&&!(packet.kind==AdministrativeKind.TOWN_HALL&&menu.hallServices()))
+                        || !menu.manager())return;
                 boolean ok=KingdomBankVaultRooms.get(sender.getServer()).begin(sender);
                 sender.sendSystemMessage(Component.literal(ok
                     ?"[Банк] Отметьте два противоположных угла хранилища ПКМ с пустой рукой. Максимум 17×9×17; выберите два угла по полу (высота 5 блоков) или по диагонали на разной высоте."
@@ -120,7 +122,9 @@ public record AdministrativeActionPacket(UUID townId,AdministrativeKind kind,int
                 return;
             }
             if(packet.action>=WAREHOUSE_ROOM_GENERAL&&packet.action<=WAREHOUSE_ROOM_COLD){
-                if(packet.kind!=AdministrativeKind.CENTRAL_WAREHOUSE||!menu.manager())return;
+                if((packet.kind!=AdministrativeKind.CENTRAL_WAREHOUSE
+                        &&!(packet.kind==AdministrativeKind.TOWN_HALL&&menu.hallServices()))
+                        || !menu.manager())return;
                 var kind=switch(packet.action){
                     case WAREHOUSE_ROOM_GENERAL->KingdomCentralWarehouseRooms.Kind.GENERAL;
                     case WAREHOUSE_ROOM_FOOD->KingdomCentralWarehouseRooms.Kind.FOOD;

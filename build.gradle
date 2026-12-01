@@ -84,6 +84,9 @@ tasks.named('processResources') {
 
 jar {
     dependsOn configurations.voiceRuntime
+    // The production server runs the SRG names: the installed mod must be
+    // reobfuscated, otherwise the vanilla fields do not exist at runtime.
+    finalizedBy 'reobfJar'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
         configurations.voiceRuntime.collect { dependency ->

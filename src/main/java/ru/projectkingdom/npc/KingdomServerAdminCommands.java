@@ -225,6 +225,8 @@ public final class KingdomServerAdminCommands {
                 .then(Commands.argument("code",StringArgumentType.word()).executes(c->
                     delete(c.getSource(),"kingdom",StringArgumentType.getString(c,"uuid"),
                         StringArgumentType.getString(c,"code")))))));
+        // The rest of the administrative contour: bank, mint, npc, enterprise and world.
+        KingdomAdminOperations.mount(root);
         return root;
     }
 }

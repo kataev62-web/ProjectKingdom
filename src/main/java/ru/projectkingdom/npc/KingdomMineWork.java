@@ -41,7 +41,17 @@ public final class KingdomMineWork {
             || "minecraft:tuff".equals(id) || "minecraft:andesite".equals(id)
             || "minecraft:diorite".equals(id) || "minecraft:granite".equals(id)
             || id.startsWith("minecraft:") && id.endsWith("_ore")
+            // TFC 3.x keeps every stone family under tfc:rock/<family>/<type>:
+            // raw is the natural stone, the others are its worked forms.
             || id.startsWith("tfc:rock/raw/")
+            || id.startsWith("tfc:rock/hardened/")
+            || id.startsWith("tfc:rock/smooth/")
+            || id.startsWith("tfc:rock/cobble/")
+            || id.startsWith("tfc:rock/loose/")
+            || id.startsWith("tfc:rock/mossy_loose/")
+            || id.startsWith("tfc:rock/mossy_cobble/")
+            || id.startsWith("tfc:ore/")
+            || id.startsWith("tfc:deposit/")
             || KingdomTfcFieldRules.ore(id);
     }
 
@@ -102,23 +112,23 @@ public final class KingdomMineWork {
             status(level,worker,"Доставка добычи на склад");
             return NpcFieldWork.deposit(level,npc,worker);
         }
-        // Central shaft selects shovel or pickaxe from the actual target block.
-        // Requiring a pickaxe first would block a soil-only start with a shovel.
-        if(KingdomMineSettings.get(level.getServer()).start(id)
-                ==KingdomMineSettings.Start.FORWARD
-            &&!NpcFieldWork.borrowTool(level,npc,worker)) {
-            status(level,worker,"Нужна исправная кирка на складе сырья");
-            return false;
-        }
-
         var settings=KingdomMineSettings.get(level.getServer());
         var start=settings.start(id);
         var area=settings.shaft(id);
         boolean central=start==KingdomMineSettings.Start.DOWN;
+        // New Forward routes use the configured full section. Already-started
+        // legacy worlds retain their original route and physical excavation.
+        if(!central&&!settings.started(id)&&settings.tunnels(id).isEmpty()){
+            UUID route=UUID.nameUUIDFromBytes((id+":forward").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            settings.addTunnel(id,new KingdomMineSettings.Tunnel(route,core.north(),0,
+                settings.heading(id),3,3,KingdomMineGalleryPlan.MAIN_LENGTH),1);
+        }
         BlockPos entrance=central && area!=null
             ?KingdomMineCentralShaftPlan.entrance(area):core.north();
+        // The entrance is the first cell of the surface layer: the miner digs
+        // it himself. Only the headroom above it and the ground under his feet
+        // have to be ready before the work starts.
         if(!level.hasChunkAt(entrance)
-            ||!level.getBlockState(entrance).isAir()
             ||!level.getBlockState(entrance.above()).isAir()
             ||level.getBlockState(entrance.below()).isAir()) {
             status(level,worker,"Нужен свободный вход 1×2 с опорой под ногами: "
@@ -143,6 +153,17 @@ public final class KingdomMineWork {
                 status(level, worker, "Возвращает последнюю добычу на склад");
                 return NpcFieldWork.deposit(level,npc,worker);
             }
+            if(!changed&&"Все слои шахты пройдены".equals(worker.mineStatus)&&!settings.tunnels(id).isEmpty()){
+                changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
+                if(changed)settings.markStarted(id);
+            }
+            return changed;
+        }
+        if(!settings.tunnels(id).isEmpty()){
+            boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
+            if(changed)settings.markStarted(id);
+            if(!changed && worker.mineStatus.startsWith("Тоннели пройдены") && KingdomMineCargo.minedCount(worker)>0)
+                return NpcFieldWork.deposit(level,npc,worker);
             return changed;
         }
         var anchors=KingdomMineLevelPlan.anchors(core,start);

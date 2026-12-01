@@ -32,7 +32,7 @@ import ru.projectkingdom.npc.KingdomForestMenu;
 
 /** Slot-free management menu anchored to one loaded enterprise core. */
 public final class EnterpriseCoreMenu extends AbstractContainerMenu {
-    public static final int DEPOSIT_100=100,WITHDRAW_100=101,BIND_CASHBOX=110,BIND_RAW=111,BIND_FINISHED=112,REGISTER_BUILDING=113,OPEN_ARCHITECT=120,OPEN_PROJECTS=121,OPEN_FARM_FIELDS=122,OPEN_FOREST=123,OPEN_MINE_SURVEY=124,MINE_START=125,MINE_LEVELS=126,MINE_HEADING=127;
+    public static final int DEPOSIT_100=100,WITHDRAW_100=101,BIND_CASHBOX=110,BIND_RAW=111,BIND_FINISHED=112,REGISTER_BUILDING=113,OPEN_ARCHITECT=120,OPEN_PROJECTS=121,OPEN_FARM_FIELDS=122,OPEN_FOREST=123,OPEN_MINE_SURVEY=124,MINE_START=125,MINE_LEVELS=126,MINE_HEADING=127,MINE_FLOOR=128,MINE_TUNNEL=129;
     public static final int APPLY_JOB=150,BUY_FIRST=160,BUY_LAST=163,SELL_HELD=170,ACCEPT_FIRST=180,CLOSE_BUSINESS=190,MIGRATE_CASH=191;
     private record Closing(UUID enterprise,long expiration) {}
     private static final Map<UUID,Closing> PENDING_CLOSURES=new ConcurrentHashMap<>();
@@ -203,6 +203,9 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
             +" | Горизонтов: "+settings.levels(id)
             +" (шаг 5, глубина "+(settings.levels(id)*5)+")"
             +" | Галереи: "+settings.heading(id).label()
+            +" | Этаж галереи: "+settings.tunnelFloor(id)
+            +" | Направление галерей: "+settings.galleryHeading(id).label()
+            +" | Тоннелей: "+settings.tunnels(id).size()
             +" | Ствол: "+(shaft==null?"не размечен":shaft.width()+"×"+shaft.length())
             +(settings.started(id)?" | Проходка началась":"");
     }
@@ -228,11 +231,13 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
         if(!(player instanceof ServerPlayer server)||!stillValid(player))return false;var data=KingdomEnterpriseData.get(server.getServer());
         if(kind==EnterpriseKind.MINE
             &&(action==OPEN_MINE_SURVEY||action==MINE_START
-                ||action==MINE_LEVELS||action==MINE_HEADING)){
+                ||action==MINE_LEVELS||action==MINE_HEADING||action==MINE_FLOOR||action==MINE_TUNNEL)){
             var enterprise=data.find(enterpriseId);
             if(enterprise==null||!enterprise.owner().equals(server.getUUID())
                 ||data.kind(enterpriseId)!=EnterpriseKind.MINE)return false;
             var settings=ru.projectkingdom.npc.KingdomMineSettings.get(server.getServer());
+            int tier=ru.projectkingdom.npc.KingdomEnterpriseTierData.get(server.getServer())
+                    .tierOf(enterpriseId).ordinal()+1;
             if(action==OPEN_MINE_SURVEY){
                 boolean ok=ru.projectkingdom.npc.KingdomMineSelection.begin(server,enterpriseId);
                 if(ok)server.closeContainer();
@@ -240,20 +245,32 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
                     "[Шахта] Разметка заблокирована: проверь права, ядро и начало работ."));
                 return ok;
             }
-            if(settings.started(enterpriseId)){
+            boolean started=settings.started(enterpriseId);
+            if(action==MINE_START&&started){
                 server.sendSystemMessage(Component.literal(
                     "[Шахта] Проходка уже началась: проект зафиксирован."));
                 return false;
+            }
+            if(action==MINE_TUNNEL){
+                var result=ru.projectkingdom.npc.KingdomMineTunnelService.create(server,enterpriseId,
+                        settings.tunnelFloor(enterpriseId),settings.galleryHeading(enterpriseId));
+                server.sendSystemMessage(Component.literal("[Шахта] "+result.message()));
+                return result.ok();
             }
             boolean ok=switch(action){
                 case MINE_START -> settings.choose(enterpriseId,
                     settings.start(enterpriseId)==ru.projectkingdom.npc.KingdomMineSettings.Start.DOWN
                         ?ru.projectkingdom.npc.KingdomMineSettings.Start.FORWARD
                         :ru.projectkingdom.npc.KingdomMineSettings.Start.DOWN);
-                case MINE_LEVELS -> settings.chooseLevels(enterpriseId,
-                    settings.levels(enterpriseId)%ru.projectkingdom.npc.KingdomMineSettings.MAX_LEVELS+1);
-                case MINE_HEADING -> settings.chooseHeading(enterpriseId,
-                    settings.heading(enterpriseId).next());
+                case MINE_LEVELS -> started
+                    ? settings.expandLevels(enterpriseId,settings.levels(enterpriseId)+1,tier)
+                    : settings.chooseLevels(enterpriseId,
+                        settings.levels(enterpriseId)%settings.floorLimit(tier)+1,tier);
+                case MINE_HEADING -> started
+                    ? settings.chooseGalleryHeading(enterpriseId,settings.galleryHeading(enterpriseId).next())
+                    : settings.chooseHeading(enterpriseId,settings.heading(enterpriseId).next());
+                case MINE_FLOOR -> settings.chooseTunnelFloor(enterpriseId,
+                        settings.cycleTunnelFloor(enterpriseId));
                 default -> false;
             };
             server.sendSystemMessage(Component.literal("[Шахта] "
