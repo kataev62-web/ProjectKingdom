@@ -116,7 +116,7 @@ public final class KingdomMineLayerWork {
                     return false;
                 }
                 if (safety == KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM) {
-                    if (!support(level, npc, worker, approach, target)) return false;
+                    if (!support(level, npc, worker, area, approach, target)) return false;
                     if (KingdomMineSupportSafety.inspect(level, target)
                             != KingdomMineSupportSafety.Result.SAFE) return false;
                 }
@@ -311,10 +311,17 @@ public final class KingdomMineLayerWork {
      * @return true when the work may continue.
      */
     private static boolean support(ServerLevel level, Villager npc, KingdomNpcData.Worker worker,
+                                   KingdomMineSettings.Shaft area,
                                    BlockPos previous, BlockPos floorCell) {
         var frame = KingdomMineSupportPlan.emergency(previous, floorCell);
         if (frame == null) {
             status(level, worker, "Опасная порода: нет безопасного места для установки опор TFC");
+            return false;
+        }
+        // The vertical shaft keeps its permanent walls: a cross beam inside
+        // the shaft would block the descent and the ladder of the layer.
+        if (crossesShaft(area, frame)) {
+            status(level, worker, "В стволе не ставятся поперечные опоры: стена постоянная");
             return false;
         }
         var preparation = KingdomMineSupportExcavation.tick(level, npc, worker, frame);
@@ -366,6 +373,16 @@ public final class KingdomMineLayerWork {
                 return true;
             }
         }
+    }
+
+    /** A frame that crosses the open shaft would block the descent of the miner. */
+    private static boolean crossesShaft(KingdomMineSettings.Shaft area,
+                                        KingdomMineSupportPlan.Frame frame) {
+        if (area == null || frame == null) return false;
+        return KingdomMineCentralShaftPlan.interior(area, frame.crossbeam())
+            || KingdomMineCentralShaftPlan.interior(area, frame.walkway())
+            || KingdomMineCentralShaftPlan.interior(area, frame.leftPost())
+            || KingdomMineCentralShaftPlan.interior(area, frame.rightPost());
     }
 
     /** Whether a planned shaft cell already contains constructed access. */

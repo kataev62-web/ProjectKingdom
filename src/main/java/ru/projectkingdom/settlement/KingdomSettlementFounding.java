@@ -109,6 +109,11 @@ public final class KingdomSettlementFounding {
             ((AdministrativeCoreBlockEntity)placed).bind(founded.id(),player.getUUID(),AdministrativeKind.TOWN_HALL);
         }else ((KingdomSettlementCharterEntity)placed).establish(founded.id());
         KingdomSettlementRanks.get(server).initializeHamlet(founded.id());
+        // The charter buys the whole hamlet territory at once: 64 chunks
+        // around the founding plot instead of a single 16x16 square. Free
+        // land is joined, foreign land is never taken.
+        var territory=ru.projectkingdom.state.KingdomSettlementExpansion
+            .apply(server,founded.id(),ru.projectkingdom.settlement.KingdomSettlementGrowth.Rank.HAMLET);
         // A settlement founded on the land of a state belongs to that state.
         var states=ru.projectkingdom.state.KingdomStateData.get(server);
         var stateOfLand=states.borderOwner(dimension,cx,cz);
@@ -119,7 +124,7 @@ public final class KingdomSettlementFounding {
         var directory=ru.projectkingdom.state.KingdomSettlementDirectory.get(server);
         directory.register(founded.id(),title,dimension,cx,cz,founded.id(),System.currentTimeMillis());
         player.sendSystemMessage(Component.literal("[Kingdom] Основан хутор «"+title+
-                "». Стартовая земля 16×16 зарегистрирована. Постройте здания и расширяйтесь через карту."));
+                "». Территория хутора: "+territory.added()+" чанков из 64. Постройте здания и расширяйтесь через карту."));
         return Result.CREATED;
     }
     public static String notice(Result result){

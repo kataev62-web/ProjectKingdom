@@ -41,7 +41,17 @@ public final class KingdomMineWork {
             || "minecraft:tuff".equals(id) || "minecraft:andesite".equals(id)
             || "minecraft:diorite".equals(id) || "minecraft:granite".equals(id)
             || id.startsWith("minecraft:") && id.endsWith("_ore")
+            // TFC 3.x keeps every stone family under tfc:rock/<family>/<type>:
+            // raw is the natural stone, the others are its worked forms.
             || id.startsWith("tfc:rock/raw/")
+            || id.startsWith("tfc:rock/hardened/")
+            || id.startsWith("tfc:rock/smooth/")
+            || id.startsWith("tfc:rock/cobble/")
+            || id.startsWith("tfc:rock/loose/")
+            || id.startsWith("tfc:rock/mossy_loose/")
+            || id.startsWith("tfc:rock/mossy_cobble/")
+            || id.startsWith("tfc:ore/")
+            || id.startsWith("tfc:deposit/")
             || KingdomTfcFieldRules.ore(id);
     }
 
