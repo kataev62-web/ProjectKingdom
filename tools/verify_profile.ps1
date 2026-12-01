@@ -1,4 +1,4 @@
-<#
+﻿<#
     Project Kingdom — проверка изолированного игрового профиля волны №2.
 
     Только чтение: ничего не изменяет и не удаляет. Печатает отчёт о:
@@ -44,7 +44,7 @@ foreach ($pair in @(@("клиент", (Join-Path $ClientGame "mods")), @("сер
     $label = $pair[0]; $folder = $pair[1]
     $dh = @(Get-ChildItem -Path $folder -Filter "*DistantHorizons*" -File -ErrorAction SilentlyContinue)
     $chunky = @(Get-ChildItem -Path $folder -Filter "*Chunky*" -File -ErrorAction SilentlyContinue)
-    Write-Host "$label`: Distant Horizons=$($dh.Count) ($($dh.Name -join ', ')), Chunky=$($chunky.Count) ($($chunky.Name -join ', '))"
+    Write-Host "${label}: Distant Horizons=$($dh.Count) ($($dh.Name -join ', ')), Chunky=$($chunky.Count) ($($chunky.Name -join ', '))"
     if ($dh.Count -gt 0 -and $chunky.Count -gt 0) {
         Write-Host "  ОШИБКА: Distant Horizons и Chunky в одной папке — конфликт генерации." -ForegroundColor Red
     }

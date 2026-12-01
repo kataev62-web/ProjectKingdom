@@ -1,4 +1,4 @@
-<#
+﻿<#
     Project Kingdom — установка игровой сборки волны №2 в изолированный профиль.
 
     Скрипт выполняет только безопасные операции в тестовом профиле:
@@ -43,17 +43,15 @@ function Stop-TestServer {
 
 function Install-KingdomJar([string]$modsFolder, [string]$label) {
     if (-not (Test-Path $modsFolder)) { throw "Папка модов не найдена: $modsFolder" }
-    Write-Step "$label: чистка прежних копий Project Kingdom..."
+    Write-Step "${label}: чистка прежних копий Project Kingdom..."
     Get-ChildItem -Path $modsFolder -Filter "kingdomnpc*.jar" -File -ErrorAction SilentlyContinue |
         ForEach-Object {
             Write-Step "  удалён устаревший $($_.Name)"
             Remove-Item -LiteralPath $_.FullName -Force
         }
-    Get-ChildItem -Path $modsFolder -Filter "kingdom-pack-integration*.jar" -File -ErrorAction SilentlyContinue |
-        ForEach-Object { Write-Step "  удалён дубль пакета $($_.Name)"; Remove-Item -LiteralPath $_.FullName -Force }
     $target = Join-Path $modsFolder (Split-Path -Leaf $Jar)
     Copy-Item -LiteralPath $Jar -Destination $target -Force
-    Write-Step "$label: установлен $(Split-Path -Leaf $Jar)"
+    Write-Step "${label}: установлен $(Split-Path -Leaf $Jar)"
     return $target
 }
 
@@ -74,7 +72,7 @@ function Assert-NoModPair([string]$modsFolder, [string]$first, [string]$second) 
     $a = Get-ChildItem -Path $modsFolder -Filter "*$first*" -File -ErrorAction SilentlyContinue
     $b = Get-ChildItem -Path $modsFolder -Filter "*$second*" -File -ErrorAction SilentlyContinue
     if ($a -and $b) {
-        throw "В одной папке модов стоят $first и $second: $($a.Name -join ', ') / $($b.Name -join ', ')"
+        throw "В одной папке модов стоят ${first} и ${second}: $($a.Name -join ', ') / $($b.Name -join ', ')"
     }
 }
 
