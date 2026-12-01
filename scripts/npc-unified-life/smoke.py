@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start and stop an installed, loopback-only Forge 47.3.0 test server."""
+"""Start and stop an installed, loopback-only Forge test server."""
 
 import argparse
 import os
@@ -12,6 +12,7 @@ import time
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("server_dir", type=Path)
+    parser.add_argument("--forge", choices=("47.3.0", "47.4.10"), default="47.3.0")
     parser.add_argument("--timeout", type=int, default=180, help="startup timeout in seconds")
     options = parser.parse_args()
 
@@ -28,9 +29,9 @@ def main():
         parser.error("The server owner must accept the Minecraft EULA in this directory.")
 
     argfile = "win_args.txt" if os.name == "nt" else "unix_args.txt"
-    forge_args = server / "libraries/net/minecraftforge/forge/1.20.1-47.3.0" / argfile
+    forge_args = server / f"libraries/net/minecraftforge/forge/1.20.1-{options.forge}" / argfile
     if not forge_args.is_file():
-        parser.error(f"Install Forge 47.3.0 before running this check: {forge_args}")
+        parser.error(f"Install Forge {options.forge} before running this check: {forge_args}")
     java_home = os.environ.get("JAVA_HOME")
     java_name = "java.exe" if os.name == "nt" else "java"
     java = str(Path(java_home) / "bin" / java_name) if java_home else java_name
