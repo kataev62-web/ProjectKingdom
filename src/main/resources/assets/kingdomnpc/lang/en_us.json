@@ -2,6 +2,8 @@
   "itemGroup.kingdomnpc.blocks": "Project Kingdom — Blocks",
   "block.kingdomnpc.textile_core": "Textile Workshop Core",
   "block.kingdomnpc.tannery_core": "Tannery Workshop Core",
+  "block.kingdomnpc.avalon_mint": "Avalon Mint",
+  "item.kingdomnpc.avalon_mint": "Avalon Mint",
   "key.kingdomnpc.borders": "Show/hide city borders",
   "screen.kingdomnpc.quest.previous": "Previous page",
   "screen.kingdomnpc.quest.next": "Next page",

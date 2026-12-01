@@ -1,0 +1,551 @@
+package ru.projectkingdom.npc;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import ru.projectkingdom.economy.BankLedger;
+import ru.projectkingdom.economy.MoneyDenomination;
+import ru.projectkingdom.enterprise.EnterpriseTier;
+
+/**
+ * The administrative contour of the world (task #09, §1).
+ *
+ * <p>Every command of this tree is checked twice: the operator needs the permission
+ * level 4 and the enabled administrator mode of {@link KingdomServerAdminData}. Every
+ * command that changes money, a person, an enterprise or the world writes one line into
+ * the journal of the administration.
+ *
+ * <p>The irreversible operations ask for a confirmation code first, exactly like the
+ * deletion of a city: the code lives two minutes and the operation repeats the check of
+ * its own preconditions before it touches anything.
+ */
+public final class KingdomAdminOperations {
+    private KingdomAdminOperations() {}
+
+    private record Pending(String action, String token, long expires) {}
+    private static final Map<UUID, Pending> PENDING = new HashMap<>();
+
+    private static void reply(CommandSourceStack source, String message) {
+        source.sendSuccess(() -> Component.literal("[Администратор] " + message), false);
+    }
+
+    private static boolean admin(CommandSourceStack source) {
+        return source.hasPermission(4) && (source.getEntity() == null
+                || (source.getEntity() instanceof ServerPlayer player
+                && KingdomServerAdminData.get(source.getServer()).enabled(player.getUUID())));
+    }
+
+    private static UUID actor(CommandSourceStack source) {
+        return source.getEntity() instanceof ServerPlayer player ? player.getUUID() : new UUID(0L, 0L);
+    }
+
+    private static void journal(CommandSourceStack source, String line) {
+        KingdomServerAdminData.get(source.getServer()).record(actor(source), line);
+    }
+
+    private static int refuse(CommandSourceStack source, String message) {
+        reply(source, message);
+        return 0;
+    }
+
+    /** Prepares an irreversible operation and returns its confirmation code. */
+    private static String prepare(CommandSourceStack source, String action, String description) {
+        String token = UUID.randomUUID().toString().substring(0, 8);
+        PENDING.put(actor(source), new Pending(action, token, System.currentTimeMillis() + 120_000L));
+        reply(source, "ПОДТВЕРЖДЕНИЕ: " + description
+                + " Повтори команду с кодом " + token + " в течение двух минут.");
+        return token;
+    }
+
+    /** Checks the confirmation code of an irreversible operation. */
+    private static boolean confirmed(CommandSourceStack source, String action, String token) {
+        Pending pending = PENDING.remove(actor(source));
+        if (pending == null || !pending.action().equals(action) || !pending.token().equals(token)
+                || System.currentTimeMillis() > pending.expires()) {
+            reply(source, "Неверное подтверждение или срок истёк. Сначала команда preview.");
+            return false;
+        }
+        return true;
+    }
+
+    private static UUID uuid(CommandSourceStack source, String raw) {
+        try {
+            return UUID.fromString(raw);
+        } catch (IllegalArgumentException malformed) {
+            reply(source, "Нужен полный UUID.");
+            return null;
+        }
+    }
+
+    /** Mounts every administrative branch into the admin tree. */
+    public static void mount(LiteralArgumentBuilder<CommandSourceStack> root) {
+        root.then(bank());
+        root.then(mint());
+        root.then(npc());
+        root.then(enterprise());
+        root.then(world());
+    }
+
+    // ------------------------------------------------------------------ bank
+
+    private static LiteralArgumentBuilder<CommandSourceStack> bank() {
+        var node = Commands.literal("bank");
+        node.then(Commands.literal("stats").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нужен уровень прав 4 и включённый режим администратора.");
+            var network = KingdomBankNetwork.get(ctx.getSource().getServer());
+            reply(ctx.getSource(), "Банковская сеть: резервов " + network.totalReserves()
+                    + " медных, требований клиентов " + network.totalClaims()
+                    + ", кредитов outstanding " + network.totalOutstandingLoans()
+                    + ", банков " + network.banks().size() + ", счетов " + network.accounts().size()
+                    + ", кредитов " + network.loans().size() + ".");
+            return 1;
+        }));
+        node.then(Commands.literal("loans").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var network = KingdomBankNetwork.get(ctx.getSource().getServer());
+            long day = ctx.getSource().getServer().overworld().getDayTime() / 24000L;
+            int shown = 0;
+            for (var loan : network.loans().values()) {
+                if (shown++ >= 12) break;
+                reply(ctx.getSource(), "Кредит " + loan.id() + " | банк " + loan.bankId()
+                        + " | заёмщик " + loan.borrower()
+                        + " | остаток " + loan.outstanding() + " из " + loan.principalCopper()
+                        + " | проценты " + BankLedger.interestDue(loan, day)
+                        + " | " + loan.status());
+            }
+            if (shown == 0) reply(ctx.getSource(), "Кредитов нет.");
+            return 1;
+        }));
+        node.then(Commands.literal("journal").then(Commands.argument("lines", IntegerArgumentType.integer(1, 50))
+                .executes(ctx -> {
+                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                    KingdomBankNetwork.get(ctx.getSource().getServer())
+                            .operations(IntegerArgumentType.getInteger(ctx, "lines"))
+                            .forEach(line -> reply(ctx.getSource(), line));
+                    return 1;
+                })));
+        var grantLoan = Commands.literal("grant")
+                .then(Commands.argument("town", StringArgumentType.word())
+                        .then(Commands.argument("client", StringArgumentType.word())
+                                .then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000000))
+                                        .then(Commands.argument("interest", IntegerArgumentType.integer(0, 10000))
+                                                .then(Commands.argument("days", IntegerArgumentType.integer(1, 3650))
+                                                        .executes(ctx -> grant(ctx.getSource(),
+                                                                StringArgumentType.getString(ctx, "town"),
+                                                                StringArgumentType.getString(ctx, "client"),
+                                                                IntegerArgumentType.getInteger(ctx, "amount"),
+                                                                IntegerArgumentType.getInteger(ctx, "interest"),
+                                                                IntegerArgumentType.getInteger(ctx, "days"))))))));
+        var repayLoan = Commands.literal("repay")
+                .then(Commands.argument("loan", StringArgumentType.word())
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000000))
+                                .executes(ctx -> repay(ctx.getSource(),
+                                        StringArgumentType.getString(ctx, "loan"),
+                                        IntegerArgumentType.getInteger(ctx, "amount")))));
+        var defaultLoan = Commands.literal("default")
+                .then(Commands.argument("loan", StringArgumentType.word())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            ServerPlayer operator = player(ctx.getSource());
+                            if (operator == null) return refuse(ctx.getSource(), "Команда доступна только в игре.");
+                            var status = KingdomBankLoanService.defaultLoan(operator,
+                                    StringArgumentType.getString(ctx, "loan"));
+                            reply(ctx.getSource(), "Кредит: " + status);
+                            return status == KingdomBankLoanService.Status.DEFAULTED ? 1 : 0;
+                        }));
+        node.then(Commands.literal("loan").then(grantLoan).then(repayLoan).then(defaultLoan));
+        node.then(Commands.literal("exchange")
+                .then(Commands.argument("from", StringArgumentType.word())
+                        .then(Commands.argument("to", StringArgumentType.word())
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 1000))
+                                        .executes(ctx -> exchange(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "from"),
+                                                StringArgumentType.getString(ctx, "to"),
+                                                IntegerArgumentType.getInteger(ctx, "count")))))));
+        var failPreview = Commands.literal("preview")
+                .then(Commands.argument("bank", StringArgumentType.word())
+                        .executes(ctx -> failPreview(ctx.getSource(), StringArgumentType.getString(ctx, "bank"))));
+        var failExecute = Commands.argument("bank", StringArgumentType.word())
+                .then(Commands.argument("code", StringArgumentType.word())
+                        .executes(ctx -> failBank(ctx.getSource(), StringArgumentType.getString(ctx, "bank"),
+                                StringArgumentType.getString(ctx, "code"))));
+        node.then(Commands.literal("fail").then(failPreview).then(failExecute));
+        return node;
+    }
+
+    private static ServerPlayer player(CommandSourceStack source) {
+        // The console has no player of its own: the operations that need one are
+        // refused with a clear message instead of throwing.
+        return source.getPlayer();
+    }
+
+    private static int grant(CommandSourceStack source, String townRaw, String clientRaw,
+                             long amount, long interest, long days) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        UUID town = uuid(source, townRaw);
+        UUID client = uuid(source, clientRaw);
+        if (town == null || client == null) return 0;
+        ServerPlayer operator = player(source);
+        if (operator == null) return refuse(source, "Команда доступна только в игре.");
+        var status = KingdomBankLoanService.grant(operator, town, client, amount, interest, days);
+        reply(source, "Кредит: " + status);
+        return status == KingdomBankLoanService.Status.GRANTED ? 1 : 0;
+    }
+
+    private static int repay(CommandSourceStack source, String loan, long amount) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        ServerPlayer operator = player(source);
+        if (operator == null) return refuse(source, "Команда доступна только в игре.");
+        var status = KingdomBankLoanService.repay(operator, loan, amount);
+        reply(source, "Погашение: " + status);
+        return status == KingdomBankLoanService.Status.REPAID ? 1 : 0;
+    }
+
+    private static int exchange(CommandSourceStack source, String fromRaw, String toRaw, long count) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        MoneyDenomination from = denomination(fromRaw);
+        MoneyDenomination to = denomination(toRaw);
+        if (from == null || to == null) return refuse(source, "Номиналы: copper, silver, gold.");
+        ServerPlayer operator = player(source);
+        if (operator == null) return refuse(source, "Команда доступна только в игре.");
+        var status = KingdomBankLoanService.exchange(operator, from, to, count);
+        reply(source, "Обмен: " + status);
+        return status == KingdomBankLoanService.Status.EXCHANGED ? 1 : 0;
+    }
+
+    private static MoneyDenomination denomination(String raw) {
+        if (raw == null) return null;
+        return switch (raw.toLowerCase(java.util.Locale.ROOT)) {
+            case "copper", "медная", "медь" -> MoneyDenomination.COPPER;
+            case "silver", "серебряная", "серебро" -> MoneyDenomination.SILVER;
+            case "gold", "золотая", "золото" -> MoneyDenomination.GOLD;
+            default -> null;
+        };
+    }
+
+    private static int failPreview(CommandSourceStack source, String bankId) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        var network = KingdomBankNetwork.get(source.getServer());
+        var bank = network.banks().get(bankId);
+        if (bank == null) return refuse(source, "Такого банка нет.");
+        long claims = BankLedger.customerClaims(network.state(), bankId);
+        prepare(source, "bank-fail:" + bankId, "объявить банк " + bankId + " банкротом: требования клиентов "
+                + claims + " медных, реальный резерв " + bank.reserveCopper()
+                + "; клиенты потеряют часть вкладов, и никакие новые деньги не появятся.");
+        return 1;
+    }
+
+    private static int failBank(CommandSourceStack source, String bankId, String code) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        if (!confirmed(source, "bank-fail:" + bankId, code)) return 0;
+        ServerPlayer operator = player(source);
+        if (operator == null) return refuse(source, "Команда доступна только в игре.");
+        var status = KingdomBankLoanService.failBank(operator, bankId);
+        reply(source, "Банкротство банка: " + status);
+        return status == KingdomBankLoanService.Status.BANK_FAILED ? 1 : 0;
+    }
+
+    // ------------------------------------------------------------------ mint
+
+    private static LiteralArgumentBuilder<CommandSourceStack> mint() {
+        var node = Commands.literal("mint");
+        node.then(Commands.literal("stats").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var data = KingdomMintData.get(ctx.getSource().getServer());
+            reply(ctx.getSource(), "Монетный двор Avalon: лимит " + data.dailyCap()
+                    + " медных, сегодня выпущено " + data.mintedToday()
+                    + ", всего " + data.totalMintedValue() + ", слитков сожжено " + data.totalConsumedIngots()
+                    + ", куплено слитков " + data.totalPurchasedIngots() + " на " + data.totalPurchasedCopper()
+                    + " медных. Номиналы: " + KingdomBankNetwork.denominations() + ".");
+            return 1;
+        }));
+        node.then(Commands.literal("block").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            ServerPlayer operator = player(ctx.getSource());
+            if (operator == null) return refuse(ctx.getSource(), "Команда доступна только в игре.");
+            var stack = new ItemStack(KingdomAvalonMintBlock.MINT_ITEM.get());
+            if (!operator.getInventory().add(stack)) {
+                return refuse(ctx.getSource(), "В инвентаре нет места для блока монетного двора.");
+            }
+            journal(ctx.getSource(), "mint block given to " + operator.getUUID());
+            reply(ctx.getSource(), "Блок монетного двора выдан.");
+            return 1;
+        }));
+        return node;
+    }
+
+    // ------------------------------------------------------------------ npc
+
+    private static LiteralArgumentBuilder<CommandSourceStack> npc() {
+        var node = Commands.literal("npc");
+        node.then(Commands.literal("list").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var registry = KingdomNpcData.get(ctx.getSource().getServer());
+            int shown = 0;
+            for (var worker : registry.workers.values()) {
+                if (shown++ >= 15) break;
+                reply(ctx.getSource(), "NPC #" + worker.id + " | " + worker.job + " | заказ " + worker.order
+                        + " | " + (worker.employer == null ? "свободный" : worker.employer)
+                        + " | " + worker.settlement + " | " + worker.mineStatus);
+            }
+            reply(ctx.getSource(), "Всего NPC: " + registry.workers.size() + ".");
+            return 1;
+        }));
+        node.then(Commands.literal("job")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .then(Commands.argument("job", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                    var registry = KingdomNpcData.get(ctx.getSource().getServer());
+                                    var worker = registry.workers.get(IntegerArgumentType.getInteger(ctx, "id"));
+                                    if (worker == null) return refuse(ctx.getSource(), "Такого NPC нет.");
+                                    String job = StringArgumentType.getString(ctx, "job");
+                                    String previous = worker.job;
+                                    worker.job = job;
+                                    registry.setDirty();
+                                    journal(ctx.getSource(), "npc job #" + worker.id + " " + previous + " -> " + job);
+                                    reply(ctx.getSource(), "Профессия NPC #" + worker.id + ": " + previous + " -> " + job + ".");
+                                    return 1;
+                                }))));
+        node.then(Commands.literal("property")
+                .then(Commands.argument("uuid", StringArgumentType.word())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            UUID owner = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "uuid"));
+                            if (owner == null) return 0;
+                            var registry = KingdomNpcData.get(ctx.getSource().getServer());
+                            var worker = registry.workers.values().stream()
+                                    .filter(candidate -> candidate.entityId.equals(owner)).findFirst().orElse(null);
+                            if (worker != null) {
+                                reply(ctx.getSource(), "Имущество NPC #" + worker.id + ": профессия " + worker.job
+                                        + ", заказ " + worker.order + ", наниматель " + worker.employer
+                                        + ", поселение " + worker.settlement + ", добыто " + worker.fieldHarvested
+                                        + ", состояние добычи: " + worker.mineStatus);
+                                return 1;
+                            }
+                            var civics = KingdomCivicsData.get(ctx.getSource().getServer());
+                            var town = civics.townOf(owner);
+                            reply(ctx.getSource(), "Имущество игрока " + owner + ": город "
+                                    + (town == null ? "нет" : town.name()) + ", личный счёт "
+                                    + KingdomBankBridge.personalBalance(ctx.getSource().getServer(), owner)
+                                    + " медных.");
+                            return 1;
+                        })));
+        return node;
+    }
+
+    // ------------------------------------------------------------------ enterprise
+
+    private static LiteralArgumentBuilder<CommandSourceStack> enterprise() {
+        var node = Commands.literal("enterprise");
+        node.then(Commands.literal("list").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var data = KingdomEnterpriseData.get(ctx.getSource().getServer());
+            for (var firm : data.all())
+                reply(ctx.getSource(), "Предприятие " + firm.id() + " | " + firm.name()
+                        + " | владелец " + firm.owner() + " | касса " + firm.cash()
+                        + " | уровень " + KingdomEnterpriseTierData.get(ctx.getSource().getServer()).tierOf(firm.id()));
+            return 1;
+        }));
+        node.then(Commands.literal("tier")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                            if (id == null) return 0;
+                            var tiers = KingdomEnterpriseTierData.get(ctx.getSource().getServer());
+                            reply(ctx.getSource(), "Уровень предприятия " + id + ": " + tiers.tierOf(id)
+                                    + "; лимиты уровня: " + tiers.limitsOf(tiers.tierOf(id))
+                                    + "; требования: " + tiers.requirementsFor(tiers.tierOf(id)));
+                            return 1;
+                        })));
+        var tierSet = Commands.literal("tier-set")
+                .then(Commands.argument("tier", StringArgumentType.word())
+                        .then(Commands.argument("workplaces", IntegerArgumentType.integer(0, 500))
+                                .then(Commands.argument("zone", IntegerArgumentType.integer(0, 256))
+                                        .then(Commands.argument("storage", IntegerArgumentType.integer(0, 1000))
+                                                .then(Commands.argument("equipment", IntegerArgumentType.integer(0, 500))
+                                                        .then(Commands.argument("trades", IntegerArgumentType.integer(0, 100))
+                                                                .executes(ctx -> {
+                                                                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                                    EnterpriseTier tier = EnterpriseTier.byName(StringArgumentType.getString(ctx, "tier"));
+                                                                    if (tier == null) return refuse(ctx.getSource(), "Уровень: SMALL, MEDIUM, LARGE.");
+                                                                    var limits = new KingdomEnterpriseTierData.Limits(
+                                                                            IntegerArgumentType.getInteger(ctx, "workplaces"),
+                                                                            IntegerArgumentType.getInteger(ctx, "zone"),
+                                                                            IntegerArgumentType.getInteger(ctx, "storage"),
+                                                                            IntegerArgumentType.getInteger(ctx, "equipment"),
+                                                                            IntegerArgumentType.getInteger(ctx, "trades"));
+                                                                    var tiers = KingdomEnterpriseTierData.get(ctx.getSource().getServer());
+                                                                    boolean ok = tiers.setLimits(tier, limits);
+                                                                    journal(ctx.getSource(), "enterprise tier limits " + tier + " " + limits);
+                                                                    reply(ctx.getSource(), ok
+                                                                            ? "Лимиты уровня " + tier + " обновлены: " + limits
+                                                                            : "Не удалось обновить лимиты уровня.");
+                                                                    return ok ? 1 : 0;
+                                                                })))))));
+        node.then(tierSet);
+        node.then(Commands.literal("upgrade")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                            if (id == null) return 0;
+                            var status = KingdomEnterpriseTierData.get(ctx.getSource().getServer())
+                                    .upgrade(ctx.getSource().getServer(), id, actor(ctx.getSource()));
+                            journal(ctx.getSource(), "enterprise upgrade " + id + " " + status);
+                            reply(ctx.getSource(), KingdomEnterpriseTierData.message(status));
+                            return status == KingdomEnterpriseTierData.UpgradeStatus.GRANTED ? 1 : 0;
+                        })));
+        return node;
+    }
+
+    // ------------------------------------------------------------------ world
+
+    private static LiteralArgumentBuilder<CommandSourceStack> world() {
+        var node = Commands.literal("world");
+
+        var teleportEnterprise = Commands.literal("enterprise")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .executes(ctx -> teleportEnterprise(ctx.getSource(),
+                                StringArgumentType.getString(ctx, "player"),
+                                StringArgumentType.getString(ctx, "id"))));
+        var teleportNpc = Commands.literal("npc")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .executes(ctx -> teleportNpc(ctx.getSource(),
+                                StringArgumentType.getString(ctx, "player"),
+                                IntegerArgumentType.getInteger(ctx, "id"))));
+        node.then(Commands.literal("teleport")
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .then(teleportEnterprise)
+                        .then(teleportNpc)));
+
+        node.then(Commands.literal("diagnose")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .executes(ctx -> diagnose(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "id")))));
+
+        var preview = Commands.literal("preview")
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 2304))
+                                        .executes(ctx -> resourcePreview(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "player"),
+                                                StringArgumentType.getString(ctx, "item"),
+                                                IntegerArgumentType.getInteger(ctx, "count"))))));
+        var grant = Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("item", StringArgumentType.word())
+                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 2304))
+                                .then(Commands.argument("code", StringArgumentType.word())
+                                        .executes(ctx -> resourceGrant(ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "player"),
+                                                StringArgumentType.getString(ctx, "item"),
+                                                IntegerArgumentType.getInteger(ctx, "count"),
+                                                StringArgumentType.getString(ctx, "code"))))));
+        node.then(Commands.literal("resource").then(preview).then(grant));
+        return node;
+    }
+
+    private static int teleportEnterprise(CommandSourceStack source, String playerName, String idRaw) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        ServerPlayer target = source.getServer().getPlayerList().getPlayerByName(playerName);
+        if (target == null) return refuse(source, "Игрок не в игре.");
+        UUID id = uuid(source, idRaw);
+        if (id == null) return 0;
+        var core = KingdomEnterpriseData.get(source.getServer()).core(id);
+        if (core == null) return refuse(source, "У предприятия нет блока ядра.");
+        for (var level : source.getServer().getAllLevels()) {
+            if (!level.dimension().location().toString().equals(core.dimension())) continue;
+            BlockPos pos = BlockPos.of(core.packedPos());
+            target.teleportTo(level, pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D, 0.0F, 0.0F);
+            journal(source, "teleport " + target.getUUID() + " to enterprise " + id);
+            reply(source, "Игрок телепортирован к ядру предприятия.");
+            return 1;
+        }
+        return refuse(source, "Измерение предприятия не загружено.");
+    }
+
+    private static int teleportNpc(CommandSourceStack source, String playerName, int id) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        ServerPlayer target = source.getServer().getPlayerList().getPlayerByName(playerName);
+        if (target == null) return refuse(source, "Игрок не в игре.");
+        var worker = KingdomNpcData.get(source.getServer()).workers.get(id);
+        if (worker == null) return refuse(source, "Такого NPC нет.");
+        for (var level : source.getServer().getAllLevels()) {
+            var entity = level.getEntity(worker.entityId);
+            if (entity == null) continue;
+            target.teleportTo(level, entity.getX(), entity.getY(), entity.getZ(), 0.0F, 0.0F);
+            journal(source, "teleport " + target.getUUID() + " to npc #" + id);
+            reply(source, "Игрок телепортирован к NPC #" + id + ".");
+            return 1;
+        }
+        return refuse(source, "NPC не найден в загруженном мире.");
+    }
+
+    private static int diagnose(CommandSourceStack source, int id) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        var worker = KingdomNpcData.get(source.getServer()).workers.get(id);
+        if (worker == null) return refuse(source, "Такого NPC нет.");
+        for (var level : source.getServer().getAllLevels()) {
+            if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+            var entity = level.getEntity(worker.entityId);
+            if (!(entity instanceof net.minecraft.world.entity.npc.Villager resident)) continue;
+            var status = KingdomNpcWorkDiagnostics.forWorker(level, resident, worker);
+            reply(source, "NPC #" + id + ": " + status.message()
+                    + (status.warning() ? " (предупреждение)" : ""));
+            return 1;
+        }
+        return refuse(source, "NPC не найден в загруженном мире.");
+    }
+
+    private static int resourcePreview(CommandSourceStack source, String playerName, String itemRaw, int count) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        var item = item(source, itemRaw);
+        if (item == null) return 0;
+        prepare(source, "resource:" + playerName + ":" + itemRaw + ":" + count,
+                "выдать " + count + "× " + item.getDescription().getString() + " игроку " + playerName
+                        + ". Это создаёт предметы в мире, и операция попадёт в журнал администрации.");
+        return 1;
+    }
+
+    private static int resourceGrant(CommandSourceStack source, String playerName, String itemRaw,
+                                     int count, String code) {
+        if (!admin(source)) return refuse(source, "Нет полномочий.");
+        if (!confirmed(source, "resource:" + playerName + ":" + itemRaw + ":" + count, code)) return 0;
+        ServerPlayer target = source.getServer().getPlayerList().getPlayerByName(playerName);
+        if (target == null) return refuse(source, "Игрок должен быть в игре.");
+        var item = item(source, itemRaw);
+        if (item == null) return 0;
+        var stack = new ItemStack(item, count);
+        if (!target.getInventory().add(stack)) {
+            return refuse(source, "В инвентаре игрока нет места.");
+        }
+        journal(source, "resource grant " + count + "x " + itemRaw + " to " + target.getUUID());
+        reply(source, "Выдано " + count + "× " + item.getDescription().getString()
+                + ". Операция записана в журнал администрации.");
+        return 1;
+    }
+
+    private static net.minecraft.world.item.Item item(CommandSourceStack source, String raw) {
+        var id = net.minecraft.resources.ResourceLocation.tryParse(raw);
+        if (id == null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id)) {
+            refuse(source, "Неизвестный предмет: " + raw + ".");
+            return null;
+        }
+        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+        if (item == Items.AIR) {
+            refuse(source, "Неизвестный предмет: " + raw + ".");
+            return null;
+        }
+        return item;
+    }
+}

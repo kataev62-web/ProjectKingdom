@@ -106,6 +106,28 @@ public final class KingdomMintService {
     }
 
     /**
+     * The bound container with the real metal that the mint burns.
+     *
+     * <p>The source and the treasury are two different containers: the coins of the
+     * treasury must never fall back into the chest of the raw metal.
+     */
+    public static Container source(ServerPlayer player) {
+        if (player == null) return null;
+        KingdomMintData data = KingdomMintData.get(player.getServer());
+        String location = data.sourceLocation();
+        if (location == null || location.isEmpty()) return null;
+        String dimension = KingdomMintData.parseDimension(location);
+        var pos = KingdomMintData.parsePos(location);
+        if (dimension == null || pos == null) return null;
+        for (var level : player.getServer().getAllLevels()) {
+            if (!level.dimension().location().toString().equals(dimension)) continue;
+            if (!level.hasChunkAt(pos)) return null;
+            return KingdomContainerAccess.resolve(level, pos);
+        }
+        return null;
+    }
+
+    /**
      * Burns real metal and mints real coins into the treasury.
      *
      * @param metalSource container holding the real ingots to burn

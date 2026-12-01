@@ -117,8 +117,10 @@ public final class KingdomMineWork {
         boolean central=start==KingdomMineSettings.Start.DOWN;
         BlockPos entrance=central && area!=null
             ?KingdomMineCentralShaftPlan.entrance(area):core.north();
+        // The entrance is the first cell of the surface layer: the miner digs
+        // it himself. Only the headroom above it and the ground under his feet
+        // have to be ready before the work starts.
         if(!level.hasChunkAt(entrance)
-            ||!level.getBlockState(entrance).isAir()
             ||!level.getBlockState(entrance.above()).isAir()
             ||level.getBlockState(entrance.below()).isAir()) {
             status(level,worker,"Нужен свободный вход 1×2 с опорой под ногами: "
