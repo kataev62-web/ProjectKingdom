@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
  *
  * <p>A sign in a plot opens the real actions of that plot: the owner of the plot offers it
  * for lease, a tenant pays the price at the city bank and receives the lease rights, the
- * tenant prolongs the contract and a buyer reserves the plot for purchase.
+ * tenant prolongs the contract. Purchase reservations are not available.
  *
  * <p>The money really moves. The price of a lease is deposited into the vault of the city
  * bank before the contract is written, and the landlord receives a backed receipt there. A
@@ -62,8 +62,12 @@ public final class KingdomLandSignMenu extends ChestMenu {
     }
 
     private void item(int slot, Item type, String label) {
+        item(slot, type, Component.literal(label));
+    }
+
+    private void item(int slot, Item type, Component label) {
         ItemStack stack = new ItemStack(type);
-        stack.setHoverName(Component.literal(label));
+        stack.setHoverName(label);
         grid.setItem(slot, stack);
     }
 
@@ -85,17 +89,17 @@ public final class KingdomLandSignMenu extends ChestMenu {
             item(20, Items.OAK_SIGN, "Принять аренду за " + offer.priceCopper() + " медных (оплата в банке)");
         }
         boolean tenant = contract != null && viewer.getUUID().equals(contract.tenant());
-        if (contract != null && (tenant || owner)) {
+        if (contract != null && (tenant || viewer.getUUID().equals(contract.landlord()))) {
             long remaining = Math.max(0, contract.expiresAt() - System.currentTimeMillis());
-            item(13, Items.WRITABLE_BOOK, Component.translatable("screen.kingdomnpc.land.contract", contract.paidCopper(), remaining / 3600000L).getString());
+            item(13, Items.WRITABLE_BOOK, Component.translatable("screen.kingdomnpc.land.contract", contract.paidCopper(), remaining / 3600000L));
         }
         if (tenant && civics.canRenewLease(viewer.getUUID(), dimension, chunkX, chunkZ, System.currentTimeMillis())) {
             item(21, Items.OAK_SIGN, "Продлить аренду за " + contract.paidCopper() + " медных (оплата в банке)");
         }
         var debt = civics.leaseDebt(dimension, chunkX, chunkZ);
         if (debt != null && (viewer.getUUID().equals(debt.tenant()) || viewer.getUUID().equals(debt.landlord())))
-            item(14, Items.PAPER, Component.translatable("screen.kingdomnpc.land.debt", debt.copper()).getString());
-        item(22, Items.BARRIER, Component.translatable("screen.kingdomnpc.land.reservation_unavailable").getString());
+            item(14, Items.PAPER, Component.translatable("screen.kingdomnpc.land.debt", debt.copper()));
+        item(22, Items.BARRIER, Component.translatable("screen.kingdomnpc.land.reservation_unavailable"));
         item(25, Items.BARRIER, "Закрыть");
         String state = plot == null ? "Участок не принадлежит городу"
                 : offer != null ? "Есть предложение аренды"
