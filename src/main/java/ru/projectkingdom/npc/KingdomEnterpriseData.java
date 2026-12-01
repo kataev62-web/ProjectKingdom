@@ -484,6 +484,8 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+price));
         setDirty();
         payer.getInventory().setChanged();
+        if (!renewal && room.purpose() == ru.projectkingdom.property.KingdomRentalsData.Purpose.HOME)
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(payer, ru.projectkingdom.quest.AvalonQuestHooks.Fact.HOUSE_RENT);
         return true;
     }
 

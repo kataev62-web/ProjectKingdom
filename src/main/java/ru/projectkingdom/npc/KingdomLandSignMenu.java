@@ -18,7 +18,7 @@ import net.minecraft.world.item.Items;
  *
  * <p>A sign in a plot opens the real actions of that plot: the owner of the plot offers it
  * for lease, a tenant pays the price at the city bank and receives the lease rights, the
- * tenant prolongs the contract and a buyer reserves the plot for purchase.
+ * tenant prolongs the contract. Purchase reservations are not available.
  *
  * <p>The money really moves. The price of a lease is deposited into the vault of the city
  * bank before the contract is written, and the landlord receives a backed receipt there. A
@@ -62,8 +62,12 @@ public final class KingdomLandSignMenu extends ChestMenu {
     }
 
     private void item(int slot, Item type, String label) {
+        item(slot, type, Component.literal(label));
+    }
+
+    private void item(int slot, Item type, Component label) {
         ItemStack stack = new ItemStack(type);
-        stack.setHoverName(Component.literal(label));
+        stack.setHoverName(label);
         grid.setItem(slot, stack);
     }
 
@@ -84,10 +88,18 @@ public final class KingdomLandSignMenu extends ChestMenu {
         if (offer != null) {
             item(20, Items.OAK_SIGN, "Принять аренду за " + offer.priceCopper() + " медных (оплата в банке)");
         }
-        if (contract != null) {
+        boolean tenant = contract != null && viewer.getUUID().equals(contract.tenant());
+        if (contract != null && (tenant || viewer.getUUID().equals(contract.landlord()))) {
+            long remaining = Math.max(0, contract.expiresAt() - System.currentTimeMillis());
+            item(13, Items.WRITABLE_BOOK, Component.translatable("screen.kingdomnpc.land.contract", contract.paidCopper(), remaining / 3600000L));
+        }
+        if (tenant && civics.canRenewLease(viewer.getUUID(), dimension, chunkX, chunkZ, System.currentTimeMillis())) {
             item(21, Items.OAK_SIGN, "Продлить аренду за " + contract.paidCopper() + " медных (оплата в банке)");
         }
-        item(22, Items.EMERALD, "Зарезервировать участок для покупки");
+        var debt = civics.leaseDebt(dimension, chunkX, chunkZ);
+        if (debt != null && (viewer.getUUID().equals(debt.tenant()) || viewer.getUUID().equals(debt.landlord())))
+            item(14, Items.PAPER, Component.translatable("screen.kingdomnpc.land.debt", debt.copper()));
+        item(22, Items.BARRIER, Component.translatable("screen.kingdomnpc.land.reservation_unavailable"));
         item(25, Items.BARRIER, "Закрыть");
         String state = plot == null ? "Участок не принадлежит городу"
                 : offer != null ? "Есть предложение аренды"
@@ -96,7 +108,7 @@ public final class KingdomLandSignMenu extends ChestMenu {
     }
 
     @Override public void clicked(int slot, int button, ClickType type, Player player) {
-        if (!(player instanceof ServerPlayer server)) return;
+        if (!(player instanceof ServerPlayer server) || server != viewer || !stillValid(server)) return;
         if (type != ClickType.PICKUP || button != 0 || slot < 0 || slot >= 27) return;
         if (slot == 25) {
             server.closeContainer();
@@ -141,21 +153,15 @@ public final class KingdomLandSignMenu extends ChestMenu {
             }
             return;
         }
-        if (slot == 22) {
-            var result = KingdomLandReservations.get(server.getServer())
-                    .reserve(server, dimension, chunkX, chunkZ);
-            server.sendSystemMessage(Component.literal(result
-                    ? "[Земля] Участок зарезервирован за вами. Оплата брони — в ратуше города."
-                    : "[Земля] Зарезервировать этот участок нельзя: он уже предложен к продаже или занят."));
-            redraw();
-        }
+        if (slot == 22)
+            server.sendSystemMessage(Component.translatable("screen.kingdomnpc.land.reservation_unavailable"));
     }
 
     @Override public ItemStack quickMoveStack(Player player, int slot) { return ItemStack.EMPTY; }
     @Override public boolean stillValid(Player player) {
-        if (player == null || !player.isAlive()) return false;
+        if (player != viewer || !player.isAlive()) return false;
         if (!player.level().dimension().location().toString().equals(dimension)) return false;
-        int y = player.blockPosition().getY();
-        return player.distanceToSqr(chunkX << 4, y, chunkZ << 4) <= 64;
+        return (player.blockPosition().getX() >> 4) == chunkX
+                && (player.blockPosition().getZ() >> 4) == chunkZ;
     }
 }

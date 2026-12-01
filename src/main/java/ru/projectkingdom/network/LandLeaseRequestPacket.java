@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraftforge.network.NetworkEvent;
 import ru.projectkingdom.npc.KingdomBankData;
 import ru.projectkingdom.npc.KingdomCivicsData;
-import ru.projectkingdom.npc.KingdomLandReservations;
 
 /**
  * A request from the city map to reserve a plot or to take a lease on it.
@@ -49,11 +48,9 @@ public final class LandLeaseRequestPacket {
                 return;
             }
             if (p.reserve) {
-                boolean ok = KingdomLandReservations.get(player.getServer())
-                        .reserve(player, p.dimension, p.x, p.z);
-                player.sendSystemMessage(Component.literal(ok
-                        ? "[Земля] Участок зарезервирован за вами. Оплата брони — в ратуше города."
-                        : "[Земля] Зарезервировать этот участок нельзя: он уже предложен к продаже или занят."));
+                // Old clients used this flag for a purchase reservation, not a lease.
+                // Keep the wire shape stable, but fail closed until the lease API is integrated.
+                player.sendSystemMessage(Component.translatable("screen.kingdomnpc.land.reservation_unavailable"));
                 return;
             }
             var bank = KingdomBankData.get(player.getServer());
