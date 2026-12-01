@@ -1,5 +1,6 @@
 package ru.projectkingdom.npc;
 
+import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,8 @@ public final class KingdomBankNetwork extends SavedData {
     private final Map<String, BankLedger.Loan> loans = new LinkedHashMap<>();
     /** The personal account of a client, by owner. Rebuilt on every change. */
     private final Map<UUID, String> personalIndex = new LinkedHashMap<>();
+    /** The journal of the bank operations: loans, repayments, failures and exchanges. */
+    private final ArrayDeque<String> operations = new ArrayDeque<>();
 
     public KingdomBankNetwork() {}
 
@@ -75,8 +78,29 @@ public final class KingdomBankNetwork extends SavedData {
         return result;
     }
 
-    /** Registers a bank with a physical reserve. */
-    public boolean registerBank(String id, BankLedger.BankKind kind, UUID owner, long reserveCopper, long feeBps) {
+    /**
+     * Writes one line into the persistent journal of the bank network.
+     *
+     * <p>Every credit, repayment, failure and exchange of the banks ends up here, so the
+     * administration can always reconstruct what happened with the money of Avalon.
+     */
+    public void recordOperation(String line) {
+        if (line == null || line.isBlank()) return;
+        String safe = line.replaceAll("[\\r\\n\\t]", " ");
+        if (safe.length() > 220) safe = safe.substring(0, 220);
+        while (operations.size() >= 256) operations.removeFirst();
+        operations.addLast(System.currentTimeMillis() + " " + safe);
+        setDirty();
+    }
+
+    /** The last lines of the journal of the bank network. */
+    public java.util.List<String> operations(int limit) {
+        int count = Math.max(0, Math.min(50, limit));
+        var lines = new java.util.ArrayList<>(operations);
+        return java.util.List.copyOf(lines.subList(Math.max(0, lines.size() - count), lines.size()));
+    }
+
+    /** Registers a bank with a physical reserve. */    public boolean registerBank(String id, BankLedger.BankKind kind, UUID owner, long reserveCopper, long feeBps) {
         if (id == null || id.isBlank() || kind == null || reserveCopper < 0 || feeBps < 0) return false;
         banks.put(id, new BankLedger.Bank(id, kind, owner, reserveCopper, false, feeBps));
         setDirty();
@@ -170,6 +194,10 @@ public final class KingdomBankNetwork extends SavedData {
                     entry.getString("CollateralRef"), repaid, status));
         }
         data.rebuildIndex();
+        for (Tag tag : root.getList("Operations", Tag.TAG_STRING)) {
+            String line = tag.getAsString();
+            if (line != null && !line.isBlank()) data.operations.addLast(line);
+        }
         return data;
     }
 
@@ -219,6 +247,10 @@ public final class KingdomBankNetwork extends SavedData {
             loanList.add(tag);
         }
         root.put("Loans", loanList);
+
+        ListTag operationList = new ListTag();
+        for (String line : operations) operationList.add(net.minecraft.nbt.StringTag.valueOf(line));
+        root.put("Operations", operationList);
         return root;
     }
 
