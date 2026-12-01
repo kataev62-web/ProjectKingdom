@@ -44,6 +44,7 @@ public final class AutonomousMineProbe {
     private static boolean resumed;
     private static int resumeSecond, resumeDelivered;
     private static int ticks, firstLayer, secondLayer;
+    private static int lastRemovedFirst, digStartTick = -1, lastChangeTick, digIntervals;
     private static double distance;
     private static net.minecraft.world.phys.Vec3 previous;
     private static boolean done;
@@ -105,6 +106,13 @@ public final class AutonomousMineProbe {
             int removedFirst = removed(1), removedSecond = removed(2);
             require(removedSecond == 0 || removedFirst == 49,
                     "second layer remains intact until all 49 first-layer cells are clear");
+            if (removedFirst > lastRemovedFirst) {
+                // The pace of the work: the gap between two broken blocks.
+                if (digStartTick < 0) digStartTick = ticks;
+                else digIntervals += ticks - lastChangeTick;
+                lastChangeTick = ticks;
+                lastRemovedFirst = removedFirst;
+            }
             if (removedFirst == 49 && firstLayer != 49)
                 pass("all 49 first-layer cells cleared by production miner before second layer");
             firstLayer = removedFirst;
@@ -136,6 +144,10 @@ public final class AutonomousMineProbe {
                         "actual shovel was borrowed from raw warehouse");
                 require(KingdomResidentInventory.count(raw, Items.LADDER) < 32,
                         "actual ladders consumed from raw warehouse");
+                require(ladderPlaced(), "actual ladder block installed on a permanent wall of the shaft");
+                require(digIntervals / 48 < 40,
+                        "the layer was dug without the forty tick sweep pause; average gap="
+                                + (digIntervals / 48) + " ticks");
                 require(KingdomNpcWorkday.employed(server, worker), "real enterprise payroll contract retained");
                 require(worker.physicalBag && KingdomMcaAdapter.hasMcaInventory(resident), "real MCA physical bag retained");
                 pass("production schedule, live MCA locomotion, 7x7 layer order, native "
@@ -389,6 +401,27 @@ public final class AutonomousMineProbe {
         for (var cell : KingdomMineCentralShaftPlan.layer(SHAFT, depth))
             if (!level.getBlockState(cell.target()).is((depth == 2 ? granite : loam).getBlock())) removed++;
         return removed;
+    }
+
+    /**
+     * The real ladder of the shaft.
+     *
+     * <p>The ladder is a block of the world that leans on a permanent wall
+     * outside of the footprint, not a borrowed item of the bag.
+     */
+    private static boolean ladderPlaced() {
+        for (int depth = 1; depth <= 2; depth++) {
+            BlockPos descent = KingdomMineCentralShaftPlan.descent(SHAFT, depth);
+            if (descent == null) continue;
+            BlockState state = level.getBlockState(descent);
+            if (!state.is(net.minecraft.world.level.block.Blocks.LADDER)) continue;
+            net.minecraft.core.Direction facing =
+                    state.getValue(net.minecraft.world.level.block.LadderBlock.FACING);
+            BlockPos wall = descent.relative(facing.getOpposite());
+            if (!level.getBlockState(wall).isFaceSturdy(level, wall, facing)) continue;
+            return true;
+        }
+        return false;
     }
     private static void telemetry() throws Exception {
         var navigation = resident.getNavigation();

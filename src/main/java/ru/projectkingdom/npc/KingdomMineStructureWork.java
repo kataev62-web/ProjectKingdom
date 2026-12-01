@@ -1,5 +1,7 @@
 package ru.projectkingdom.npc;
 
+import java.util.List;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -72,24 +74,78 @@ public final class KingdomMineStructureWork {
         return w.employer!=null&&level.hasChunkAt(at)
             &&w.employer.equals(KingdomTerritories.get(level.getServer()).owner(level,at));
     }
+    /**
+     * The permanent walls of a descent cell: the rock outside the footprint.
+     *
+     * <p>The inner walls of the shaft become galleries and are dug away, so
+     * only the outer ones may hold the ladder of the descent.
+     */
+    public static java.util.List<Direction> permanentWalls(
+            KingdomMineSettings.Shaft area,BlockPos at) {
+        if(at==null)return List.of();
+        java.util.ArrayList<Direction> walls=new java.util.ArrayList<>();
+        for(Direction wall:Direction.Plane.HORIZONTAL)
+            if(area==null||!area.contains(at.relative(wall)))walls.add(wall);
+        return List.copyOf(walls);
+    }
+    /**
+     * The direction of the ladder that leans on the given wall.
+     *
+     * <p>The vanilla ladder survives on the side opposite to its FACING: the
+     * support is the block behind it and the resident climbs it from the
+     * front.
+     */
+    public static Direction ladderFacing(Direction wall){return wall.getOpposite();}
+    /** The wall of the descent that really holds a ladder. */
+    private static Direction wallOf(ServerLevel level,KingdomMineSettings.Shaft area,BlockPos at){
+        for(Direction wall:permanentWalls(area,at)){
+            BlockPos support=at.relative(wall);
+            if(!level.hasChunkAt(support))continue;
+            // The face of the wall must be sturdy: the rock of the terrain, not
+            // a plant, not water and not another ladder.
+            if(!level.getBlockState(support).isFaceSturdy(level,support,ladderFacing(wall)))
+                continue;
+            BlockState proposed=Blocks.LADDER.defaultBlockState()
+                .setValue(LadderBlock.FACING,ladderFacing(wall));
+            if(proposed.canSurvive(level,at))return wall;
+        }
+        return null;
+    }
+    /**
+     * Builds the wall of the ladder out of the planks of the miner.
+     *
+     * <p>The wall stands outside of the footprint, so that the resident
+     * climbs the ladder from inside of the shaft and the wall is never dug
+     * away by the plan of the layer.
+     */
+    private static Result buildWall(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
+                                    KingdomMineSettings.Shaft area,BlockPos at){
+        for(Direction wall:new Direction[]{Direction.SOUTH,Direction.WEST}){
+            BlockPos support=at.relative(wall);
+            if(area!=null&&area.contains(support))continue;
+            if(!level.hasChunkAt(support))continue;
+            if(isDeckBlock(level.getBlockState(support)))return Result.READY;
+            Result result=plank(level,npc,w,support);
+            if(result!=Result.READY)return result;
+        }
+        lastReason="нет места для стены лестницы";
+        return Result.UNSAFE;
+    }
     private static Result ladder(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                  KingdomMineSettings.Shaft area,BlockPos at){
         if(!authorized(level,at,w)){lastReason="нет прав на место установки";return Result.UNSAFE;}
         if(!level.hasChunkAt(at.above())){lastReason="чанк не загружен";return Result.UNSAFE;}
         if(level.getBlockState(at).is(Blocks.LADDER))return Result.READY;
         if(!level.getBlockState(at).isAir()){lastReason="клетка спуска ещё не выкопана";return Result.UNSAFE;}
-        BlockState placing=null;
-        Direction chosenWall=null;
-        for(Direction wall:Direction.Plane.HORIZONTAL){
-            // Only the OUTER wall is permanent. Inner walls become galleries.
-            if(area!=null && area.contains(at.relative(wall)))continue;
-            BlockState proposed=Blocks.LADDER.defaultBlockState()
-                .setValue(LadderBlock.FACING,wall.getOpposite());
-            if(level.hasChunkAt(at.relative(wall))&&proposed.canSurvive(level,at)){
-                placing=proposed;chosenWall=wall;break;
-            }
+        Direction chosenWall=wallOf(level,area,at);
+        if(chosenWall==null){
+            // The terrain gives no permanent wall: the miner builds one out of
+            // its own planks and leans the ladder on it.
+            Result support=buildWall(level,npc,w,area,at);
+            if(support!=Result.READY&&support!=Result.BUILT)return support;
+            chosenWall=wallOf(level,area,at);
+            if(chosenWall==null){lastReason="стена лестницы строится";return Result.BUILT;}
         }
-        if(placing==null){lastReason="нет опоры для лестницы";return Result.UNSAFE;}
         ItemStack stock=carried(w,true);
         if(stock.isEmpty())return acquire(level,npc,w,true);
         if(npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)>6.25){
@@ -97,7 +153,7 @@ public final class KingdomMineStructureWork {
             return Result.WALKING;
         }
         var placed=KingdomActionEngine.placeBlock(level,npc,w,at,stock,chosenWall);
-        if(!placed.done())return Result.UNSAFE;
+        if(!placed.done()){lastReason="лестница не установлена: "+placed.message();return Result.UNSAFE;}
         if(stock.isEmpty())w.fieldInventory.remove(stock);
         KingdomNpcData.get(level.getServer()).setDirty();
         return Result.BUILT;

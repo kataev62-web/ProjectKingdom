@@ -80,8 +80,13 @@ public final class KingdomMineLayerWork {
                                 ? "Нужны лестницы на складе сырья"
                                 : route == KingdomMineStructureWork.Result.WALKING
                                     ? "Несёт лестницы к спуску"
-                                    : "Нет безопасной стены для лестницы спуска");
-                    return route == KingdomMineStructureWork.Result.BUILT;
+                                    : route == KingdomMineStructureWork.Result.NEED_TOOL
+                                        ? "Нужен инструмент для стены лестницы"
+                                        : "Спуск: " + KingdomMineStructureWork.lastReason());
+                    if (route == KingdomMineStructureWork.Result.BUILT) return true;
+                    // A refused wall must not stop the excavation: the miner
+                    // digs the layer and tries the ladder again.
+                    if (pauses(route)) return false;
                 }
             }
             for (KingdomMineGalleryPlan.Cell cell : cells) {
@@ -179,8 +184,13 @@ public final class KingdomMineLayerWork {
                         ? "Нужны лестницы на складе сырья"
                         : ladder == KingdomMineStructureWork.Result.WALKING
                             ? "Идёт за лестницами"
-                            : "Невозможно установить лестницу спуска");
-                    return false;
+                            : ladder == KingdomMineStructureWork.Result.NEED_TOOL
+                                ? "Нужен инструмент для стены лестницы"
+                                : "Спуск без лестницы: "
+                                    + KingdomMineStructureWork.lastReason());
+                    // The excavation continues without the ladder: the next
+                    // layer is dug and the ladder is tried again.
+                    if (pauses(ladder)) return false;
                 }
                 // The deck of planks gives the miner a solid floor at the descent.
                 BlockPos deck = descent.east();
@@ -206,6 +216,19 @@ public final class KingdomMineLayerWork {
         }
         status(level, worker, "Все слои шахты пройдены");
         return false;
+    }
+
+    /**
+     * Whether the work pauses after a refused structure.
+     *
+     * <p>Only the shortage of the material, the walk to the depot and the
+     * missing tool pause the excavation. A refused wall must not stop the
+     * miner: it digs the layer and tries the ladder again.
+     */
+    static boolean pauses(KingdomMineStructureWork.Result route) {
+        return route == KingdomMineStructureWork.Result.NEED_MATERIAL
+            || route == KingdomMineStructureWork.Result.WALKING
+            || route == KingdomMineStructureWork.Result.NEED_TOOL;
     }
 
     static boolean complete(KingdomMineSettings.Shaft area, int layer,
