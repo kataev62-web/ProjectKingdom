@@ -10,11 +10,19 @@ import java.util.*;
 /** Payroll is a persistent liability, not an automatic transfer or currency mint. */
 public final class KingdomPayrollData extends SavedData {
     private static final String KEY="kingdom_payroll_v1";
+    /** The daily rate is spread over the game hours of a day and accrues hourly. */
+    public static final int HOURS_PER_DAY=24;
+    /** One game hour is 1000 ticks. */
+    public static final long TICKS_PER_HOUR=1000L;
     // Preserve the public accessors relied on by the existing game menu.
     public record Contract(UUID town,UUID worker,long dailyCopper,long lastPaidDay,long owedCopper) {}
     private final Map<UUID,Contract> active=new LinkedHashMap<>();
     /** Closed contracts preserve earned salary after dismissal or change of town. */
     private final Map<String,Contract> arrears=new LinkedHashMap<>();
+    /** The game hour of the last accrual of a contract. */
+    private final Map<UUID,Long> lastAccruedHour=new LinkedHashMap<>();
+    /** The unpaid remainder of an hour, counted in copper hundredths. */
+    private final Map<UUID,Long> hourRemainder=new LinkedHashMap<>();
     private static String key(UUID town,UUID worker){return town+"|"+worker;}
     public static KingdomPayrollData get(MinecraftServer server){
         return server.overworld().getDataStorage().computeIfAbsent(KingdomPayrollData::load,KingdomPayrollData::new,KEY);
@@ -70,14 +78,40 @@ public final class KingdomPayrollData extends SavedData {
     public long accrue(MinecraftServer server,UUID worker){
         Contract c=active.get(worker);
         if(c==null)return sumOwed(worker);
-        long day=server.overworld().getDayTime()/24000L;
-        long elapsed=Math.max(0,day-c.lastPaidDay());
+        long hour=Math.max(0,server.overworld().getGameTime()/TICKS_PER_HOUR);
+        Long prior=lastAccruedHour.get(worker);
+        if(prior==null){
+            // A contract loaded from the world keeps its debt and starts to
+            // accrue from the current hour: no retroactive wage, no lost debt.
+            lastAccruedHour.put(worker,hour);
+            hourRemainder.putIfAbsent(worker,0L);
+            setDirty();return sumOwed(worker);
+        }
+        long elapsed=Math.max(0,hour-prior);
         if(elapsed>0){
-            long addition=elapsed>Long.MAX_VALUE/c.dailyCopper()?Long.MAX_VALUE:elapsed*c.dailyCopper();
-            long owed=c.owedCopper()>Long.MAX_VALUE-addition?Long.MAX_VALUE:c.owedCopper()+addition;
-            active.put(worker,new Contract(c.town(),worker,c.dailyCopper(),day,owed));setDirty();
+            long rate=c.dailyCopper();
+            long remainder=hourRemainder.getOrDefault(worker,0L);
+            long add=elapsed>Long.MAX_VALUE/rate?Long.MAX_VALUE:elapsed*rate;
+            long numerator=add>Long.MAX_VALUE-remainder?Long.MAX_VALUE:remainder+add;
+            long whole=numerator/HOURS_PER_DAY;
+            long rest=numerator%HOURS_PER_DAY;
+            long owed=c.owedCopper()>Long.MAX_VALUE-whole?Long.MAX_VALUE:c.owedCopper()+whole;
+            long day=server.overworld().getDayTime()/24000L;
+            active.put(worker,new Contract(c.town(),worker,rate,day,owed));
+            lastAccruedHour.put(worker,hour);
+            hourRemainder.put(worker,rest);
+            setDirty();
         }
         return sumOwed(worker);
+    }
+    /** The hourly rate of a contract: the daily rate spread over the hours of a day. */
+    public long hourlyCopper(UUID worker){
+        Contract c=active.get(worker);
+        return c==null?0L:c.dailyCopper()/HOURS_PER_DAY;
+    }
+    /** The hourly rate that a daily rate pays out. */
+    public static long hourlyOf(long dailyCopper){
+        return dailyCopper<1?0L:dailyCopper/HOURS_PER_DAY;
     }
     private long sumOwed(UUID worker){
         long sum=0;
@@ -124,6 +158,12 @@ public final class KingdomPayrollData extends SavedData {
             Contract c=new Contract(t.getUUID("Town"),t.getUUID("Worker"),rate,Math.max(0,t.getLong("LastDay")),Math.max(0,t.getLong("Owed")));
             data.active.put(c.worker(),c);
         }
+        for(Tag row:root.getList("Remainders",Tag.TAG_COMPOUND)){
+            CompoundTag t=(CompoundTag)row;
+            if(!t.hasUUID("Worker"))continue;
+            long rest=t.getLong("Rest");
+            if(rest>0&&rest<HOURS_PER_DAY)data.hourRemainder.put(t.getUUID("Worker"),rest);
+        }
         for(Tag row:root.getList("Arrears",Tag.TAG_COMPOUND)){
             CompoundTag t=(CompoundTag)row;
             if(!t.hasUUID("Town") || !t.hasUUID("Worker"))continue;
@@ -134,7 +174,14 @@ public final class KingdomPayrollData extends SavedData {
     }
     @Override public CompoundTag save(CompoundTag root){
         ListTag a=new ListTag();for(Contract c:active.values())a.add(store(c));root.put("Contracts",a);
-        a=new ListTag();for(Contract c:arrears.values())a.add(store(c));root.put("Arrears",a);return root;
+        a=new ListTag();for(Contract c:arrears.values())a.add(store(c));root.put("Arrears",a);
+        a=new ListTag();
+        for(var entry:hourRemainder.entrySet()){
+            if(entry.getValue()<=0)continue;
+            CompoundTag t=new CompoundTag();t.putUUID("Worker",entry.getKey());
+            t.putLong("Rest",entry.getValue());a.add(t);
+        }
+        root.put("Remainders",a);return root;
     }
     private static CompoundTag store(Contract c){
         CompoundTag t=new CompoundTag();t.putUUID("Town",c.town());t.putUUID("Worker",c.worker());

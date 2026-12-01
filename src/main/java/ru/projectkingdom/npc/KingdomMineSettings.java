@@ -77,8 +77,34 @@ public final class KingdomMineSettings extends SavedData {
     }
     private final Map<UUID,Integer> levelCounts=new HashMap<>();
     private final Map<UUID,Heading> headings=new HashMap<>();
+    /** Direction of the galleries started after the first excavation. */
+    private final Map<UUID,Heading> galleryHeadings=new HashMap<>();
+    /** The floor the owner selected for the next gallery. */
+    private final Map<UUID,Integer> tunnelFloors=new HashMap<>();
     public int levels(UUID mine){return levelCounts.getOrDefault(mine,5);}
     public Heading heading(UUID mine){return headings.getOrDefault(mine,Heading.NORTH);}
+    /** The direction used for every new gallery of a running mine. */
+    public Heading galleryHeading(UUID mine){
+        return galleryHeadings.getOrDefault(mine,heading(mine));
+    }
+    public boolean chooseGalleryHeading(UUID mine,Heading value){
+        if(mine==null||value==null)return false;
+        if(!galleryHeadings.containsKey(mine)&&heading(mine)==value)return true;
+        galleryHeadings.put(mine,value);setDirty();return true;
+    }
+    /** The floor selected for the next gallery of a running mine. */
+    public int tunnelFloor(UUID mine){return tunnelFloors.getOrDefault(mine,0);}
+    public boolean chooseTunnelFloor(UUID mine,int floor){
+        if(mine==null||floor<0||floor>=levels(mine))return false;
+        tunnelFloors.put(mine,floor);setDirty();return true;
+    }
+    /** Cycles the selected gallery floor inside the unlocked levels. */
+    public int cycleTunnelFloor(UUID mine){
+        int levels=Math.max(1,levels(mine));
+        int next=(tunnelFloor(mine)+1)%levels;
+        if(chooseTunnelFloor(mine,next))return next;
+        return tunnelFloor(mine);
+    }
     public boolean chooseLevels(UUID mine,int value){
         return chooseLevels(mine,value,1);
     }
@@ -150,6 +176,11 @@ public final class KingdomMineSettings extends SavedData {
             if(levels>=1&&levels<=MAX_LEVELS)data.levelCounts.put(id,levels);
             try{data.headings.put(id,Heading.valueOf(t.getString("Heading")));}
             catch(IllegalArgumentException ignored){data.headings.put(id,Heading.NORTH);}
+            if(t.contains("GalleryHeading",Tag.TAG_STRING)){
+                try{data.galleryHeadings.put(id,Heading.valueOf(t.getString("GalleryHeading")));}
+                catch(IllegalArgumentException ignored){}
+            }
+            if(t.contains("TunnelFloor",Tag.TAG_INT))data.tunnelFloors.put(id,Math.max(0,t.getInt("TunnelFloor")));
             ListTag routes=t.getList("Tunnels",Tag.TAG_COMPOUND);
             for(int j=0;j<Math.min(routes.size(),32);j++){
                 CompoundTag r=routes.getCompound(j);
@@ -181,6 +212,8 @@ public final class KingdomMineSettings extends SavedData {
         ids.addAll(shafts.keySet());
         ids.addAll(levelCounts.keySet());
         ids.addAll(headings.keySet());
+        ids.addAll(galleryHeadings.keySet());
+        ids.addAll(tunnelFloors.keySet());
         ids.addAll(tunnels.keySet());
         ids.addAll(shaftLayers.keySet());ids.addAll(tunnelProgress.keySet());
         for(UUID id:ids){
@@ -193,6 +226,8 @@ public final class KingdomMineSettings extends SavedData {
             tag.putString("Start",start(id).name());
             tag.putInt("Levels",levels(id));
             tag.putString("Heading",heading(id).name());
+            if(galleryHeadings.containsKey(id))tag.putString("GalleryHeading",galleryHeadings.get(id).name());
+            tag.putInt("TunnelFloor",tunnelFloor(id));
             tag.putBoolean("Started",started.contains(id));
             Shaft area=shafts.get(id);
             if(area!=null){

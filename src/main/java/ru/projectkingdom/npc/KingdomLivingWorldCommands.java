@@ -18,7 +18,7 @@ public final class KingdomLivingWorldCommands {
             var player=c.getSource().getPlayerOrException();
             for(var firm:KingdomLivingWorldService.workplaces(player.getServer(),player.getUUID()))
                 say(c.getSource(),firm.id()+" | "+firm.name()+" | "+firm.profession());
-            say(c.getSource(),"Ставки действующего API: монеты/день. Почасовые выплаты пока не поддержаны финансовым API.");return 1;
+            say(c.getSource(),"Ставки действующего API: монеты/день. Начисление идёт по часам, выплата — в банке.");return 1;
         }));
         living.then(Commands.literal("hire").then(Commands.argument("resident",IntegerArgumentType.integer(1))
             .then(Commands.argument("enterprise",StringArgumentType.word()).then(Commands.argument("daily",LongArgumentType.longArg(1,10000))

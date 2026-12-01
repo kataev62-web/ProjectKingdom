@@ -1,0 +1,77 @@
+package ru.projectkingdom.npc;
+
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import ru.projectkingdom.enterprise.EnterpriseKind;
+
+/**
+ * A horizontal gallery of a mine.
+ *
+ * <p>The gallery starts at the wall of the registered central shaft on the
+ * selected floor and runs in the chosen direction. The cross section is at
+ * least 3x3, the floor must be unlocked and the land under the gallery must
+ * belong to the owner of the enterprise. Every check is done on the server.
+ */
+public final class KingdomMineTunnelService {
+    public static final int MIN_SECTION=3;
+    public static final int DEFAULT_LENGTH=16;
+    public record Result(boolean ok,String message){}
+
+    private KingdomMineTunnelService(){}
+
+    /** The start point of a gallery on the wall of the shaft. */
+    public static BlockPos origin(KingdomMineSettings.Shaft shaft,int floor,
+                                   KingdomMineSettings.Heading heading){
+        int y=shaft.surfaceY()-(floor+1)*KingdomMineSettings.LEVEL_INTERVAL;
+        int cx=(shaft.minX()+shaft.maxX())/2,cz=(shaft.minZ()+shaft.maxZ())/2;
+        return switch(heading){
+            case NORTH->new BlockPos(cx,y,shaft.minZ()-1);
+            case SOUTH->new BlockPos(cx,y,shaft.maxZ()+1);
+            case WEST->new BlockPos(shaft.minX()-1,y,cz);
+            case EAST->new BlockPos(shaft.maxX()+1,y,cz);
+        };
+    }
+
+    /** Creates a gallery for the owner of the mine. */
+    public static Result create(ServerPlayer actor,UUID enterprise,int floor,
+                                KingdomMineSettings.Heading heading){
+        if(actor==null||enterprise==null||heading==null)
+            return new Result(false,"Недопустимый запрос тоннеля.");
+        var firms=KingdomEnterpriseData.get(actor.getServer());
+        var firm=firms.find(enterprise);
+        if(firm==null||!firms.mayManage(actor.getUUID(),enterprise)
+                ||firms.kind(enterprise)!=EnterpriseKind.MINE)
+            return new Result(false,"Нет прав на шахту.");
+        var settings=KingdomMineSettings.get(actor.getServer());
+        var shaft=settings.shaft(enterprise);
+        if(shaft==null)return new Result(false,"Сначала разметьте центральный ствол.");
+        String dimension=actor.serverLevel().dimension().location().toString();
+        if(!shaft.dimension().equals(dimension))
+            return new Result(false,"Ствол шахты находится в другом измерении.");
+        int levels=settings.levels(enterprise);
+        if(floor<0||floor>=levels)
+            return new Result(false,"Этаж вне шахты: открыты этажи 0…"+(levels-1)+".");
+        var level=actor.serverLevel();
+        BlockPos origin=origin(shaft,floor,heading);
+        if(!level.hasChunkAt(origin))return new Result(false,"Чанк не загружен: подойдите к стволу.");
+        if(!level.getBlockState(origin).isAir()||!level.getBlockState(origin.above()).isAir())
+            return new Result(false,"Начало тоннеля занято блоками: проложите вход в ствол.");
+        int width=MIN_SECTION,height=MIN_SECTION,length=DEFAULT_LENGTH;
+        var end=origin.relative(heading.direction(),length);
+        var territories=KingdomTerritories.get(actor.getServer());
+        for(int x=(Math.min(origin.getX(),end.getX())-width)>>4;x<=(Math.max(origin.getX(),end.getX())+width)>>4;x++)
+            for(int z=(Math.min(origin.getZ(),end.getZ())-width)>>4;z<=(Math.max(origin.getZ(),end.getZ())+width)>>4;z++){
+                var at=new BlockPos(x*16,origin.getY(),z*16);
+                if(!level.hasChunk(x,z)||!firm.owner().equals(territories.owner(level,at)))
+                    return new Result(false,"Проходка ограничена загруженной землёй владельца.");
+            }
+        int tier=KingdomEnterpriseTierData.get(actor.getServer()).tierOf(enterprise).ordinal()+1;
+        var tunnel=new KingdomMineSettings.Tunnel(UUID.randomUUID(),origin,floor,heading,width,height,length);
+        if(!settings.addTunnel(enterprise,tunnel,tier))
+            return new Result(false,"Лимит тоннелей или этажей исчерпан.");
+        settings.chooseTunnelFloor(enterprise,floor);
+        return new Result(true,"Тоннель добавлен: этаж "+floor+", "+heading.label()
+                +", сечение "+width+"×"+height+", длина "+length+" блоков.");
+    }
+}

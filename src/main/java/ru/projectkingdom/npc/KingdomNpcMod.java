@@ -282,17 +282,24 @@ public final class KingdomNpcMod {
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
             if (!(level.getBlockEntity(position) instanceof net.minecraft.world.Container cashbox)) return;
-            net.minecraft.world.Container warehouse = null;
-            for (var direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                var adjacent = position.relative(direction);
-                if (!level.hasChunkAt(adjacent)) continue;
-                if (level.getBlockEntity(adjacent) instanceof net.minecraft.world.Container found && found != cashbox) {
-                    warehouse = found;
-                    break;
-                }
+            // The trade block works only with the cash desk and the raw storage
+            // bound to this enterprise. Any neighbouring container is not a store.
+            var cashBinding=enterprises.storageBinding(firm.id(),
+                    ru.projectkingdom.enterprise.EnterpriseBindingRole.CASHBOX);
+            if(cashBinding!=null&&!cashBinding.pos().equals(position)){
+                player.sendSystemMessage(Component.literal("[Торговля] Это не привязанная касса предприятия."));
+                return;
+            }
+            var rawBinding=enterprises.storageBinding(firm.id(),
+                    ru.projectkingdom.enterprise.EnterpriseBindingRole.RAW_STORAGE);
+            net.minecraft.world.Container warehouse=null;
+            if(rawBinding!=null&&rawBinding.dimension().equals(level.dimension().location().toString())){
+                var rawPos=rawBinding.pos();
+                if(level.hasChunkAt(rawPos)&&level.getBlockEntity(rawPos) instanceof net.minecraft.world.Container found
+                        &&found!=cashbox)warehouse=found;
             }
             if (warehouse == null) {
-                player.sendSystemMessage(Component.literal("[Торговля] Рядом с кассой нужен складской контейнер."));
+                player.sendSystemMessage(Component.literal("[Торговля] Привяжите склад сырья предприятия в его меню."));
                 return;
             }
             try {

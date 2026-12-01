@@ -69,7 +69,7 @@ public final class KingdomResidentAutonomy {
             long reserve = Math.max(2, worker.dailyWage) * 3L;
             long budget = businessBudget(KingdomNpcCareerPolicy.physicalSavings(worker), reserve);
             state.reason(worker.entityId, "свободный бюджет " + budget
-                    + "; аренда, кредит, стройзаказ и закупки предприятия ждут NPC API MiniMax");
+                    + "; аренда, кредит, стройзаказ и закупки предприятия пока не реализованы");
         } else state.reason(worker.entityId, decision.reason() + (changed ? "" : "; действие отложено"));
     }
     private static boolean eatPersonal(ServerLevel level, Villager npc, KingdomNpcData.Worker worker) {
