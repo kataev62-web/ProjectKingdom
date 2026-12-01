@@ -54,6 +54,18 @@ public final class AdministrativeCoreBlock extends Block implements EntityBlock 
         if(kind!=AdministrativeKind.TOWN_HALL&&data.core(town.id(),AdministrativeKind.TOWN_HALL)==null){
             reject(server,pos,player,stack,"Сначала установите ратушу.");return;
         }
+        if(kind.partOfBank()){
+            reject(server,pos,player,stack,"Казначейство входит в состав банка и не ставится отдельным зданием.");return;
+        }
+        var separateFrom=kind.separateFromRank();
+        if(separateFrom!=null){
+            var rank=ru.projectkingdom.settlement.KingdomSettlementRanks.get(server.getServer())
+                    .rankOf(server.getServer(),civics,town.id(),server.dimension().location().toString());
+            if(rank.ordinal()<separateFrom.ordinal()){
+                reject(server,pos,player,stack,"На уровне «"+rank.title()+"» банк и склад работают внутри ратуши. "
+                        +"Отдельные здания доступны с уровня «"+separateFrom.title()+"».");return;
+            }
+        }
         AdministrativeCoreItemData.Bound bound=AdministrativeCoreItemData.read(stack);
         if(bound!=null&&(!bound.townId().equals(town.id())||bound.kind()!=kind||!bound.owner().equals(founder))){
             reject(server,pos,player,stack,"Этот блок привязан к другому городу или службе.");return;

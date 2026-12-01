@@ -98,9 +98,16 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             atlasButton(x,top+panelHeight-50,w,20,"Границы города",Items.MAP,
                     ()->KingdomNetwork.CHANNEL.sendToServer(new OpenCityPlanFromAtlasPacket()),null);
             atlasButton(x,top+panelHeight-26,halfW,20,"Участки",Items.GRASS_BLOCK,
-                    ()->KingdomNetwork.CHANNEL.sendToServer(new OpenLandMapFromAtlasPacket()),null);
+                    ()->setLayer(KingdomGraphicAtlasData.Layer.LAND),null);
             atlasButton(x+halfW+4,top+panelHeight-26,w-halfW-4,20,"Меню",Items.BOOK,
                     ()->KingdomNetwork.CHANNEL.sendToServer(new OpenKingdomMapsHubPacket()),null);
+            // Real land actions of the selected parcel. The server resolves every right.
+            atlasButton(x,top+80,halfW,18,"Цена: "+LEASE_PRICES[leasePriceIndex],Items.GOLD_INGOT,
+                    this::cycleLeasePrice,null);
+            atlasButton(x+halfW+4,top+80,w-halfW-4,18,"Аренда",Items.OAK_SIGN,
+                    ()->sendLandAction(ru.projectkingdom.network.AtlasLandActionPacket.LEASE),null);
+            atlasButton(x,top+100,w,18,"Зарезервировать",Items.MAP,
+                    ()->sendLandAction(ru.projectkingdom.network.AtlasLandActionPacket.RESERVE),null);
         }else{
             atlasButton(navX,top+5,navButtonWidth,20,"Меню",Items.BOOK,
                     ()->KingdomNetwork.CHANNEL.sendToServer(new OpenKingdomMapsHubPacket()),null);
@@ -117,6 +124,26 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                              Runnable action,BooleanSupplier chosen){
         addRenderableWidget(new KingdomAtlasSkin.AtlasButton(
                 x,y,w,h,label,icon,action,chosen));
+    }
+    /** Prices the owner may ask for on the map. */
+    private static final long[] LEASE_PRICES={25,50,100,250,500,1000,2500,5000,10000};
+    private int leasePriceIndex=2;
+    private void cycleLeasePrice(){
+        leasePriceIndex=(leasePriceIndex+1)%LEASE_PRICES.length;
+        request();
+    }
+    /** Chunk of the selected cell; the server re-checks every right of that parcel. */
+    private int[] selectedChunk(){
+        if(snapshot==null||selectedCol<0||selectedRow<0)return null;
+        int x=centerX-(KingdomGraphicAtlasData.COLUMNS/2)+selectedCol*snapshot.scale();
+        int z=centerZ-(KingdomGraphicAtlasData.ROWS/2)+selectedRow*snapshot.scale();
+        return new int[]{x,z};
+    }
+    private void sendLandAction(int action){
+        int[] chunk=selectedChunk();
+        if(chunk==null)return;
+        KingdomNetwork.CHANNEL.sendToServer(new ru.projectkingdom.network.AtlasLandActionPacket(
+                action,chunk[0],chunk[1],LEASE_PRICES[leasePriceIndex]));
     }
 
     private void resetCenter() {
@@ -354,7 +381,8 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                         mouseX, mouseY);
             } else {
                 gui.renderTooltip(font, Component.literal("Участок (чанк) " + x + ", " + z
-                        + " | " + terrain + " | " + (tile.town().isEmpty() ? "нет данных о владении" : tile.town())),
+                        + " | " + terrain + " | " + (tile.town().isEmpty() ? "нет данных о владении" : tile.town())
+                        + " | " + tile.statusText()),
                         mouseX, mouseY);
             }
         }
@@ -365,7 +393,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
         int x=gridX+3,y=gridY+3;
         boolean narrow=gridWidth<178;
         int w=narrow?Math.min(gridWidth-6,111):171;
-        gui.fill(x,y,x+w,y+(narrow?25:14),0xD92B241C);
+        gui.fill(x,y,x+w,y+(narrow?37:26),0xD92B241C);
         if(narrow){
             legendLabel(gui,x+4,y+4,0xFF19C9FF,"Вы");
             legendLabel(gui,x+47,y+4,0xFFF0C551,"Фирма");
@@ -375,6 +403,8 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             legendLabel(gui,x+46,y+4,0xFFF0C551,"Фирма");
             legendLabel(gui,x+105,y+4,0xFFCA7569,"Ратуша");
         }
+        legendLabel(gui,x+4,y+(narrow?24:16),0xFFE0A93A,"Резерв");
+        legendLabel(gui,x+63,y+(narrow?24:16),0xFF5FB8FF,"Аренда");
     }
     private void legendLabel(GuiGraphics gui,int x,int y,int color,String label){
         gui.fill(x,y+1,x+7,y+8,0xFF211B16);
@@ -437,6 +467,10 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             shortInfo(gui,terrain,x,y+27,w,MUTED);
             if(tile.enterprises()>0)
                 shortInfo(gui,"Предприятий: "+tile.enterprises(),x,y+40,w,INK);
+            shortInfo(gui,"Статус: "+tile.statusText(),x,y+53,w,INK);
+            int chunkX=centerX-(KingdomGraphicAtlasData.COLUMNS/2)+selectedCol*snapshot.scale();
+            int chunkZ=centerZ-(KingdomGraphicAtlasData.ROWS/2)+selectedRow*snapshot.scale();
+            shortInfo(gui,"Границы: "+(chunkX<<4)+"…"+((chunkX<<4)+15)+" / "+(chunkZ<<4)+"…"+((chunkZ<<4)+15),x,y+66,w,MUTED);
         } else {
             shortInfo(gui,"Выберите область",x,y,w,MUTED);
             shortInfo(gui,"или здание",x,y+13,w,MUTED);
@@ -706,6 +740,21 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                         gui.fill(x+cell-thick,y,x+cell,y+cell,border);
                     if(row==KingdomGraphicAtlasData.ROWS-1||different(tile,snapshot.tile(col,row+1)))
                         gui.fill(x,y+cell-thick,x+cell,y+cell,border);
+                }
+                // Real land status of the registries: purchase reservation and lease.
+                // Corner ticks keep the terrain readable under the marker.
+                if(tile.reserved()||tile.leased()){
+                    int reservedMark=0xFFE0A93A,leasedMark=0xFF5FB8FF;
+                    int inset=cell>=7?1:0;
+                    int size=cell>=7?3:2;
+                    if(tile.reserved()){
+                        gui.fill(x+inset,y+inset,x+inset+size,y+inset+size,reservedMark);
+                        gui.fill(x+cell-inset-size,y+cell-inset-size,x+cell-inset,y+cell-inset,reservedMark);
+                    }
+                    if(tile.leased()){
+                        gui.fill(x+cell-inset-size,y+inset,x+cell-inset,y+inset+size,leasedMark);
+                        gui.fill(x+inset,y+cell-inset-size,x+inset+size,y+cell-inset,leasedMark);
+                    }
                 }
                 // Enterprise markers use their real server-reported coordinates.
                 // The generic yellow square per tile was a misleading duplicate.

@@ -435,8 +435,12 @@ public final class KingdomBankData extends SavedData {
                    : !civics.canAcceptLease(payer.getUUID(),dimension,x,z,now))return false;
         UUID recipient=renewal?contract.landlord():offer.landlord();
         long amount=renewal?contract.paidCopper():offer.priceCopper();
+        var plot=civics.plot(dimension,x,z);
+        UUID townId=plot==null?null:plot.town();
+        // A city plot pays into the city treasury; a private plot pays to the owner.
+        boolean municipal=townId!=null&&civics.townById(townId)!=null;
         long prior=balance(recipient);
-        if(!payableAt(recipient,bank))return false;
+        if(!municipal&&!payableAt(recipient,bank))return false;
         if(amount<=0||amount>1_000_000
                 ||KingdomCurrency.balance(payer)<amount
                 ||prior>Long.MAX_VALUE-amount
@@ -450,12 +454,18 @@ public final class KingdomBankData extends SavedData {
                 throw new IllegalStateException("Bank lease payment compensation failed");
             return false;
         }
-        if(!KingdomAdministrationData.get(payer.getServer()).depositBankReserve(bank,amount))
-            throw new IllegalStateException("Bank lease reserve update failed after payment");
-        accounts.put(recipient,prior+amount);
-        accountHomes.put(recipient,bank);
-        KingdomBankBridge.setPersonal(payer.getServer(),bank,recipient,prior+amount);
-        accounts.remove(recipient);
+        if(municipal){
+            // The rent of a city plot becomes city revenue, not a personal account.
+            if(!civics.creditTownLandRevenue(townId,amount))
+                throw new IllegalStateException("City treasury update failed after lease payment");
+        }else{
+            if(!KingdomAdministrationData.get(payer.getServer()).depositBankReserve(bank,amount))
+                throw new IllegalStateException("Bank lease reserve update failed after payment");
+            accounts.put(recipient,prior+amount);
+            accountHomes.put(recipient,bank);
+            KingdomBankBridge.setPersonal(payer.getServer(),bank,recipient,prior+amount);
+            accounts.remove(recipient);
+        }
         // The lease was paid with real coins, so the journal of Avalon records it.
         ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(payer,
                 ru.projectkingdom.quest.AvalonQuestHooks.Fact.LAND_RENT);
@@ -546,11 +556,26 @@ public final class KingdomBankData extends SavedData {
     }
     public UUID bankTown(ServerPlayer player){
         ServerLevel level=player.serverLevel();BlockPos from=player.blockPosition();KingdomAdministrationData data=KingdomAdministrationData.get(player.getServer());
-        for(var town:KingdomCivicsData.get(player.getServer()).towns()){
-            var binding=data.core(town.id(),AdministrativeKind.BANK);if(binding==null||!binding.dimension().equals(level.dimension().location().toString()))continue;
-            BlockPos pos=BlockPos.of(binding.packedPos());
-            if(pos.distSqr(from)>64||!level.hasChunkAt(pos))continue;
-            if(level.getBlockEntity(pos) instanceof AdministrativeCoreBlockEntity core&&core.bound()&&town.id().equals(core.townId())&&core.kind()==AdministrativeKind.BANK)return town.id();
+        var civics=KingdomCivicsData.get(player.getServer());
+        for(var town:civics.towns()){
+            var binding=data.core(town.id(),AdministrativeKind.BANK);
+            if(binding!=null&&binding.dimension().equals(level.dimension().location().toString())){
+                BlockPos pos=BlockPos.of(binding.packedPos());
+                if(pos.distSqr(from)<=64&&level.hasChunkAt(pos)
+                        &&level.getBlockEntity(pos) instanceof AdministrativeCoreBlockEntity core&&core.bound()
+                        &&town.id().equals(core.townId())&&core.kind()==AdministrativeKind.BANK)return town.id();
+                continue;
+            }
+            // A hamlet keeps its bank inside the town hall.
+            var hall=data.core(town.id(),AdministrativeKind.TOWN_HALL);
+            if(hall==null||!hall.dimension().equals(level.dimension().location().toString()))continue;
+            BlockPos hallPos=BlockPos.of(hall.packedPos());
+            if(hallPos.distSqr(from)>64||!level.hasChunkAt(hallPos))continue;
+            if(!(level.getBlockEntity(hallPos) instanceof AdministrativeCoreBlockEntity core)||!core.bound()
+                    ||!town.id().equals(core.townId())||core.kind()!=AdministrativeKind.TOWN_HALL)continue;
+            var rank=ru.projectkingdom.settlement.KingdomSettlementRanks.get(player.getServer())
+                    .rankOf(player.getServer(),civics,town.id(),level.dimension().location().toString());
+            if(rank==ru.projectkingdom.settlement.KingdomSettlementGrowth.Rank.HAMLET)return town.id();
         }
         return null;
     }

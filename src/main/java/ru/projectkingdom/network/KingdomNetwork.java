@@ -76,6 +76,8 @@ public final class KingdomNetwork {
                 KingdomNpcNeedsPacket::decode,KingdomNpcNeedsPacket::handle);
         CHANNEL.registerMessage(81,LandLeaseRequestPacket.class,LandLeaseRequestPacket::encode,
                 LandLeaseRequestPacket::decode,LandLeaseRequestPacket::handle);
+        CHANNEL.registerMessage(82,AtlasLandActionPacket.class,AtlasLandActionPacket::encode,
+                AtlasLandActionPacket::decode,AtlasLandActionPacket::handle);
     }
 
     public static void sendNpcSpeech(net.minecraft.server.level.ServerPlayer player,NpcSpeechPacket packet){

@@ -39,6 +39,11 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
     private EditBox foodResidents,foodQuantity;
     private Button foodSave,foodBuy,foodRations;
     private String selectedFood;
+    /** Which service section of the town hall is open: 0 finance, 1 storage, 2 lease. */
+    private int serviceSection;
+    private AdministrativeMenuLayout.Tab bankTab,taxTab,warehouseTab,leaseTab;
+    private final List<Button> leaseButtons=new ArrayList<>();
+    private final List<Button> serviceButtons=new ArrayList<>();
     public AdministrativeCoreScreen(AdministrativeCoreMenu menu,Inventory inventory,Component title){
         super(menu,inventory,KingdomFonts.readable(title));imageWidth=AdministrativeMenuLayout.WIDTH;imageHeight=AdministrativeMenuLayout.HEIGHT;
         if(!menu.foodView().notice().isBlank()
@@ -52,8 +57,8 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         var tabs=menu.kind()==AdministrativeKind.TOWN_HALL&&!menu.manager()
                 ?List.of(AdministrativeMenuLayout.Tab.INFO,AdministrativeMenuLayout.Tab.CITIZENS,
                         AdministrativeMenuLayout.Tab.FOOD)
-                :AdministrativeMenuLayout.tabs(menu.kind());
-        var rects=AdministrativeMenuLayout.tabRects(menu.kind());
+                :AdministrativeMenuLayout.tabs(menu.kind(),menu.rankIndex());
+        var rects=AdministrativeMenuLayout.tabRects(tabs);
         for(int i=0;i<tabs.size();i++){
             var tab=tabs.get(i);var rect=rects.get(i);
             tabButtons.add(addRenderableWidget(new ParchmentIconButton(
@@ -81,73 +86,16 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
                                 menu.townId(),AdministrativeKind.TOWN_HALL,AdministrativeActionPacket.PROMOTE_TOWN)))
                         .bounds(leftPos+59,topPos+180,239,19).build());
                 promotion.active=menu.canPromote();
-                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.INFO,promotion,true));
+                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.INFO,promotion,true,0));
             }
         }
         switch(menu.kind()){
-            case TREASURY->{
-                taxAmount=new EditBox(font,leftPos+136,topPos+122,145,18,
-                        KingdomFonts.readable("Сумма в медных"));
-                taxAmount.setMaxLength(7);
-                taxAmount.setFilter(value->value.matches("[0-9]*"));
-                taxAmount.setValue(Long.toString(Math.min(menu.taxDebt(),100)));
-                addRenderableWidget(taxAmount);
-                Button full=addRenderableWidget(Button.builder(KingdomFonts.readable("Оплатить весь долг"),
-                        ignored->sendText("pay_taxes","all"))
-                        .bounds(leftPos+56,topPos+156,123,20).build());
-                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.FINANCE,full,false));
-                Button part=addRenderableWidget(Button.builder(KingdomFonts.readable("Оплатить часть"),
-                        ignored->sendText("pay_taxes",taxAmount.getValue()))
-                        .bounds(leftPos+185,topPos+156,119,20).build());
-                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.FINANCE,part,false));
-            }
-            case BANK->{
-                personalAccountButton=addRenderableWidget(Button.builder(KingdomFonts.readable("Личный счёт"),b->{municipalAccount=false;updateVisibility();})
-                        .bounds(leftPos+58,topPos+80,118,19).build());
-                if(menu.manager())municipalAccountButton=addRenderableWidget(Button.builder(KingdomFonts.readable("Счёт поселения"),b->{municipalAccount=true;updateVisibility();})
-                        .bounds(leftPos+182,topPos+80,122,19).build());
-                bankAmount=new EditBox(font,leftPos+150,topPos+135,132,18,KingdomFonts.readable("Сумма"));
-                bankAmount.setMaxLength(7);
-                bankAmount.setFilter(value->value.matches("[0-9]*"));
-                bankAmount.setValue("100");
-                addRenderableWidget(bankAmount);
-                Button deposit=addRenderableWidget(Button.builder(KingdomFonts.readable("Внести"),
-                    ignored->sendText(municipalAccount?"bank_town_deposit":"bank_deposit",bankAmount.getValue()))
-                    .bounds(leftPos+58,topPos+158,108,20).build());
-                Button withdraw=addRenderableWidget(Button.builder(KingdomFonts.readable("Снять"),
-                    ignored->sendText(municipalAccount?"bank_town_withdraw":"bank_withdraw",bankAmount.getValue()))
-                    .bounds(leftPos+180,topPos+158,108,20).build());
-                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.FINANCE,deposit,false));
-                actionButtons.add(new ActionButton(AdministrativeMenuLayout.Tab.FINANCE,withdraw,false));
-                if(menu.manager()){
-                    bankDonate=addRenderableWidget(Button.builder(KingdomFonts.readable("Из личного — поселению"),
-                            ignored->sendText("bank_to_town",bankAmount.getValue()))
-                            .bounds(leftPos+58,topPos+181,246,18).build());
-                    bankClaimFree=addRenderableWidget(Button.builder(KingdomFonts.readable("Свободные монеты сейфа — поселению"),
-                            ignored->sendText("bank_vault_to_town",bankAmount.getValue()))
-                            .bounds(leftPos+58,topPos+201,246,17).build());
-                }
-                addAction("Отметить комнату хранилища",AdministrativeMenuLayout.Tab.INFO,
-                    AdministrativeActionPacket.BIND_BANK,58,143,246,true);
-                addAction("Перенести монеты старой казны",AdministrativeMenuLayout.Tab.INFO,
-                    AdministrativeActionPacket.CONSOLIDATE_BANK,58,165,246,true);
-                addAction("Сверить старые остатки (пустой сейф)",AdministrativeMenuLayout.Tab.INFO,
-                    AdministrativeActionPacket.RECONCILE_BANK,58,187,246,true);
-            }
-            case CENTRAL_WAREHOUSE->{
-                warehouseBack=addRenderableWidget(Button.builder(KingdomFonts.readable("◀"),ignored->{
-                    warehousePage=Math.max(0,warehousePage-1);updateVisibility();
-                }).bounds(leftPos+251,topPos+85,24,17).build());
-                warehouseForward=addRenderableWidget(Button.builder(KingdomFonts.readable("▶"),ignored->{
-                    warehousePage++;updateVisibility();
-                }).bounds(leftPos+279,topPos+85,24,17).build());
-                addAction("Новая обычная комната",AdministrativeMenuLayout.Tab.STORAGE,
-                    AdministrativeActionPacket.WAREHOUSE_ROOM_GENERAL,54,126,250,true);
-                addAction("Новая продовольственная",AdministrativeMenuLayout.Tab.STORAGE,
-                    AdministrativeActionPacket.WAREHOUSE_ROOM_FOOD,54,151,250,true);
-                addAction("Новая холодильная камера",AdministrativeMenuLayout.Tab.STORAGE,
-                    AdministrativeActionPacket.WAREHOUSE_ROOM_COLD,54,176,250,true);
-            }
+            case TREASURY->{initTaxControls(AdministrativeMenuLayout.Tab.FINANCE);
+                initLeaseControls(AdministrativeMenuLayout.Tab.LEASE);}
+            case BANK->{initBankControls(AdministrativeMenuLayout.Tab.FINANCE);
+                initLeaseControls(AdministrativeMenuLayout.Tab.LEASE);}
+            case CENTRAL_WAREHOUSE->initWarehouseControls(AdministrativeMenuLayout.Tab.STORAGE);
+            case TOWN_HALL->{if(menu.hallServices())initHallServices();}
             case CITY_MARKET->addAction("Добавить склад рынка",AdministrativeMenuLayout.Tab.TRADE,AdministrativeActionPacket.BIND_MARKET,78,146,190,true);
             case PRISON->addAction("Добавить камеру",AdministrativeMenuLayout.Tab.CELLS,AdministrativeActionPacket.BIND_PRISON_CELL,78,146,190,true);
             default->{}
@@ -157,8 +105,109 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
             initFoodControls();
         updateVisibility();
     }
-    private void initFoodControls() {
-        String[] labels={"Запасы","Предложения","Доставки"};
+    /** A hamlet keeps the bank, the treasury and the warehouse inside the town hall. */
+    private void initHallServices(){
+        AdministrativeMenuLayout.Tab tab=AdministrativeMenuLayout.Tab.SERVICES;
+        serviceButtons.add(addRenderableWidget(Button.builder(KingdomFonts.readable("Финансы"),
+                ignored->{serviceSection=0;updateVisibility();})
+                .bounds(leftPos+56,topPos+64,80,18).build()));
+        serviceButtons.add(addRenderableWidget(Button.builder(KingdomFonts.readable("Склад"),
+                ignored->{serviceSection=1;updateVisibility();})
+                .bounds(leftPos+140,topPos+64,80,18).build()));
+        serviceButtons.add(addRenderableWidget(Button.builder(KingdomFonts.readable("Аренда"),
+                ignored->{serviceSection=2;updateVisibility();})
+                .bounds(leftPos+224,topPos+64,80,18).build()));
+        initTaxControls(tab);
+        initBankControls(tab);
+        initWarehouseControls(tab);
+        initLeaseControls(tab);
+    }
+    private void initTaxControls(AdministrativeMenuLayout.Tab tab){
+        taxTab=tab;
+        taxAmount=new EditBox(font,leftPos+136,topPos+120,145,18,
+                KingdomFonts.readable("Сумма в медных"));
+        taxAmount.setMaxLength(7);
+        taxAmount.setFilter(value->value.matches("[0-9]*"));
+        taxAmount.setValue(Long.toString(Math.min(menu.taxDebt(),100)));
+        addRenderableWidget(taxAmount);
+        Button full=addRenderableWidget(Button.builder(KingdomFonts.readable("Оплатить весь долг"),
+                ignored->sendText("pay_taxes","all"))
+                .bounds(leftPos+56,topPos+146,123,20).build());
+        actionButtons.add(new ActionButton(tab,full,false,1));
+        Button part=addRenderableWidget(Button.builder(KingdomFonts.readable("Оплатить часть"),
+                ignored->sendText("pay_taxes",taxAmount.getValue()))
+                .bounds(leftPos+185,topPos+146,119,20).build());
+        actionButtons.add(new ActionButton(tab,part,false,1));
+    }
+    private void initBankControls(AdministrativeMenuLayout.Tab tab){
+        bankTab=tab;
+        personalAccountButton=addRenderableWidget(Button.builder(KingdomFonts.readable("Личный счёт"),b->{municipalAccount=false;updateVisibility();})
+                .bounds(leftPos+58,topPos+96,118,19).build());
+        if(menu.manager())municipalAccountButton=addRenderableWidget(Button.builder(KingdomFonts.readable("Счёт поселения"),b->{municipalAccount=true;updateVisibility();})
+                .bounds(leftPos+182,topPos+96,122,19).build());
+        bankAmount=new EditBox(font,leftPos+150,topPos+120,132,18,KingdomFonts.readable("Сумма"));
+        bankAmount.setMaxLength(7);
+        bankAmount.setFilter(value->value.matches("[0-9]*"));
+        bankAmount.setValue("100");
+        addRenderableWidget(bankAmount);
+        Button deposit=addRenderableWidget(Button.builder(KingdomFonts.readable("Внести"),
+                ignored->sendText(municipalAccount?"bank_town_deposit":"bank_deposit",bankAmount.getValue()))
+                .bounds(leftPos+58,topPos+142,108,20).build());
+        Button withdraw=addRenderableWidget(Button.builder(KingdomFonts.readable("Снять"),
+                ignored->sendText(municipalAccount?"bank_town_withdraw":"bank_withdraw",bankAmount.getValue()))
+                .bounds(leftPos+180,topPos+142,108,20).build());
+        actionButtons.add(new ActionButton(tab,deposit,false,1));
+        actionButtons.add(new ActionButton(tab,withdraw,false,1));
+        if(menu.manager()){
+            bankDonate=addRenderableWidget(Button.builder(KingdomFonts.readable("Из личного — поселению"),
+                    ignored->sendText("bank_to_town",bankAmount.getValue()))
+                    .bounds(leftPos+58,topPos+165,246,18).build());
+            bankClaimFree=addRenderableWidget(Button.builder(KingdomFonts.readable("Свободные монеты сейфа — поселению"),
+                    ignored->sendText("bank_vault_to_town",bankAmount.getValue()))
+                    .bounds(leftPos+58,topPos+187,246,17).build());
+        }
+        if(menu.kind()==AdministrativeKind.BANK){
+            addAction("Отметить комнату хранилища",AdministrativeMenuLayout.Tab.INFO,
+                AdministrativeActionPacket.BIND_BANK,58,143,246,true);
+            addAction("Перенести монеты старой казны",AdministrativeMenuLayout.Tab.INFO,
+                AdministrativeActionPacket.CONSOLIDATE_BANK,58,165,246,true);
+            addAction("Сверить старые остатки (пустой сейф)",AdministrativeMenuLayout.Tab.INFO,
+                AdministrativeActionPacket.RECONCILE_BANK,58,187,246,true);
+        }else{
+            addAction("Отметить комнату хранилища",AdministrativeMenuLayout.Tab.INFO,
+                AdministrativeActionPacket.BIND_BANK,58,143,246,true);
+            addAction("Перенести монеты старой казны",AdministrativeMenuLayout.Tab.INFO,
+                AdministrativeActionPacket.CONSOLIDATE_BANK,58,165,246,true);
+        }
+    }
+    private void initWarehouseControls(AdministrativeMenuLayout.Tab tab){
+        warehouseTab=tab;
+        warehouseBack=addRenderableWidget(Button.builder(KingdomFonts.readable("◀"),ignored->{
+            warehousePage=Math.max(0,warehousePage-1);updateVisibility();
+        }).bounds(leftPos+251,topPos+96,24,17).build());
+        warehouseForward=addRenderableWidget(Button.builder(KingdomFonts.readable("▶"),ignored->{
+            warehousePage++;updateVisibility();
+        }).bounds(leftPos+279,topPos+96,24,17).build());
+        addAction("Новая обычная комната",tab,
+            AdministrativeActionPacket.WAREHOUSE_ROOM_GENERAL,54,124,250,true,2);
+        addAction("Новая продовольственная",tab,
+            AdministrativeActionPacket.WAREHOUSE_ROOM_FOOD,54,149,250,true,2);
+        addAction("Новая холодильная камера",tab,
+            AdministrativeActionPacket.WAREHOUSE_ROOM_COLD,54,174,250,true,2);
+    }
+    private void initLeaseControls(AdministrativeMenuLayout.Tab tab){
+        leaseTab=tab;
+        int rows=Math.min(menu.leaseRows().size(),6);
+        for(int i=0;i<rows;i++){
+            final var row=menu.leaseRows().get(i);
+            Button button=addRenderableWidget(Button.builder(KingdomFonts.readable(
+                            (row.renewal()?"Продлить: ":"Оплатить: ")+row.label()),
+                    ignored->sendText("lease_pay",row.dimension()+"|"+row.x()+"|"+row.z()+"|"+row.renewal()))
+                    .bounds(leftPos+54,topPos+96+i*19,250,18).build());
+            leaseButtons.add(button);
+        }
+    }
+    private void initFoodControls() {        String[] labels={"Запасы","Предложения","Доставки"};
         for(int i=0;i<labels.length;i++) {
             final int page=i;
             Button button=addRenderableWidget(Button.builder(KingdomFonts.readable(labels[i]),
@@ -286,10 +335,23 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
     private void addAction(String label,AdministrativeMenuLayout.Tab tab,int action,int x,int y,int width,boolean managerOnly){
         Button button=addRenderableWidget(Button.builder(KingdomFonts.readable(label),ignored->KingdomNetwork.CHANNEL.sendToServer(
                 new AdministrativeActionPacket(menu.townId(),menu.kind(),action))).bounds(leftPos+x,topPos+y,width,20).build());
-        actionButtons.add(new ActionButton(tab,button,managerOnly));
+        actionButtons.add(new ActionButton(tab,button,managerOnly,0));
+    }
+    private void addAction(String label,AdministrativeMenuLayout.Tab tab,int action,int x,int y,int width,boolean managerOnly,int section){
+        Button button=addRenderableWidget(Button.builder(KingdomFonts.readable(label),ignored->KingdomNetwork.CHANNEL.sendToServer(
+                new AdministrativeActionPacket(menu.townId(),menu.kind(),action))).bounds(leftPos+x,topPos+y,width,20).build());
+        actionButtons.add(new ActionButton(tab,button,managerOnly,section));
+    }
+    /** The town hall keeps its services in one tab with switchable sections. */
+    private boolean visibleInTab(AdministrativeMenuLayout.Tab tab,int section){
+        if(tab==null||selected!=tab)return false;
+        if(tab!=AdministrativeMenuLayout.Tab.SERVICES)return true;
+        return section==serviceSection+1;
     }
     private void updateVisibility(){
-        for(ActionButton entry:actionButtons)entry.button.visible=entry.tab==selected&&(!entry.managerOnly||menu.manager());
+        for(ActionButton entry:actionButtons)entry.button.visible=entry.tab==selected&&(!entry.managerOnly||menu.manager())
+                &&(entry.tab!=AdministrativeMenuLayout.Tab.SERVICES||entry.section()==serviceSection+1);
+        for(Button b:serviceButtons)b.visible=selected==AdministrativeMenuLayout.Tab.SERVICES;
         boolean food=selected==AdministrativeMenuLayout.Tab.FOOD&&menu.member();
         for(Button b:foodTabs)b.visible=food;
         if(foodReload!=null)foodReload.visible=food;
@@ -304,9 +366,9 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
 
         for(AbstractWidget widget:roleControls)widget.visible=selected==AdministrativeMenuLayout.Tab.OFFICES&&menu.manager();
         if(officeCategory!=null)syncOfficePicker();
-        if(taxAmount!=null)taxAmount.setVisible(selected==AdministrativeMenuLayout.Tab.FINANCE);
-        if(bankAmount!=null)bankAmount.setVisible(selected==AdministrativeMenuLayout.Tab.FINANCE);
-        boolean bankFinance=selected==AdministrativeMenuLayout.Tab.FINANCE&&menu.kind()==AdministrativeKind.BANK;
+        if(taxAmount!=null)taxAmount.setVisible(visibleInTab(taxTab,1));
+        if(bankAmount!=null)bankAmount.setVisible(visibleInTab(bankTab,1));
+        boolean bankFinance=visibleInTab(bankTab,1);
         if(personalAccountButton!=null){personalAccountButton.visible=bankFinance;personalAccountButton.active=municipalAccount;}
         if(municipalAccountButton!=null){municipalAccountButton.visible=bankFinance;municipalAccountButton.active=!municipalAccount;}
         if(bankDonate!=null){bankDonate.visible=bankFinance;bankDonate.active=menu.bankAccount()>0;}
@@ -315,10 +377,12 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         if(landPayButton!=null)landPayButton.visible=selected==AdministrativeMenuLayout.Tab.CITIZENS;
         int pages=Math.max(1,(menu.warehouseRooms().size()+1)/2);
         warehousePage=Math.max(0,Math.min(warehousePage,pages-1));
-        if(warehouseBack!=null){warehouseBack.visible=selected==AdministrativeMenuLayout.Tab.STORAGE;
+        if(warehouseBack!=null){warehouseBack.visible=visibleInTab(warehouseTab,2);
             warehouseBack.active=warehousePage>0;}
-        if(warehouseForward!=null){warehouseForward.visible=selected==AdministrativeMenuLayout.Tab.STORAGE;
+        if(warehouseForward!=null){warehouseForward.visible=visibleInTab(warehouseTab,2);
             warehouseForward.active=warehousePage+1<pages;}
+        boolean leaseVisible=visibleInTab(leaseTab,3);
+        for(Button b:leaseButtons)b.visible=leaseVisible;
     }
     @Override protected void renderBg(GuiGraphics g,float partial,int mouseX,int mouseY){
         g.fill(leftPos+36,topPos+4,leftPos+imageWidth-4,topPos+imageHeight-4,EDGE);
@@ -383,8 +447,7 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
                 }else placeholder(g,"Физические резервы и обязательства",90);
             }
             case STORAGE->{
-                if(menu.kind()==AdministrativeKind.CENTRAL_WAREHOUSE){
-                    line(g,"Комнат: "+menu.warehouseRooms().size()+" | стр. "+(warehousePage+1),58,84,MUTED);
+                if(menu.kind()==AdministrativeKind.CENTRAL_WAREHOUSE){                    line(g,"Комнат: "+menu.warehouseRooms().size()+" | стр. "+(warehousePage+1),58,84,MUTED);
                     for(int i=0;i<2;i++){
                         int index=warehousePage*2+i;
                         if(index<menu.warehouseRooms().size()){
@@ -397,6 +460,8 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
                     if(menu.warehouseRooms().isEmpty())line(g,"Построй комнату и отметь два угла.",58,105,MUTED);
                 }else placeholder(g,"Привязанные реальные контейнеры",90);
             }
+            case SERVICES->renderServices(g);
+            case LEASE->renderLease(g);
             case FOOD->renderFood(g);
             case TRADE->placeholder(g,"Торговые места и заказы",90);
             case LAND->renderRows(g,"Участки, продажа и аренда",menu.pageRows());
@@ -409,8 +474,53 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         if(selected!=AdministrativeMenuLayout.Tab.FOOD)
             line(g,menu.manager()?"Права управления подтверждены сервером.":"Доступен разрешённый просмотр.",58,204,MUTED);
     }
-    private void renderFood(GuiGraphics g){
-        if(!menu.member()){line(g,"Доступно только гражданам этого города.",58,110,ACCENT);return;}
+    /** The services a hamlet keeps inside its town hall. */
+    private void renderServices(GuiGraphics g){
+        if(!menu.hallServices()){
+            line(g,"Банк, казначейство и склад вынесены в отдельные здания.",58,103,INK);
+            line(g,"Отдельные службы доступны с уровня «Деревня».",58,124,MUTED);
+            return;
+        }
+        switch(serviceSection){
+            case 0->{
+                line(g,(municipalAccount?"Поселение: "+menu.municipalAccount():"Личные деньги: "+menu.bankAccount())+" мед.",58,103,INK);
+                if(menu.manager())line(g,(municipalAccount?"Личный счёт: "+menu.bankAccount():"Счёт поселения: "+menu.municipalAccount())+" мед.",58,115,MUTED);
+                line(g,"Личный кошелёк: "+menu.walletCoins()+" мед.",58,127,MUTED);
+                line(g,"Ваш долг городу: "+menu.taxDebt()+" медных",58,139,MUTED);
+                line(g,"Сумма:",58,151,MUTED);
+            }
+            case 1->{
+                line(g,"Комнат: "+menu.warehouseRooms().size()+" | стр. "+(warehousePage+1),58,103,MUTED);
+                for(int i=0;i<2;i++){
+                    int index=warehousePage*2+i;
+                    if(index<menu.warehouseRooms().size())
+                        line(g,font.plainSubstrByWidth(menu.warehouseRooms().get(index),258),58,125+i*14,MUTED);
+                }
+                if(menu.warehouseRooms().isEmpty())line(g,"Построй комнату и отметь два угла.",58,125,MUTED);
+            }
+            default->{
+                line(g,"Участков в аренде и на продлении: "+menu.leaseRows().size(),58,103,INK);
+                int i=0;
+                for(var row:menu.leaseRows()){
+                    if(i>=5)break;
+                    line(g,font.plainSubstrByWidth(row.label(),258),58,125+i*15,MUTED);i++;
+                }
+                if(i==0)line(g,"Нет участков в аренде и на продлении.",58,125,MUTED);
+                line(g,"Оплата и продление — в банке, деньги идут в городскую казну.",58,196,MUTED);
+            }
+        }
+    }
+    private void renderLease(GuiGraphics g){
+        line(g,"Оплата и продление аренды участков города",58,86,MUTED);
+        line(g,"Деньги поступают в городскую казну.",58,103,INK);
+        int i=0;
+        for(var row:menu.leaseRows()){
+            if(i>=6)break;
+            line(g,font.plainSubstrByWidth(row.label(),258),58,125+i*15,MUTED);i++;
+        }
+        if(i==0)line(g,"Нет участков в аренде и на продлении.",58,125,MUTED);
+    }
+    private void renderFood(GuiGraphics g){        if(!menu.member()){line(g,"Доступно только гражданам этого города.",58,110,ACCENT);return;}
         var v=menu.foodView();
         if(foodPage==0){
             if(!v.configured()){
@@ -466,7 +576,9 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         case INFO -> Items.BOOK;
         case CITIZENS -> Items.VILLAGER_SPAWN_EGG;
         case OFFICES -> Items.WRITABLE_BOOK;
+        case SERVICES -> Items.EMERALD;
         case FINANCE -> Items.GOLD_INGOT;
+        case LEASE -> Items.OAK_SIGN;
         case STORAGE -> Items.CHEST;
         case FOOD -> Items.BREAD;
         case TRADE -> Items.EMERALD;
@@ -478,8 +590,9 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         case SETTINGS -> Items.COMPARATOR;
     };}
     private static String title(AdministrativeMenuLayout.Tab tab){return switch(tab){
-        case INFO->"Сведения";case CITIZENS->"Граждане";case OFFICES->"Должности";case FINANCE->"Финансы";case STORAGE->"Склад";case FOOD->"Продовольствие";
+        case INFO->"Сведения";case CITIZENS->"Граждане";case OFFICES->"Должности";case SERVICES->"Службы";
+        case FINANCE->"Финансы";case LEASE->"Аренда";case STORAGE->"Склад";case FOOD->"Продовольствие";
         case TRADE->"Рынок";case LAND->"Земля";case CASES->"Дела";case CELLS->"Камеры";case GUARDS->"Стража";case LOG->"Журнал";case SETTINGS->"Настройки";};}
-    private record ActionButton(AdministrativeMenuLayout.Tab tab,Button button,boolean managerOnly){}
+    private record ActionButton(AdministrativeMenuLayout.Tab tab,Button button,boolean managerOnly,int section){}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial){renderBackground(g);super.render(g,mouseX,mouseY,partial);renderTooltip(g,mouseX,mouseY);}
 }

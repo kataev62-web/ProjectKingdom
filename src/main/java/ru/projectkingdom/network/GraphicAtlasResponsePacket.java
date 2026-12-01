@@ -40,6 +40,8 @@ public record GraphicAtlasResponsePacket(KingdomGraphicAtlasData.Snapshot snapsh
             buf.writeUtf(cell.business(), 72);
             buf.writeByte(cell.terrain());
             buf.writeShort(cell.elevation());
+            buf.writeBoolean(cell.reserved());
+            buf.writeBoolean(cell.leased());
         }
         // Registry-based buildings and businesses are sparse and bounded.
         buf.writeVarInt(view.markers().size());
@@ -83,10 +85,12 @@ public record GraphicAtlasResponsePacket(KingdomGraphicAtlasData.Snapshot snapsh
             String town = buf.readUtf(72), nation = buf.readUtf(72), business = buf.readUtf(72);
             int terrain = buf.readUnsignedByte();
             int elevation = buf.readShort();
+            boolean reserved = buf.readBoolean(), leased = buf.readBoolean();
             if (claims < 0 || businesses < 0 || terrain >= ru.projectkingdom.map.KingdomAtlasTerrain.Type.values().length)
                 throw new IllegalArgumentException("Invalid atlas tile data");
             cells.set(index, new KingdomGraphicAtlasData.Tile(claims, own, mixed, planned,
-                    townColor, nationColor, businesses, town, nation, business, terrain, elevation));
+                    townColor, nationColor, businesses, town, nation, business, terrain, elevation,
+                    reserved, leased));
         }
         int markerCount = buf.readVarInt();
         if (markerCount < 0 || markerCount > ru.projectkingdom.map.KingdomAtlasInfrastructure.MAX_MARKERS)
