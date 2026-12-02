@@ -103,12 +103,14 @@ public final class KingdomMineLayerWork {
                 }
                 BlockState state = level.getBlockState(target);
                 if (cleared(area, layer, target, state)) continue;
-                if(!KingdomMineTunnelWork.reservations(level).acquire(worker.dimension,mine,target,worker.entityId,level.getGameTime()))continue;
                 BlockPos approach = approach(level, npc, target, cell.approach());
                 if (approach == null) {
                     status(level, worker, "Нет безопасного места для добычи: " + target.toShortString());
-                    return false;
+                    // Do not block the rest of the same layer on one inaccessible cell.
+                    // The layer completion check below still prevents skipping it.
+                    continue;
                 }
+                if(!KingdomMineTunnelWork.reservations(level).acquire(worker.dimension,mine,target,worker.entityId,level.getGameTime()))continue;
                 // An open vertical cut is not a roofed gallery. Never call the
                 // tunnel support builder here. Native TFC break/collapse events
                 // still run in KingdomActionEngine; closed roofs fail closed.
@@ -172,7 +174,7 @@ public final class KingdomMineLayerWork {
             // Native callbacks may change an earlier cell (e.g. falling debris).
             // Re-read all positions before committing the downward transition.
             if (!complete(area, layer, level::getBlockState)) {
-                status(level, worker, "Проверяет оставшиеся блоки текущего слоя");
+                status(level, worker, "Слой не закончен: нет доступной позиции для оставшихся блоков");
                 return false;
             }
             // The surface cap needs no ladder: its supporting side wall may
@@ -304,8 +306,9 @@ public final class KingdomMineLayerWork {
                 })
                 // Stable candidate order keeps an in-progress emergency
                 // frame identical while the miner visits the supply depot.
+                .sorted(java.util.Comparator.comparingDouble(at -> npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
                 .filter(at -> npc.distanceToSqr(at.getX()+.5, at.getY(), at.getZ()+.5) <= REACH_SQR
-                        || npc.getNavigation().createPath(at, 0) != null)
+                        || KingdomActionEngine.reaches(npc.getNavigation().createPath(at, 0),at))
                 .findFirst().orElse(null);
     }
 
