@@ -49,6 +49,19 @@ public final class KingdomMineStructurePlan {
         return depth==maxDepth?depth:depth+2;
     }
 
+    /** Surface rim OUTSIDE the excavation; leave the western ladder entrance open. */
+    public static List<BlockPos> surfaceRim(KingdomMineSettings.Shaft area){
+        if(area==null)return List.of();
+        var result=new ArrayList<BlockPos>();
+        for(int x=area.minX()-1;x<=area.maxX()+1;x++)
+            for(int z=area.minZ()-1;z<=area.maxZ()+1;z++){
+                if(x>=area.minX()&&x<=area.maxX()&&z>=area.minZ()&&z<=area.maxZ())continue;
+                if(x==area.minX()-1 && (z==area.maxZ()||z==area.maxZ()-1))continue;
+                result.add(new BlockPos(x,area.surfaceY(),z));
+            }
+        return List.copyOf(result);
+    }
+
     public static boolean requiresLadder(int depth){
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL&&depth%2==0;
     }

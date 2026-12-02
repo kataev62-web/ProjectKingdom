@@ -73,6 +73,16 @@ public final class KingdomMineTunnelWork {
                         status(level,worker,"Крепление тоннеля: "+support);return support==KingdomMineSupportBuilder.Result.PLACED;
                     }
                 }
+                var lighting=KingdomMineMaintenance.lightGallery(level,npc,worker,route,distance);
+                if(lighting!=KingdomMineMaintenance.Result.READY){
+                    status(level,worker,switch(lighting){
+                        case PLACED -> "Устанавливает факел на стене тоннеля";
+                        case NO_SUPPLIES -> "Нужны факелы на складе сырья";
+                        case WALKING_TO_SITE,WALKING_TO_SUPPLIES -> "Идёт освещать тоннель";
+                        default -> "Нет доступной стены для факела";
+                    });
+                    return lighting==KingdomMineMaintenance.Result.PLACED;
+                }
                 settings.advanceTunnel(mine,route.id(),distance);
                 return false;
             }

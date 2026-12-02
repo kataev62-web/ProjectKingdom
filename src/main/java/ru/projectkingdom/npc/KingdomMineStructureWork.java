@@ -49,6 +49,10 @@ public final class KingdomMineStructureWork {
     }
     private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   boolean ladder){
+        return acquire(level,npc,w,stack->available(stack,ladder));
+    }
+    private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
+                                  java.util.function.Predicate<ItemStack> accepts){
         if(w.employer==null||!w.hasSource)return Result.NEED_MATERIAL;
         BlockPos depot=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(depot)
@@ -58,7 +62,7 @@ public final class KingdomMineStructureWork {
         if(c==null)return Result.NEED_MATERIAL;
         int slot=-1;
         for(int i=0;i<c.getContainerSize();i++)
-            if(available(c.getItem(i),ladder)
+            if(accepts.test(c.getItem(i))
                 &&c.canTakeItem(c,i,c.getItem(i))){slot=i;break;}
         if(slot<0)return Result.NEED_MATERIAL;
         if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>6.25){
@@ -260,6 +264,41 @@ public final class KingdomMineStructureWork {
         KingdomNpcData.get(level.getServer()).setDirty();
         return Result.BUILT;
     }
+    public static boolean isFence(BlockState state){
+        return state.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
+            ||state.getBlock() instanceof net.minecraft.world.level.block.FenceBlock
+                &&!state.is(Blocks.NETHER_BRICK_FENCE);
+    }
+    private static boolean fenceItem(ItemStack stack){
+        return !stack.isEmpty()&&stack.getItem() instanceof BlockItem item
+            &&isFence(item.getBlock().defaultBlockState());
+    }
+    public static Result fenceAt(ServerLevel level,Villager npc,KingdomNpcData.Worker w,BlockPos at){
+        lastReason="";
+        if(!authorized(level,at,w)||!level.hasChunkAt(at.below())){
+            lastReason="нет прав или загруженного участка для ограждения";return Result.UNSAFE;
+        }
+        if(isFence(level.getBlockState(at)))return Result.READY;
+        if(!level.getBlockState(at).isAir()||!level.getFluidState(at).isEmpty()
+            ||!isDeckBlock(level.getBlockState(at.below()))){
+            lastReason="нет свободного деревянного основания ограждения "+at.toShortString();
+            return Result.UNSAFE;
+        }
+        ItemStack stock=ItemStack.EMPTY;
+        for(ItemStack stack:w.fieldInventory)if(fenceItem(stack)){stock=stack;break;}
+        if(stock.isEmpty())return acquire(level,npc,w,KingdomMineStructureWork::fenceItem);
+        Result access=approachDeck(level,npc,at);
+        if(access!=Result.READY)return access;
+        var placed=KingdomActionEngine.placeBlock(level,npc,w,at,stock,Direction.DOWN);
+        if(!placed.done()||!isFence(level.getBlockState(at))){
+            lastReason=placed.message()+" ("+at.toShortString()+")";
+            return placed.status()==KingdomActionEngine.Status.MOVING?Result.WALKING:Result.UNSAFE;
+        }
+        if(stock.isEmpty())w.fieldInventory.remove(stock);
+        KingdomNpcData.get(level.getServer()).setDirty();
+        return Result.BUILT;
+    }
+
     public static Result ladderAt(ServerLevel level,Villager npc,
             KingdomNpcData.Worker worker,KingdomMineSettings.Shaft area,
             BlockPos landing) {

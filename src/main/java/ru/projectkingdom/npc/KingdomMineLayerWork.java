@@ -241,6 +241,34 @@ public final class KingdomMineLayerWork {
                     }
                 }
             }
+            if(KingdomMineStructurePlan.deckDueAt(layer,maxDepth)==KingdomMineSettings.LEVEL_INTERVAL){
+                for(BlockPos rim:KingdomMineStructurePlan.surfaceRim(area)){
+                    var result=KingdomMineStructureWork.plankAt(level,npc,worker,area,rim);
+                    if(result!=KingdomMineStructureWork.Result.READY){
+                        status(level,worker,result==KingdomMineStructureWork.Result.BUILT
+                            ?"Обустраивает деревянный край входа"
+                            :result==KingdomMineStructureWork.Result.NEED_MATERIAL
+                                ?"Нужны доски для входа"
+                                :result==KingdomMineStructureWork.Result.WALKING
+                                    ?"Идёт строить вход"
+                                    :"Вход: "+KingdomMineStructureWork.lastReason());
+                        return result==KingdomMineStructureWork.Result.BUILT;
+                    }
+                }
+                for(BlockPos rim:KingdomMineStructurePlan.surfaceRim(area)){
+                    var result=KingdomMineStructureWork.fenceAt(level,npc,worker,rim.above());
+                    if(result!=KingdomMineStructureWork.Result.READY){
+                        status(level,worker,result==KingdomMineStructureWork.Result.BUILT
+                            ?"Устанавливает ограждение входа"
+                            :result==KingdomMineStructureWork.Result.NEED_MATERIAL
+                                ?"Нужен деревянный забор на складе сырья"
+                                :result==KingdomMineStructureWork.Result.WALKING
+                                    ?"Идёт устанавливать ограждение"
+                                    :"Ограждение: "+KingdomMineStructureWork.lastReason());
+                        return result==KingdomMineStructureWork.Result.BUILT;
+                    }
+                }
+            }
             settings.advanceShaftLayer(mine,layer+1);
             if(layer<maxDepth)return false;
         }

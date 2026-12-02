@@ -142,6 +142,12 @@ public final class AutonomousMineProbe {
                     require(KingdomMineStructureWork.isDeckBlock(level.getBlockState(pos)),
                         "native deck missing at "+pos);
                 require(ladderPlaced(),"real continuous ladder to first horizon");
+                for(var pos:KingdomMineStructurePlan.surfaceRim(SHAFT)){
+                    require(KingdomMineStructureWork.isDeckBlock(level.getBlockState(pos)),
+                        "native entrance rim missing at "+pos);
+                    require(KingdomMineStructureWork.isFence(level.getBlockState(pos.above())),
+                        "native entrance fence missing at "+pos.above());
+                }
                 if (ROCK) {
                     require(resumed && secondLayer > resumeSecond && delivered > resumeDelivered,
                             "production cuts and physical delivery continue after full JVM restart");
@@ -205,6 +211,8 @@ public final class AutonomousMineProbe {
         raw.setItem(3, new ItemStack(Items.OAK_PLANKS, 64));
         raw.setItem(4, item("tfc:wood/support/oak", 32));
         raw.setItem(5, new ItemStack(Items.TORCH, 32));
+        raw.setItem(6, new ItemStack(Items.OAK_PLANKS, 64));
+        raw.setItem(7, new ItemStack(Items.OAK_FENCE, 64));
         raw.setChanged();
         var land = KingdomTerritories.get(server);
         require(land.register(level, RAW, OWNER, "raw"), "raw storage authorized");

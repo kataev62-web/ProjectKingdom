@@ -128,4 +128,15 @@ class KingdomMineStructureWorkTest {
         assertEquals(1,KingdomActionEngine.miningTicks(false,21,20));
         assertEquals(1,KingdomActionEngine.miningTicks(false,100,20));
     }
+
+    @Test void woodenRimNeverOccupiesShaftOrClosesLadderEntrance(){
+        var area=shaft();
+        var rim=KingdomMineStructurePlan.surfaceRim(area);
+        assertEquals(30,rim.size());
+        assertEquals(rim.size(),new java.util.HashSet<>(rim).size());
+        assertFalse(rim.contains(KingdomMineCentralShaftPlan.entrance(area)));
+        assertFalse(rim.contains(KingdomMineCentralShaftPlan.entrance(area).north()));
+        assertTrue(rim.stream().noneMatch(area::contains));
+        assertTrue(KingdomMineStructureWork.isFence(Blocks.OAK_FENCE.defaultBlockState()));
+    }
 }
