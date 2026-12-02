@@ -202,13 +202,17 @@ public final class KingdomMineLayerWork {
                                 ? "Нужен инструмент для стены лестницы"
                                 : "Спуск без лестницы: "
                                     + KingdomMineStructureWork.lastReason());
-                    // The excavation continues without the ladder: the next
-                    // layer is dug and the ladder is tried again.
-                    if (pauses(ladder)) return false;
+                    // A finished layer cannot advance until the physical
+                    // descent is installed. Never strand the miner below it.
+                    return false;
                 }
-                // The deck of planks gives the miner a solid floor at the descent.
-                BlockPos deck = descent.east();
-                if (KingdomMineStructurePlan.isLevel(layer) && level.hasChunkAt(deck)) {
+                // Form a real walkable perimeter at each completed horizon.
+                // Leave the central opening and ladder column unobstructed.
+                for (BlockPos deck : KingdomMineStructurePlan.shaftDeck(area,layer)) {
+                    if(!level.hasChunkAt(deck)){
+                        status(level,worker,"Нужен загруженный участок настила");
+                        return false;
+                    }
                     var plank = KingdomMineStructureWork.plankAt(level, npc, worker, area, deck);
                     if (plank == KingdomMineStructureWork.Result.BUILT) {
                         KingdomNpcData.get(level.getServer()).setDirty();
@@ -264,10 +268,13 @@ public final class KingdomMineLayerWork {
         if (at.equals(descent) && state.is(Blocks.LADDER)
                 && (state.getValue(LadderBlock.FACING) == Direction.NORTH
                     || state.getValue(LadderBlock.FACING) == Direction.EAST)) return true;
+        // Retain already installed landings from old saves. Only the planned
+        // perimeter at a completed horizon counts as the new deck.
+        if (KingdomMineStructureWork.isDeckBlock(state)
+                && (KingdomMineStructurePlan.shaftDeckCell(area,layer,at)
+                    ||at.equals(descent.east())||at.equals(descent.north())))return true;
+        // Legacy beams are not ore. Do not silently destroy player buildings.
         String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        if ((at.equals(descent.east()) || at.equals(descent.north()))
-                && KingdomMineStructureWork.isDeckBlock(state)) return true;
-        // Native TFC frames built during excavation are infrastructure, not ore.
         return id.startsWith("tfc:wood/vertical_support/")
                 || KingdomMineSupportSafety.isTfcHorizontalSupport(state);
     }
@@ -327,7 +334,7 @@ public final class KingdomMineLayerWork {
             if(depth>0){
                 BlockPos descent=KingdomMineCentralShaftPlan.descent(area,depth);
                 if(pos.equals(descent)&&state.is(Blocks.LADDER))continue;
-                if(KingdomMineStructurePlan.isLevel(depth)&&pos.equals(descent.east())
+                if(KingdomMineStructurePlan.shaftDeckCell(area,depth,pos)
                         &&KingdomMineStructureWork.isDeckBlock(state))continue;
             }
             return false;
@@ -348,7 +355,8 @@ public final class KingdomMineLayerWork {
                 || id.startsWith("tfc:wood/horizontal_support/")) return true;
         return (target.equals(descent)
                 && state.is(net.minecraft.world.level.block.Blocks.LADDER))
-            || (target.equals(descent.east())
+            || ((target.equals(descent.east())
+                    ||KingdomMineStructurePlan.shaftDeckCell(area,layer,target))
                 && KingdomMineStructureWork.isDeckBlock(state));
     }
 
