@@ -49,12 +49,15 @@ class KingdomMineLayerWorkTest {
         world.put(descent.north(),Blocks.OAK_PLANKS.defaultBlockState());
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
-        // Both the old north landing and the corrected east landing survive
-        // migration. A different square must still block layer completion.
+        // Both old landings survive migration; the finished horizon now
+        // includes the whole two-block perimeter, never the open centre.
         world.put(descent.east(),Blocks.OAK_PLANKS.defaultBlockState());
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         world.put(descent.east(2),Blocks.OAK_PLANKS.defaultBlockState());
+        assertTrue(KingdomMineLayerWork.complete(shaft,5,
+                at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
+        world.put(new BlockPos(3,75,3),Blocks.OAK_PLANKS.defaultBlockState());
         assertFalse(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         assertTrue(KingdomMineLayerWork.cleared(shaft,5,descent,
