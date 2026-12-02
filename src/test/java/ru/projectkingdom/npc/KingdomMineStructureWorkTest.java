@@ -91,4 +91,33 @@ class KingdomMineStructureWorkTest {
         assertFalse(KingdomMineLayerWork.openShaftColumn(area,new BlockPos(9,75,3),
             p->Blocks.AIR.defaultBlockState()));
     }
+
+    @Test void fullHorizonHasRealWalkablePerimeterAndAnOpenLadderColumn() {
+        for(int width=7;width<=12;width++) {
+            var area=new KingdomMineSettings.Shaft(0,width-1,0,8,80,"minecraft:overworld");
+            var deck=KingdomMineStructurePlan.shaftDeck(area,5);
+            assertEquals(width*9-(width-4)*5-1,deck.size());
+            assertEquals(deck.size(),new java.util.HashSet<>(deck).size());
+            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5)));
+            assertFalse(deck.contains(new BlockPos(width/2,75,4)));
+            for(var heading:KingdomMineSettings.Heading.values()){
+                var start=KingdomMineTunnelService.origin(area,0,heading);
+                assertTrue(area.contains(start));
+                assertTrue(deck.contains(start.below()),"tunnel must start standing on deck");
+                assertFalse(area.contains(start.relative(heading.direction())));
+            }
+        }
+        assertTrue(KingdomMineStructurePlan.shaftDeck(shaft(),4).isEmpty());
+    }
+
+    @Test void minerProgressOnlyUsesActualTicksAndNeverWaitsForDietModulo() {
+        var miner=new KingdomNpcData.Worker(1,java.util.UUID.randomUUID(),"Miner","minecraft:overworld",0);
+        miner.job="miner";
+        miner.dietGrain=miner.dietFruit=miner.dietVegetables=miner.dietProtein=miner.dietDairy=38;
+        for(int tick=1;tick<=240;tick++)assertTrue(KingdomNpcNutrition.permittedWorkTick(miner,tick));
+        assertEquals(1,KingdomActionEngine.miningTicks(true,20,20));
+        assertEquals(0,KingdomActionEngine.miningTicks(false,20,20));
+        assertEquals(1,KingdomActionEngine.miningTicks(false,21,20));
+        assertEquals(1,KingdomActionEngine.miningTicks(false,100,20));
+    }
 }
