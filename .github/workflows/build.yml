@@ -58,7 +58,7 @@ jobs:
           python3 scripts/npc-unified-life/prepare.py --profile current-client --output "$ROOT/assets" --server-dir "$ROOT/baseline"
           (cd "$ROOT/baseline" && java -jar "$ROOT/assets/forge-1.20.1-47.4.10-installer.jar" --installServer)
           printf 'eula=true\n' > "$ROOT/baseline/eula.txt"
-          NPC_RUNTIME_PROBE=autonomous NPC_RUNTIME_ROCK=true bash validation/npc-runtime/run.sh "$ROOT/baseline" "$ROOT/runtime" build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/libs
+          NPC_RUNTIME_PROBE=autonomous NPC_RUNTIME_ROCK=true bash validation/npc-runtime/run.sh "$ROOT/baseline" "$ROOT/runtime" build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/validation
 
       - name: Upload real miner acceptance logs
         if: always() && github.ref == 'refs/heads/nika/shaft-deck-fix-wave2'
@@ -78,5 +78,5 @@ jobs:
           path: |
             build/reports/tests/test/
             build/test-results/test/
-            build/libs/*runtime-validation*.jar
+            build/validation/*runtime-validation*.jar
           if-no-files-found: warn
