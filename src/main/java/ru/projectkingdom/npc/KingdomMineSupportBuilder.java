@@ -166,12 +166,13 @@ public final class KingdomMineSupportBuilder {
 
     private static Result nativePlace(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
                                       BlockPos expected,Direction face,
-                                      boolean bridge,BlockPos access) {
+                                      boolean bridge,KingdomMineSupportPlan.Frame frame) {
         ItemStack support=carried(worker,bridge?2:3);
         if(support.isEmpty())return Result.NO_STOCK;
-        if(!KingdomActionEngine.inReach(npc,expected)) {
-            npc.getNavigation().moveTo(access.getX()+0.5,access.getY(),access.getZ()+0.5,0.75);
-            return Result.WALKING;
+        var obstruction=new net.minecraft.world.phys.AABB(expected).expandTowards(0,bridge?0:2,0);
+        if(!KingdomActionEngine.inReach(npc,expected)
+                ||npc.getBoundingBox().intersects(obstruction)) {
+            return approachPlacement(level,npc,frame,expected,obstruction);
         }
         int before=support.getCount();
         var outcome=KingdomActionEngine.placeBlock(level,npc,worker,expected,support,
@@ -188,6 +189,57 @@ public final class KingdomMineSupportBuilder {
         // TFC can reject a placement; never invent missing beam or silently retry
         // with fictional materials.
         return placed && consumed>0 ? Result.PLACED : Result.FAILED_NATIVE_PLACEMENT;
+    }
+
+    /** Candidate feet positions: centreline first, then clear neighbouring cells. */
+    static java.util.List<BlockPos> placementStances(KingdomMineSupportPlan.Frame frame) {
+        var cells=new java.util.LinkedHashSet<BlockPos>();
+        cells.add(frame.access());cells.add(frame.walkway());
+        for(int d=1;d<=2;d++)
+            for(Direction dir:Direction.Plane.HORIZONTAL)cells.add(frame.walkway().relative(dir,d));
+        cells.remove(frame.leftPost());cells.remove(frame.rightPost());
+        return java.util.List.copyOf(cells);
+    }
+
+    static boolean clearStance(ServerLevel level,Villager npc,BlockPos pos){
+        if(!level.hasChunkAt(pos)||!level.hasChunkAt(pos.above())||!level.hasChunkAt(pos.below())
+            ||!level.getFluidState(pos).isEmpty()||!level.getFluidState(pos.above()).isEmpty()
+            ||!level.getBlockState(pos.below()).isFaceSturdy(level,pos.below(),Direction.UP))return false;
+        var box=npc.getBoundingBox().move(pos.getX()+.5-npc.getX(),pos.getY()-npc.getY(),
+                                        pos.getZ()+.5-npc.getZ());
+        return level.noCollision(npc,box);
+    }
+
+    /** Do not reset the native path every tick. Use its real arrival/stall state. */
+    static boolean moveToStance(Villager npc,BlockPos at){
+        var nav=npc.getNavigation();
+        var current=nav.getPath();
+        if(!nav.isDone()&&KingdomActionEngine.reaches(current,at))return true;
+        var path=nav.createPath(at,0);
+        if(!KingdomActionEngine.reaches(path,at))return false;
+        return nav.moveTo(path,.75);
+    }
+
+    private static Result approachPlacement(ServerLevel level,Villager npc,
+            KingdomMineSupportPlan.Frame frame,BlockPos target,net.minecraft.world.phys.AABB obstruction){
+        var candidates=placementStances(frame).stream()
+            .filter(at->clearStance(level,npc,at))
+            .filter(at->!npc.getBoundingBox().move(at.getX()+.5-npc.getX(),at.getY()-npc.getY(),
+                       at.getZ()+.5-npc.getZ()).intersects(obstruction))
+            .filter(at->new net.minecraft.world.phys.Vec3(at.getX()+.5,at.getY()+npc.getEyeHeight(),at.getZ()+.5)
+                .distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))<=20.25)
+            .sorted(java.util.Comparator.comparingDouble(at->npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
+            .toList();
+        for(BlockPos at:candidates){
+            if(at.equals(npc.blockPosition())){
+                npc.getNavigation().stop();
+                npc.getMoveControl().setWantedPosition(at.getX()+.5,at.getY(),at.getZ()+.5,.55);
+                return Result.WALKING;
+            }
+            if(moveToStance(npc,at))return Result.WALKING;
+        }
+        npc.getNavigation().stop();
+        return Result.INACCESSIBLE;
     }
 
     /** Use the same orientation for preparation, placement and completion checks. */
@@ -263,7 +315,12 @@ public final class KingdomMineSupportBuilder {
 
     public static Result tick(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
                               KingdomMineSupportPlan.Frame frame) {
-        frame=resolveFrame(level,frame,worker);
+        return tickFixed(level,npc,worker,resolveFrame(level,frame,worker));
+    }
+
+    /** Configured tunnel frames never use the emergency relocation/rotation. */
+    static Result tickFixed(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
+                            KingdomMineSupportPlan.Frame frame) {
         if(!accessible(level,frame,worker))return Result.INACCESSIBLE;
         BlockPos left=frame.leftPost(),right=frame.rightPost(),middle=frame.crossbeam();
         if(frameComplete(level,frame))return Result.COMPLETE;
@@ -283,45 +340,14 @@ public final class KingdomMineSupportBuilder {
         boolean needPole=!vertical(level.getBlockState(left))
             ||!vertical(level.getBlockState(right));
         if(carried(worker,needPole?3:2).isEmpty())return supply(level,npc,worker,needPole?3:2);
-        // An alternate cleared pose may put a future post on the miner's
-        // previous staging cell. Leave both post columns before native use.
-        for(BlockPos post:new BlockPos[]{left,right}) {
-            if(npc.getBoundingBox().intersects(
-                    new net.minecraft.world.phys.AABB(post).expandTowards(0,2,0))) {
-                npc.getNavigation().moveTo(frame.access().getX()+.5,frame.access().getY(),
-                    frame.access().getZ()+.5,.75);
-                return Result.WALKING;
-            }
-        }
-        // TFC places three vertical supports at once if enough real items are held.
+        // Each native placement gets its own collision-free stance. Never
+        // ask the resident to walk to a post or repeatedly jump into a beam.
         if(!vertical(level.getBlockState(left)))
-            return nativePlace(level,npc,worker,left,Direction.UP,false,frame.access());
+            return nativePlace(level,npc,worker,left,Direction.UP,false,frame);
         if(!vertical(level.getBlockState(right)))
-            return nativePlace(level,npc,worker,right,Direction.UP,false,frame.access());
-        // A low emergency beam may overlap the miner's head. Native placement
-        // must succeed from a separate safe square, never through the resident.
-        if(frame.beamHeight()==1 && npc.getBoundingBox().intersects(
-                new net.minecraft.world.phys.AABB(middle))) {
-            BlockPos stand=null;
-            for(Direction direction:Direction.Plane.HORIZONTAL) {
-                BlockPos candidate=frame.walkway().relative(direction);
-                if(!level.hasChunkAt(candidate) || !level.hasChunkAt(candidate.below())
-                    || !level.hasChunkAt(candidate.above())
-                    || !KingdomMineMaintenance.passable(level.getBlockState(candidate))
-                    || !KingdomMineMaintenance.passable(level.getBlockState(candidate.above()))
-                    || !level.getFluidState(candidate).isEmpty()
-                    || !level.getFluidState(candidate.above()).isEmpty()
-                    || !level.getBlockState(candidate.below()).isFaceSturdy(level,candidate.below(),Direction.UP))
-                    continue;
-                if(stand==null || npc.distanceToSqr(candidate.getX()+.5,candidate.getY(),candidate.getZ()+.5)
-                        <npc.distanceToSqr(stand.getX()+.5,stand.getY(),stand.getZ()+.5))stand=candidate;
-            }
-            if(stand==null)return Result.INACCESSIBLE;
-            npc.getNavigation().moveTo(stand.getX()+.5,stand.getY(),stand.getZ()+.5,.75);
-            return Result.WALKING;
-        }
+            return nativePlace(level,npc,worker,right,Direction.UP,false,frame);
         // Side-click a real post at the planned height. TFC owns the link.
         Direction span=left.getX()!=right.getX()?Direction.EAST:Direction.SOUTH;
-        return nativePlace(level,npc,worker,middle,span,true,frame.access());
+        return nativePlace(level,npc,worker,middle,span,true,frame);
     }
 }

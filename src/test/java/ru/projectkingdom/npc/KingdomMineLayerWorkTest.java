@@ -61,7 +61,7 @@ class KingdomMineLayerWorkTest {
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         world.put(descent.north().east(),Blocks.OAK_PLANKS.defaultBlockState());
-        assertFalse(KingdomMineLayerWork.complete(shaft,5,
+        assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         assertTrue(KingdomMineLayerWork.cleared(shaft,5,descent,
                 ladder.setValue(LadderBlock.FACING,Direction.EAST)),

@@ -15,6 +15,8 @@ import net.minecraft.core.BlockPos;
 public final class KingdomMineSupportPlan {
     private KingdomMineSupportPlan() {}
     public static final int SPACING = 4;
+    /** Four free walking blocks BETWEEN frames of configured tunnels. */
+    public static final int FRAME_PITCH = SPACING+1;
 
     /**
      * One support frame of the mine.
@@ -56,9 +58,9 @@ public final class KingdomMineSupportPlan {
         return List.copyOf(result);
     }
 
-    /** A frame in the exact excavated slice; the access remains one slice behind. */
+    /** Entry frame is at zero, on the landing; later frames are inside the gallery. */
     public static Frame tunnelFrame(KingdomMineSettings.Tunnel route,int distance){
-        if(route==null||!route.valid()||distance<1||distance>route.length())return null;
+        if(route==null||!route.valid()||distance<0||distance>route.length())return null;
         var direction=route.heading().direction();
         var across=direction.getClockWise();
         BlockPos center=route.origin().relative(direction,distance);

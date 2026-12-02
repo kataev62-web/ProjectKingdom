@@ -23,7 +23,9 @@ public final class KingdomMineTunnelWork {
                 var excavation=KingdomMineGalleryPlan.slice(route,distance);
                 BlockPos approach=route.origin().relative(route.heading().direction(),distance-1);
                 var approaches=approachCells(route,distance).stream()
-                    .filter(at->standing(level,at)).toList();
+                    .filter(at->KingdomMineSupportBuilder.clearStance(level,npc,at)).toList();
+                var shaft=settings.shaft(mine);
+                int first=firstFrameDistance(route,shaft);
                 if(approaches.isEmpty()){
                     blocked="Нет свободной площадки у тоннеля: этаж "+route.floor()+", "+approach.toShortString();
                     continue;
@@ -34,7 +36,7 @@ public final class KingdomMineTunnelWork {
                         blocked="Тоннель: незагруженный участок или жидкость "+cell.target().toShortString();continue routes;
                     }
                 }
-                if(frameCheckpoint(distance-1)){
+                if(frameCheckpoint(distance-1,first)){
                     var frame=KingdomMineSupportPlan.tunnelFrame(route,distance-1);
                     var support=buildFrame(level,npc,worker,mine,route,frame);
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
@@ -67,10 +69,13 @@ public final class KingdomMineTunnelWork {
                     if(!KingdomMineWork.safeToBreak(level,target,worker))return status(level,worker,"Опасный или защищённый блок тоннеля");
                     if(!approaches.contains(npc.blockPosition())
                         ||KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)==null){
-                        var move=KingdomActionEngine.navigate(level,npc,stance,.75);
-                        if(move.done())npc.getMoveControl().setWantedPosition(
-                            stance.getX()+.5,stance.getY(),stance.getZ()+.5,.55);
-                        return status(level,worker,"Подход к тоннелю: "+move.message()+" ("+stance.toShortString()+")");
+                        if(stance.equals(npc.blockPosition())){
+                            npc.getNavigation().stop();
+                            npc.getMoveControl().setWantedPosition(stance.getX()+.5,stance.getY(),stance.getZ()+.5,.55);
+                            return status(level,worker,"Уточняет позицию у блока тоннеля");
+                        }
+                        boolean walking=KingdomMineSupportBuilder.moveToStance(npc,stance);
+                        return status(level,worker,(walking?"Идёт к тоннелю: ":"Нет пути к тоннелю: ")+stance.toShortString());
                     }
                     var outcome=KingdomActionEngine.breakBlock(level,npc,worker,target,KingdomActionEngine.toolOf(npc,worker,needed));
                     status(level,worker,outcome.message());
@@ -82,7 +87,7 @@ public final class KingdomMineTunnelWork {
                 }
                 if(unreachable)continue; // Never advance while an actual block remains.
                 if(reserved){blocked="Участок тоннеля занят другим шахтёром";continue;}
-                if(frameCheckpoint(distance)){
+                if(frameCheckpoint(distance,first)){
                     var support=buildFrame(level,npc,worker,mine,route,KingdomMineSupportPlan.tunnelFrame(route,distance));
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
                         status(level,worker,supportMessage(support,route,distance));return support==KingdomMineSupportBuilder.Result.PLACED;
@@ -137,8 +142,13 @@ public final class KingdomMineTunnelWork {
             .findFirst().orElse(null);
     }
 
-    static boolean frameCheckpoint(int distance){
-        return distance==1||distance>0&&distance%KingdomMineSupportPlan.SPACING==0;
+    public static int firstFrameDistance(KingdomMineSettings.Tunnel route,KingdomMineSettings.Shaft shaft){
+        // Only a primary gallery has a landing in the shaft. A branch starts
+        // its frame in the new passage, never across its parent's walkway.
+        return shaft!=null&&route.origin().equals(KingdomMineTunnelService.origin(shaft,route.floor(),route.heading()))?0:1;
+    }
+    static boolean frameCheckpoint(int distance,int first){
+        return distance>=first&&(distance-first)%KingdomMineSupportPlan.FRAME_PITCH==0;
     }
     private static KingdomMineSupportBuilder.Result buildFrame(ServerLevel level,Villager npc,
             KingdomNpcData.Worker worker,UUID mine,KingdomMineSettings.Tunnel route,KingdomMineSupportPlan.Frame frame){
@@ -147,24 +157,26 @@ public final class KingdomMineTunnelWork {
         // one/two cells away from the planned checkpoint. Require actual
         // posts, crossbeam and TFC coverage of the planned cell.
         var area=KingdomMineSettings.get(level.getServer()).shaft(mine);
+        int first=firstFrameDistance(route,area);
+        // No arbitrary posts inside the shaft. The sole exception is the
+        // fixed entrance frame, directly on the selected floor's wall edge.
+        if(!allowedFrame(area,route,frame,first))return KingdomMineSupportBuilder.Result.INACCESSIBLE;
+        // Exact frame first. Recognize an old/manual adjacent frame only if
+        // it really protects the planned section; never place a duplicate.
         for(int offset:new int[]{0,-1,1,-2,2}){
             var existing=KingdomMineSupportPlan.tunnelFrame(route,frame.depth()+offset);
-            if(existing==null||area!=null&&(area.contains(existing.leftPost())||area.contains(existing.rightPost())
-                ||area.contains(existing.crossbeam())))continue;
-            if(!frameLoaded(level,existing))continue;
+            if(existing==null||!allowedFrame(area,route,existing,first)||!frameLoaded(level,existing))continue;
             if(KingdomMineSupportBuilder.frameComplete(level,existing)
                 &&KingdomMineSupportSafety.hasHorizontalSupport(level,frame.protectedCell()))
                 return KingdomMineSupportBuilder.Result.COMPLETE;
         }
-        var resolved=KingdomMineSupportBuilder.resolveFrame(level,frame,worker);
-        var shaft=KingdomMineSettings.get(level.getServer()).shaft(mine);
-        // Planned tunnel frames may not rotate or migrate into the shaft or
-        // into the parent walkway when a branch is opened.
-        if(!resolved.leftPost().equals(frame.leftPost())||!resolved.rightPost().equals(frame.rightPost())
-            ||shaft!=null&&(shaft.contains(frame.leftPost())||shaft.contains(frame.rightPost())
-                ||shaft.contains(frame.crossbeam())))
-            return KingdomMineSupportBuilder.Result.INACCESSIBLE;
-        return KingdomMineSupportBuilder.tick(level,npc,worker,frame);
+        return KingdomMineSupportBuilder.tickFixed(level,npc,worker,frame);
+    }
+    private static boolean allowedFrame(KingdomMineSettings.Shaft shaft,KingdomMineSettings.Tunnel route,
+            KingdomMineSupportPlan.Frame frame,int first){
+        if(frame.depth()==0)return first==0;
+        return shaft==null||!shaft.contains(frame.leftPost())&&!shaft.contains(frame.rightPost())
+            &&!shaft.contains(frame.crossbeam());
     }
     private static boolean frameLoaded(ServerLevel level,KingdomMineSupportPlan.Frame frame){
         if(!level.hasChunkAt(frame.crossbeam())||!level.hasChunkAt(frame.protectedCell()))return false;

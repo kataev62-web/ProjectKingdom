@@ -5,7 +5,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 
 /** Exact construction coordinates for shaft floors.
- * A full wooden floor leaves a 2x2 opening at the wall ladder.
+ * A full wooden floor leaves only the ladder cell open.
  */
 public final class KingdomMineStructurePlan {
     private KingdomMineStructurePlan(){}
@@ -14,12 +14,12 @@ public final class KingdomMineStructurePlan {
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL
             &&depth%KingdomMineSettings.LEVEL_INTERVAL==0;
     }
-    /** A finished floor, except for a 2x2 descent opening in the ladder corner. */
+    /** A finished floor, except for the single ladder cell. */
     public static boolean shaftDeckCell(KingdomMineSettings.Shaft area,int depth,BlockPos at) {
         if(area==null||at==null||!isLevel(depth)||!area.contains(at)
                 ||at.getY()!=area.surfaceY()-depth
                 )return false;
-        return !(at.getX()<area.minX()+2 && at.getZ()>area.maxZ()-2);
+        return !at.equals(KingdomMineCentralShaftPlan.descent(area,depth));
     }
 
     public static List<BlockPos> shaftDeck(KingdomMineSettings.Shaft area,int depth) {

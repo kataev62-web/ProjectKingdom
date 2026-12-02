@@ -92,17 +92,17 @@ class KingdomMineStructureWorkTest {
             p->Blocks.AIR.defaultBlockState()));
     }
 
-    @Test void fullHorizonHasSolidWoodenFloorAndTwoByTwoDescent() {
+    @Test void fullHorizonHasSolidWoodenFloorAndSingleLadderCell() {
         for(int width=7;width<=12;width++) {
             var area=new KingdomMineSettings.Shaft(0,width-1,0,8,80,"minecraft:overworld");
             var deck=KingdomMineStructurePlan.shaftDeck(area,5);
-            assertEquals(width*9-4,deck.size());
+            assertEquals(width*9-1,deck.size());
             assertEquals(deck.size(),new java.util.HashSet<>(deck).size());
             assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5)));
             assertTrue(deck.contains(new BlockPos(width/2,75,4)));
-            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east()));
-            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).north()));
-            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east().north()));
+            assertTrue(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east()));
+            assertTrue(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).north()));
+            assertTrue(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east().north()));
             for(var heading:KingdomMineSettings.Heading.values()){
                 var start=KingdomMineTunnelService.origin(area,0,heading);
                 assertTrue(area.contains(start));
@@ -143,17 +143,22 @@ class KingdomMineStructureWorkTest {
     @Test void branchLeavesParentWalkwayAndDoesNotIntersectItsRegularFrames(){
         var parent=new KingdomMineSettings.Tunnel(java.util.UUID.randomUUID(),
             new BlockPos(10,76,10),0,KingdomMineSettings.Heading.NORTH,3,3,16);
-        BlockPos floor=parent.origin().north(6).below();
-        assertEquals(parent.origin().north(6).east(),KingdomMineTunnelService.branchOrigin(
-            parent,floor,KingdomMineSettings.Heading.EAST,8));
+        BlockPos floor=parent.origin().north(8).below();
+        assertEquals(parent.origin().north(8).east(),KingdomMineTunnelService.branchOrigin(
+            parent,floor,KingdomMineSettings.Heading.EAST,10));
         assertNull(KingdomMineTunnelService.branchOrigin(parent,floor,KingdomMineSettings.Heading.NORTH,8));
         assertNull(KingdomMineTunnelService.branchOrigin(parent,parent.origin().north(4).below(),
             KingdomMineSettings.Heading.EAST,8));
-        assertNull(KingdomMineTunnelService.branchOrigin(parent,floor,KingdomMineSettings.Heading.EAST,6));
-        for(int i=1;i<=16;i++)assertEquals(i==1||i%4==0,KingdomMineTunnelWork.frameCheckpoint(i));
-        var entry=KingdomMineSupportPlan.tunnelFrame(parent,1);
-        assertEquals(parent.origin().north(),entry.walkway());
-        assertEquals(parent.origin(),entry.access());
+        assertNull(KingdomMineTunnelService.branchOrigin(parent,floor,KingdomMineSettings.Heading.EAST,8));
+        for(int i=0;i<=16;i++){
+            assertEquals(i%5==0,KingdomMineTunnelWork.frameCheckpoint(i,0));
+            assertEquals(i>=1&&(i-1)%5==0,KingdomMineTunnelWork.frameCheckpoint(i,1));
+        }
+        var entry=KingdomMineSupportPlan.tunnelFrame(parent,0);
+        assertEquals(parent.origin(),entry.walkway());
+        assertEquals(parent.origin().south(),entry.access());
+        assertFalse(KingdomMineSupportBuilder.placementStances(entry).contains(entry.leftPost()));
+        assertFalse(KingdomMineSupportBuilder.placementStances(entry).contains(entry.rightPost()));
         assertEquals(2,entry.beamHeight());
     }
 

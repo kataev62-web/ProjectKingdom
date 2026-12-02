@@ -64,7 +64,7 @@ public final class KingdomMineMaintenance {
     }
 
     public static boolean galleryLightPoint(int distance){
-        return distance>0 && distance%KingdomMineSupportPlan.SPACING==2;
+        return distance>0 && distance%KingdomMineSupportPlan.FRAME_PITCH==3;
     }
     public static Result lightGallery(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
             KingdomMineSettings.Tunnel route,int distance){

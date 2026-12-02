@@ -77,7 +77,7 @@ public final class KingdomMineTunnelService {
         int along=dx*forward.getStepX()+dz*forward.getStepZ();
         int side=dx*across.getStepX()+dz*across.getStepZ();
         if(along<2||along>=completed||along>=parent.length()
-            ||along%KingdomMineSupportPlan.SPACING!=2
+            ||along%KingdomMineSupportPlan.FRAME_PITCH!=3
             ||side< -parent.width()/2||side>(parent.width()-1)/2)return null;
         int offset=heading.direction()==across?(parent.width()-1)/2:parent.width()/2;
         return parent.origin().relative(forward,along).relative(heading.direction(),offset);
@@ -107,7 +107,7 @@ public final class KingdomMineTunnelService {
             origin=candidate;
         }
         if(origin==null)return new Result(false,
-            "Отметь пол готового тоннеля между опорами: на 2, 6, 10… блоке. Направление должно быть поперечным.");
+            "Отметь пол готового тоннеля между опорами: на 3, 8, 13… блоке. Направление должно быть поперечным.");
         if(!level.hasChunkAt(origin)||!level.hasChunkAt(origin.above())
             ||!level.hasChunkAt(origin.below())
             ||!level.getBlockState(origin).getCollisionShape(level,origin).isEmpty()

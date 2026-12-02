@@ -28,6 +28,6 @@ class KingdomMineMaintenanceTest {
 
     @Test void galleryLightsDoNotOccupyFourBlockSupportFrames(){
         for(int i=1;i<=16;i++)
-            assertEquals(i%4==2,KingdomMineMaintenance.galleryLightPoint(i));
+            assertEquals(i%5==3,KingdomMineMaintenance.galleryLightPoint(i));
     }
 }

@@ -110,8 +110,8 @@ public final class AutonomousMineProbe {
             for(int depth=2;depth<=5;depth++)
                 require(removed(depth)==0||removed(depth-1)==49,
                     "no lower layer cut before previous complete: depth="+depth);
-            require(nativeSupports(true)==0&&nativeSupports(false)==0,
-                    "no tunnel supports inside a vertical shaft");
+            if(mainRoute==null)require(nativeSupports(true)==0&&nativeSupports(false)==0,
+                    "no tunnel supports inside a vertical shaft before galleries");
             require(removedSecond == 0 || removedFirst == 49,
                     "second layer remains intact until all 49 first-layer cells are clear");
             if (removedFirst > lastRemovedFirst) {
@@ -152,12 +152,12 @@ public final class AutonomousMineProbe {
                     if(branchRoute==null){
                         require(delivered>shaftDelivered,"main gallery loot physically delivered");
                         mainDelivered=delivered;
-                        BlockPos floor=mainRoute.origin().relative(mainRoute.heading().direction(),2).below();
+                        BlockPos floor=mainRoute.origin().relative(mainRoute.heading().direction(),3).below();
                         BlockPos origin=KingdomMineTunnelService.branchOrigin(mainRoute,floor,
                             KingdomMineSettings.Heading.EAST,mainRoute.length());
                         require(origin!=null,"real branch junction geometry");
                         branchRoute=new KingdomMineSettings.Tunnel(UUID.randomUUID(),origin,0,
-                            KingdomMineSettings.Heading.EAST,3,3,4);
+                            KingdomMineSettings.Heading.EAST,3,3,6);
                         require(settings.addTunnel(mine,branchRoute,1),"branch queued");
                         pass("first full 3x3 tunnel, supports, wall torch and delivery verified");
                         return;
@@ -165,10 +165,10 @@ public final class AutonomousMineProbe {
                     if(settings.tunnelDistance(mine,branchRoute.id())<branchRoute.length())return;
                     verifyTunnel(branchRoute);
                     require(delivered>mainDelivered,"branch loot physically delivered");
-                    require(nativeSupports(true)==0&&nativeSupports(false)==0,
-                        "gallery construction never placed a beam in the shaft");
+                    require(nativeSupports(true)==1&&nativeSupports(false)==6,
+                        "only the single entrance frame occupies the landing");
                     pass("branch 3x3, native support frames, wall torch and physical delivery verified");
-                    Files.writeString(root.resolve("npc-autonomous-PASS"),"PASS shaft=5 layers; main=4; branch=4; delivered="
+                    Files.writeString(root.resolve("npc-autonomous-PASS"),"PASS shaft=5 layers; main=5; branch=6; delivered="
                         +delivered+"; distance="+distance+"\n");
                     done=true;server.halt(false);return;
                 }
@@ -210,7 +210,7 @@ public final class AutonomousMineProbe {
                 shaftDelivered=delivered;
                 mainRoute=new KingdomMineSettings.Tunnel(UUID.randomUUID(),
                     KingdomMineTunnelService.origin(SHAFT,0,KingdomMineSettings.Heading.SOUTH),
-                    0,KingdomMineSettings.Heading.SOUTH,3,3,4);
+                    0,KingdomMineSettings.Heading.SOUTH,3,3,5);
                 require(settings.addTunnel(mine,mainRoute,1),"main gallery queued after shaft completion");
             }
         } catch (Throwable failure) { fail(failure); }
@@ -224,7 +224,8 @@ public final class AutonomousMineProbe {
                 ||BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().startsWith("tfc:wood/vertical_support/"),
                 "unexcavated gallery cell "+cell.target());
         }
-        for(int d:new int[]{1,4}){
+        int first=KingdomMineTunnelWork.firstFrameDistance(route,SHAFT);
+        for(int d:new int[]{first,first+KingdomMineSupportPlan.FRAME_PITCH}){
             var frame=KingdomMineSupportPlan.tunnelFrame(route,d);
             require(KingdomMineSupportSafety.isTfcHorizontalSupport(level.getBlockState(frame.crossbeam())),
                 "native crossbeam missing at "+frame.crossbeam());
@@ -234,7 +235,7 @@ public final class AutonomousMineProbe {
                         .toString().startsWith("tfc:wood/vertical_support/"),"native post missing at "+post.above(y));
         }
         var dir=route.heading().direction();
-        var center=route.origin().relative(dir,2);
+        var center=route.origin().relative(dir,3);
         var side=dir.getClockWise();
         require(KingdomMineMaintenance.torch(level.getBlockState(center.relative(side).above()))
             ||KingdomMineMaintenance.torch(level.getBlockState(center.relative(side.getOpposite()).above())),
