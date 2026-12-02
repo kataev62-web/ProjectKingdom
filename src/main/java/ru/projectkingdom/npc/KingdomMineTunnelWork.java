@@ -69,11 +69,6 @@ public final class KingdomMineTunnelWork {
                     if(!KingdomMineWork.safeToBreak(level,target,worker))return status(level,worker,"Опасный или защищённый блок тоннеля");
                     if(!approaches.contains(npc.blockPosition())
                         ||KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)==null){
-                        if(stance.equals(npc.blockPosition())){
-                            npc.getNavigation().stop();
-                            npc.getMoveControl().setWantedPosition(stance.getX()+.5,stance.getY(),stance.getZ()+.5,.55);
-                            return status(level,worker,"Уточняет позицию у блока тоннеля");
-                        }
                         boolean walking=KingdomMineSupportBuilder.moveToStance(npc,stance);
                         return status(level,worker,(walking?"Идёт к тоннелю: ":"Нет пути к тоннелю: ")+stance.toShortString());
                     }
@@ -135,6 +130,7 @@ public final class KingdomMineTunnelWork {
             &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)!=null)
             return current;
         return candidates.stream().filter(at->!at.below().equals(target))
+            .filter(at->KingdomMineSupportBuilder.canAttemptStance(npc,at))
             .sorted(java.util.Comparator.comparingDouble(at->npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
             .filter(at->KingdomActionEngine.visibleMiningFace(level,npc,
                 new net.minecraft.world.phys.Vec3(at.getX()+.5,at.getY()+npc.getEyeHeight(),at.getZ()+.5),target)!=null)

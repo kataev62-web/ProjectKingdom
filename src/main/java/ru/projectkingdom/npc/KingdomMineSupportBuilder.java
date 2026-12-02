@@ -210,8 +210,41 @@ public final class KingdomMineSupportBuilder {
         return level.noCollision(npc,box);
     }
 
-    /** Do not reset the native path every tick. Use its real arrival/stall state. */
+    private static final java.util.Map<Villager,StanceProgress> STANCE_PROGRESS=new java.util.WeakHashMap<>();
+    private static final class StanceProgress {
+        BlockPos target; double best; long lastProgress;
+        final java.util.Map<BlockPos,Long> blocked=new java.util.HashMap<>();
+    }
+    static boolean canAttemptStance(Villager npc,BlockPos at){
+        var progress=STANCE_PROGRESS.get(npc);
+        if(progress==null)return true;
+        long now=npc.level().getGameTime();
+        progress.blocked.entrySet().removeIf(entry->entry.getValue()<=now);
+        return !progress.blocked.containsKey(at);
+    }
+
+    /** A resident that makes no horizontal/vertical progress must try another
+     * stance, rather than keep jumping against the same support indefinitely. */
     static boolean moveToStance(Villager npc,BlockPos at){
+        if(!canAttemptStance(npc,at))return false;
+        long now=npc.level().getGameTime();
+        double distance=npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5);
+        var progress=STANCE_PROGRESS.computeIfAbsent(npc,key->new StanceProgress());
+        if(!at.equals(progress.target)){
+            progress.target=at.immutable();progress.best=distance;progress.lastProgress=now;
+        }else if(distance<progress.best-.02){
+            progress.best=distance;progress.lastProgress=now;
+        }else if(now-progress.lastProgress>=60){
+            progress.blocked.put(at.immutable(),now+100);
+            progress.target=null;
+            npc.getNavigation().stop();
+            return false;
+        }
+        if(at.equals(npc.blockPosition())){
+            npc.getNavigation().stop();
+            npc.getMoveControl().setWantedPosition(at.getX()+.5,at.getY(),at.getZ()+.5,.55);
+            return true;
+        }
         var nav=npc.getNavigation();
         var current=nav.getPath();
         if(!nav.isDone()&&KingdomActionEngine.reaches(current,at))return true;
@@ -230,14 +263,8 @@ public final class KingdomMineSupportBuilder {
                 .distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))<=20.25)
             .sorted(java.util.Comparator.comparingDouble(at->npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
             .toList();
-        for(BlockPos at:candidates){
-            if(at.equals(npc.blockPosition())){
-                npc.getNavigation().stop();
-                npc.getMoveControl().setWantedPosition(at.getX()+.5,at.getY(),at.getZ()+.5,.55);
-                return Result.WALKING;
-            }
+        for(BlockPos at:candidates)
             if(moveToStance(npc,at))return Result.WALKING;
-        }
         npc.getNavigation().stop();
         return Result.INACCESSIBLE;
     }
