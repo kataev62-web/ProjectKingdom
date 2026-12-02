@@ -23,13 +23,15 @@ public final class KingdomMineTunnelService {
     /** The start point of a gallery on the wall of the shaft. */
     public static BlockPos origin(KingdomMineSettings.Shaft shaft,int floor,
                                    KingdomMineSettings.Heading heading){
-        int y=shaft.surfaceY()-(floor+1)*KingdomMineSettings.LEVEL_INTERVAL;
+        // Feet stand on top of the finished deck, INSIDE the shaft.
+        // The first excavation slice is the adjacent natural wall.
+        int y=shaft.surfaceY()-(floor+1)*KingdomMineSettings.LEVEL_INTERVAL+1;
         int cx=(shaft.minX()+shaft.maxX())/2,cz=(shaft.minZ()+shaft.maxZ())/2;
         return switch(heading){
-            case NORTH->new BlockPos(cx,y,shaft.minZ()-1);
-            case SOUTH->new BlockPos(cx,y,shaft.maxZ()+1);
-            case WEST->new BlockPos(shaft.minX()-1,y,cz);
-            case EAST->new BlockPos(shaft.maxX()+1,y,cz);
+            case NORTH->new BlockPos(cx,y,shaft.minZ());
+            case SOUTH->new BlockPos(cx,y,shaft.maxZ());
+            case WEST->new BlockPos(shaft.minX(),y,cz);
+            case EAST->new BlockPos(shaft.maxX(),y,cz);
         };
     }
 
@@ -55,8 +57,8 @@ public final class KingdomMineTunnelService {
         var level=actor.serverLevel();
         BlockPos origin=origin(shaft,floor,heading);
         if(!level.hasChunkAt(origin))return new Result(false,"Чанк не загружен: подойдите к стволу.");
-        if(!level.getBlockState(origin).isAir()||!level.getBlockState(origin.above()).isAir())
-            return new Result(false,"Начало тоннеля занято блоками: проложите вход в ствол.");
+        // Queue the tunnel before excavation if desired. The worker starts
+        // it only after the selected horizon and its landing are ready.
         int width=MIN_SECTION,height=MIN_SECTION,length=DEFAULT_LENGTH;
         var end=origin.relative(heading.direction(),length);
         var territories=KingdomTerritories.get(actor.getServer());
