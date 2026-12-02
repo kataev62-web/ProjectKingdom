@@ -68,4 +68,27 @@ class KingdomMineStructureWorkTest {
         assertTrue(KingdomMineLayerWork.pauses(KingdomMineStructureWork.Result.NEED_MATERIAL));
         assertTrue(KingdomMineLayerWork.pauses(KingdomMineStructureWork.Result.WALKING));
     }
+
+    @Test void landingUsesFloorOrSolidSideWithoutStandingInsideTheBlock() {
+        BlockPos at=new BlockPos(2,75,3);
+        assertEquals(Direction.DOWN,KingdomMineStructureWork.deckSupportDirection(d->true));
+        assertEquals(Direction.WEST,KingdomMineStructureWork.deckSupportDirection(d->d==Direction.WEST));
+        assertNull(KingdomMineStructureWork.deckSupportDirection(d->false));
+        var stances=KingdomMineStructureWork.deckStances(at);
+        assertEquals(8,stances.size());
+        assertFalse(stances.contains(at));
+        assertFalse(stances.contains(at.above()));
+        assertTrue(stances.contains(at.east()));
+        assertTrue(stances.contains(at.west().above()));
+    }
+
+    @Test void shaftExcavationDistinguishesOpenVerticalCutFromNaturalRoof() {
+        var area=shaft();
+        var target=new BlockPos(3,75,3);
+        assertTrue(KingdomMineLayerWork.openShaftColumn(area,target,p->Blocks.AIR.defaultBlockState()));
+        assertFalse(KingdomMineLayerWork.openShaftColumn(area,target,p->
+            p.equals(target.above(2))?Blocks.STONE.defaultBlockState():Blocks.AIR.defaultBlockState()));
+        assertFalse(KingdomMineLayerWork.openShaftColumn(area,new BlockPos(9,75,3),
+            p->Blocks.AIR.defaultBlockState()));
+    }
 }
