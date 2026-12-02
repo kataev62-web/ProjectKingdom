@@ -174,4 +174,11 @@ class KingdomMineStructureWorkTest {
             assertTrue(KingdomMineTunnelWork.approachCells(route,17).isEmpty());
         }
     }
+
+    @Test void supportSupplyOnlyRequestsMissingPiecesForNextNativePlacement(){
+        assertEquals(2,KingdomMineSupportBuilder.missingForPlacement(2,0));
+        assertEquals(1,KingdomMineSupportBuilder.missingForPlacement(3,2));
+        assertEquals(3,KingdomMineSupportBuilder.missingForPlacement(3,0));
+        assertEquals(0,KingdomMineSupportBuilder.missingForPlacement(2,3));
+    }
 }

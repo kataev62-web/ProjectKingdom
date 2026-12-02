@@ -36,9 +36,9 @@ public final class KingdomMineTunnelWork {
                 }
                 if(frameCheckpoint(distance-1)){
                     var frame=KingdomMineSupportPlan.tunnelFrame(route,distance-1);
-                    var support=buildFrame(level,npc,worker,mine,frame);
+                    var support=buildFrame(level,npc,worker,mine,route,frame);
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
-                        status(level,worker,"Крепление тоннеля: "+support);return support==KingdomMineSupportBuilder.Result.PLACED;
+                        status(level,worker,supportMessage(support,route,distance-1));return support==KingdomMineSupportBuilder.Result.PLACED;
                     }
                 }
                 boolean reserved=false,unreachable=false;
@@ -83,9 +83,9 @@ public final class KingdomMineTunnelWork {
                 if(unreachable)continue; // Never advance while an actual block remains.
                 if(reserved){blocked="Участок тоннеля занят другим шахтёром";continue;}
                 if(frameCheckpoint(distance)){
-                    var support=buildFrame(level,npc,worker,mine,KingdomMineSupportPlan.tunnelFrame(route,distance));
+                    var support=buildFrame(level,npc,worker,mine,route,KingdomMineSupportPlan.tunnelFrame(route,distance));
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
-                        status(level,worker,"Крепление тоннеля: "+support);return support==KingdomMineSupportBuilder.Result.PLACED;
+                        status(level,worker,supportMessage(support,route,distance));return support==KingdomMineSupportBuilder.Result.PLACED;
                     }
                 }
                 var lighting=KingdomMineMaintenance.lightGallery(level,npc,worker,route,distance);
@@ -141,8 +141,21 @@ public final class KingdomMineTunnelWork {
         return distance==1||distance>0&&distance%KingdomMineSupportPlan.SPACING==0;
     }
     private static KingdomMineSupportBuilder.Result buildFrame(ServerLevel level,Villager npc,
-            KingdomNpcData.Worker worker,UUID mine,KingdomMineSupportPlan.Frame frame){
+            KingdomNpcData.Worker worker,UUID mine,KingdomMineSettings.Tunnel route,KingdomMineSupportPlan.Frame frame){
         if(frame==null)return KingdomMineSupportBuilder.Result.INACCESSIBLE;
+        // Recognize an existing native TFC frame, even when a player placed it
+        // one/two cells away from the planned checkpoint. Require actual
+        // posts, crossbeam and TFC coverage of the planned cell.
+        var area=KingdomMineSettings.get(level.getServer()).shaft(mine);
+        for(int offset:new int[]{0,-1,1,-2,2}){
+            var existing=KingdomMineSupportPlan.tunnelFrame(route,frame.depth()+offset);
+            if(existing==null||area!=null&&(area.contains(existing.leftPost())||area.contains(existing.rightPost())
+                ||area.contains(existing.crossbeam())))continue;
+            if(!frameLoaded(level,existing))continue;
+            if(KingdomMineSupportBuilder.frameComplete(level,existing)
+                &&KingdomMineSupportSafety.hasHorizontalSupport(level,frame.protectedCell()))
+                return KingdomMineSupportBuilder.Result.COMPLETE;
+        }
         var resolved=KingdomMineSupportBuilder.resolveFrame(level,frame,worker);
         var shaft=KingdomMineSettings.get(level.getServer()).shaft(mine);
         // Planned tunnel frames may not rotate or migrate into the shaft or
@@ -152,6 +165,27 @@ public final class KingdomMineTunnelWork {
                 ||shaft.contains(frame.crossbeam())))
             return KingdomMineSupportBuilder.Result.INACCESSIBLE;
         return KingdomMineSupportBuilder.tick(level,npc,worker,frame);
+    }
+    private static boolean frameLoaded(ServerLevel level,KingdomMineSupportPlan.Frame frame){
+        if(!level.hasChunkAt(frame.crossbeam())||!level.hasChunkAt(frame.protectedCell()))return false;
+        for(BlockPos post:new BlockPos[]{frame.leftPost(),frame.rightPost()})
+            for(int y=0;y<3;y++)if(!level.hasChunkAt(post.above(y)))return false;
+        return true;
+    }
+
+    private static String supportMessage(KingdomMineSupportBuilder.Result result,
+            KingdomMineSettings.Tunnel route,int distance){
+        String detail=switch(result){
+            case NO_STOCK -> "Нужны крепления TFC на доступном складе сырья (2 для балки, 3 для стойки), проверь место в сумке";
+            case WALKING -> "Идёт за креплениями или к месту установки";
+            case SUPPLIED -> "Взял крепления со склада";
+            case PLACED -> "Устанавливает крепления";
+            case INACCESSIBLE -> "Недоступно место крепления";
+            case NEED_CLEAR_POCKETS -> "Место крепления занято блоками";
+            case FAILED_NATIVE_PLACEMENT -> "TFC не принял установку или крепление повреждено";
+            case COMPLETE -> "Крепление готово";
+        };
+        return detail+"; этаж "+route.floor()+", блок "+distance;
     }
     private static boolean standing(ServerLevel level,BlockPos at){
         return level.hasChunkAt(at)&&level.hasChunkAt(at.above())&&level.hasChunkAt(at.below())

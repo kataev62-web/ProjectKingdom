@@ -38,7 +38,7 @@ public final class KingdomMineSupportBuilder {
     }
 
     /** A stray crossbeam without both standing supports is never complete. */
-    private static boolean frameComplete(ServerLevel level,KingdomMineSupportPlan.Frame frame) {
+    static boolean frameComplete(ServerLevel level,KingdomMineSupportPlan.Frame frame) {
         if(!horizontal(level.getBlockState(frame.crossbeam())))return false;
         for(BlockPos post:new BlockPos[]{frame.leftPost(),frame.rightPost()})
             for(int y=0;y<3;y++)
@@ -92,35 +92,75 @@ public final class KingdomMineSupportBuilder {
         return ItemStack.EMPTY;
     }
 
-    private static Result supply(ServerLevel level,Villager npc,KingdomNpcData.Worker worker) {
-        if(!worker.hasSource)return Result.NO_STOCK;
+    /** Exact remaining amount for the next native placement, not a full new frame. */
+    static int missingForPlacement(int minimum,int carried){
+        return Math.max(0,minimum-carried);
+    }
+
+    private static boolean same(ItemStack a,ItemStack b){
+        return !a.isEmpty()&&!b.isEmpty()&&ItemStack.isSameItemSameTags(a,b);
+    }
+
+    private static int carriedCount(KingdomNpcData.Worker worker,ItemStack sample){
+        int count=0;
+        for(ItemStack item:worker.fieldInventory)
+            if(same(item,sample))count+=item.getCount();
+        return count;
+    }
+
+    private static Result supply(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,int minimum) {
+        if(!worker.hasSource||worker.employer==null)return Result.NO_STOCK;
         BlockPos pos=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
         if(!level.hasChunkAt(pos)
             ||!KingdomTerritories.get(level.getServer()).usable(level,pos,worker.employer,"raw"))
             return Result.NO_STOCK;
         Container source=KingdomContainerAccess.resolve(level,pos);
         if(source==null)return Result.NO_STOCK;
-        int slot=-1;
+
+        // Group identical native support items across slots. Preserve NBT
+        // and never require eight pieces when the next action needs two/three.
+        ItemStack sample=ItemStack.EMPTY;
+        int missing=Integer.MAX_VALUE;
         for(int i=0;i<source.getContainerSize();i++){
-            ItemStack stack=source.getItem(i);
-            if(!type(stack).isEmpty() && stack.getCount()>=8
-                && source.canTakeItem(source,i,stack)){slot=i;break;}
+            ItemStack candidate=source.getItem(i);
+            if(type(candidate).isEmpty()||!source.canTakeItem(source,i,candidate))continue;
+            int need=missingForPlacement(minimum,carriedCount(worker,candidate));
+            int stock=0;
+            for(int j=0;j<source.getContainerSize();j++){
+                ItemStack stack=source.getItem(j);
+                if(same(stack,candidate)&&source.canTakeItem(source,j,stack))stock+=stack.getCount();
+            }
+            if(stock>=need&&need<missing){sample=candidate.copy();missing=need;}
         }
-        if(slot<0)return Result.NO_STOCK;
+        if(sample.isEmpty())return Result.NO_STOCK;
         if(npc.distanceToSqr(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5)>6.25){
             npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.75);
             return Result.WALKING;
         }
-        ItemStack taken=source.removeItem(slot,8);
-        if(taken.getCount()!=8 || type(taken).isEmpty()){
+        ItemStack request=sample.copy();request.setCount(missing);
+        if(missing>0&&!NpcFieldWork.canFit(worker,java.util.List.of(request)))return Result.NO_STOCK;
+        for(int i=0;i<source.getContainerSize()&&missing>0;i++){
+            ItemStack stack=source.getItem(i);
+            if(!same(stack,sample)||!source.canTakeItem(source,i,stack))continue;
+            ItemStack taken=source.removeItem(i,Math.min(missing,stack.getCount()));
+            missing-=taken.getCount();
             if(!taken.isEmpty())NpcFieldWork.put(worker,taken);
-            source.setChanged();
-            KingdomNpcData.get(level.getServer()).setDirty();
-            return Result.NO_STOCK;
         }
-        NpcFieldWork.put(worker,taken);
+        // Consolidate identical pieces in the transient physical bag view;
+        // the normal inventory flush persists it. No change to total stock.
+        ItemStack combined=ItemStack.EMPTY;
+        var iterator=worker.fieldInventory.iterator();
+        while(iterator.hasNext()){
+            ItemStack stack=iterator.next();
+            if(!same(stack,sample))continue;
+            if(combined.isEmpty()){combined=stack;continue;}
+            int move=Math.min(combined.getMaxStackSize()-combined.getCount(),stack.getCount());
+            combined.grow(move);stack.shrink(move);
+            if(stack.isEmpty())iterator.remove();
+        }
         source.setChanged();
         KingdomNpcData.get(level.getServer()).setDirty();
+        if(carried(worker,minimum).isEmpty())return Result.NO_STOCK;
         return Result.SUPPLIED;
     }
 
@@ -242,7 +282,7 @@ public final class KingdomMineSupportBuilder {
         }
         boolean needPole=!vertical(level.getBlockState(left))
             ||!vertical(level.getBlockState(right));
-        if(carried(worker,needPole?3:2).isEmpty())return supply(level,npc,worker);
+        if(carried(worker,needPole?3:2).isEmpty())return supply(level,npc,worker,needPole?3:2);
         // An alternate cleared pose may put a future post on the miner's
         // previous staging cell. Leave both post columns before native use.
         for(BlockPos post:new BlockPos[]{left,right}) {
