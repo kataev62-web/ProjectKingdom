@@ -109,16 +109,20 @@ public final class KingdomMineLayerWork {
                     status(level, worker, "Нет безопасного места для добычи: " + target.toShortString());
                     return false;
                 }
-                // The support of TFC comes before the block that would fall.
+                // An open vertical cut is not a roofed gallery. Never call the
+                // tunnel support builder here. Native TFC break/collapse events
+                // still run in KingdomActionEngine; closed roofs fail closed.
                 var safety = KingdomMineSupportSafety.inspect(level, target);
                 if (safety == KingdomMineSupportSafety.Result.UNLOADED) {
                     status(level, worker, "Нужен загруженный участок шахты");
                     return false;
                 }
-                if (safety == KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM) {
-                    if (!support(level, npc, worker, area, approach, target)) return false;
-                    if (KingdomMineSupportSafety.inspect(level, target)
-                            != KingdomMineSupportSafety.Result.SAFE) return false;
+                if (safety != KingdomMineSupportSafety.Result.SAFE
+                        && !(safety == KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM
+                            && openShaftColumn(area,target,level::getBlockState)
+                            && level.canSeeSky(new BlockPos(target.getX(),area.surfaceY()+1,target.getZ())))) {
+                    status(level, worker, "Ствол: над породой не расчищена вертикальная проходка");
+                    return false;
                 }
                 // The tool of the resident: the ground wants a shovel, the
                 // rock and the ore want a pickaxe.
@@ -305,84 +309,27 @@ public final class KingdomMineLayerWork {
                 .findFirst().orElse(null);
     }
 
-    /**
-     * Prepares the real support of TFC before a block that would fall is dug.
-     *
-     * @return true when the work may continue.
-     */
-    private static boolean support(ServerLevel level, Villager npc, KingdomNpcData.Worker worker,
-                                   KingdomMineSettings.Shaft area,
-                                   BlockPos previous, BlockPos floorCell) {
-        var frame = KingdomMineSupportPlan.emergency(previous, floorCell);
-        if (frame == null) {
-            status(level, worker, "Опасная порода: нет безопасного места для установки опор TFC");
+    /** A vertical cut has no natural roof above the target. Existing
+     * ladder/deck infrastructure is allowed, but never a natural overhang.
+     * This only selects the native excavation path; it does not cancel
+     * TFC collapse events or bypass the owner/tool/liquid checks. */
+    static boolean openShaftColumn(KingdomMineSettings.Shaft area,BlockPos target,
+                                    java.util.function.Function<BlockPos,BlockState> world) {
+        if(area==null||target==null||!area.contains(target)||target.getY()>area.surfaceY())return false;
+        for(int y=target.getY()+1;y<=area.surfaceY()+1;y++){
+            BlockPos pos=new BlockPos(target.getX(),y,target.getZ());
+            BlockState state=world.apply(pos);
+            if(state.isAir())continue;
+            int depth=area.surfaceY()-y;
+            if(depth>0){
+                BlockPos descent=KingdomMineCentralShaftPlan.descent(area,depth);
+                if(pos.equals(descent)&&state.is(Blocks.LADDER))continue;
+                if(KingdomMineStructurePlan.isLevel(depth)&&pos.equals(descent.east())
+                        &&KingdomMineStructureWork.isDeckBlock(state))continue;
+            }
             return false;
         }
-        // The vertical shaft keeps its permanent walls: a cross beam inside
-        // the shaft would block the descent and the ladder of the layer.
-        if (crossesShaft(area, frame)) {
-            status(level, worker, "В стволе не ставятся поперечные опоры: стена постоянная");
-            return false;
-        }
-        var preparation = KingdomMineSupportExcavation.tick(level, npc, worker, frame);
-        if (preparation == KingdomMineSupportExcavation.Result.EXCAVATED) {
-            status(level, worker, "Готовит безопасное крепление перед проходкой: "
-                + KingdomMineSupportExcavation.lastDetail());
-            return false;
-        }
-        if (preparation == KingdomMineSupportExcavation.Result.WALKING) {
-            status(level, worker, "Идёт укреплять опасный участок: "
-                + KingdomMineSupportExcavation.lastDetail());
-            return false;
-        }
-        if (preparation != KingdomMineSupportExcavation.Result.CLEAR) {
-            status(level, worker, "Карманы опор недоступны: проходка запрещена");
-            return false;
-        }
-        var support = KingdomMineSupportBuilder.tick(level, npc, worker, frame);
-        switch (support) {
-            case SUPPLIED -> {
-                status(level, worker, "Взял балки TFC со склада, несёт к креплению");
-                return false;
-            }
-            case PLACED -> {
-                status(level, worker, "Укрепляет участок перед добычей");
-                return false;
-            }
-            case WALKING -> {
-                status(level, worker, "Несёт крепления к опасному участку");
-                return false;
-            }
-            case NO_STOCK -> {
-                status(level, worker, "Нужны 8 балок TFC одной породы");
-                return false;
-            }
-            case INACCESSIBLE -> {
-                status(level, worker, "Нет доступа к месту установки креплений");
-                return false;
-            }
-            case NEED_CLEAR_POCKETS -> {
-                status(level, worker, "Крепление: нужны безопасные карманы под стойки");
-                return false;
-            }
-            case FAILED_NATIVE_PLACEMENT -> {
-                status(level, worker, "TFC отклонил установку опоры: проходка запрещена");
-                return false;
-            }
-            default -> {
-                return true;
-            }
-        }
-    }
-
-    /** A frame that crosses the open shaft would block the descent of the miner. */
-    private static boolean crossesShaft(KingdomMineSettings.Shaft area,
-                                        KingdomMineSupportPlan.Frame frame) {
-        if (area == null || frame == null) return false;
-        return KingdomMineCentralShaftPlan.interior(area, frame.crossbeam())
-            || KingdomMineCentralShaftPlan.interior(area, frame.walkway())
-            || KingdomMineCentralShaftPlan.interior(area, frame.leftPost())
-            || KingdomMineCentralShaftPlan.interior(area, frame.rightPost());
+        return true;
     }
 
     /** Whether a planned shaft cell already contains constructed access. */
