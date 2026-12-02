@@ -150,6 +150,9 @@ public final class NpcFieldWork {
             if("miner".equals(w.job) && KingdomMineCargo.isSupply(s)) {
                 inv++;continue; // Torches and TFC beams stay in the miner's supply bag.
             }
+            if("lumberjack".equals(w.job)&&KingdomTfcForestry.usableAxe(s)){
+                inv++;continue; // Keep real spare logging axes in the work bag.
+            }
             if(reservedSeeds.contains(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())
                     || ("lumberjack".equals(w.job)
                         && KingdomTfcForestry.validSapling(BuiltInRegistries.ITEM.getKey(

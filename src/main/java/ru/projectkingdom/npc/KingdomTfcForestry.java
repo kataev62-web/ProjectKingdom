@@ -466,6 +466,9 @@ public final class KingdomTfcForestry {
                 !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())))return moved;
         }
+        long scanTick=level.getGameTime();
+        boolean canScan=scanTick>=NEXT_SCAN.getOrDefault(npc,0L);
+        if(canScan)NEXT_SCAN.put(npc,scanTick+10);
         String blocked="Нет активного лесного участка с выбранной породой";
         for(var contract:KingdomEnterprisePayrollData.get(level.getServer()).all()){
             if(!contract.active()||!contract.worker().equals(w.entityId)
@@ -497,11 +500,11 @@ public final class KingdomTfcForestry {
                     return status(level,w,near(npc,source)?"Нет подходящего топора TFC на складе":"Идёт за топором");
                 }
                 Chop active=CHOPPING.get(npc);
-                if(active!=null&&active.area.equals(area.id()))
-                    return fell(level,npc,w,area,active.root);
-                long now=level.getGameTime();
-                if(now<NEXT_SCAN.getOrDefault(npc,0L))return false;
-                NEXT_SCAN.put(npc,now+10);
+                if(active!=null){
+                    if(active.area.equals(area.id()))return fell(level,npc,w,area,active.root);
+                    continue;
+                }
+                if(!canScan)continue;
                 BlockPos best=null;
                 boolean sawSpecies=false,sawSafeTree=false;
                 var roots=new ArrayList<BlockPos>();
@@ -543,6 +546,6 @@ public final class KingdomTfcForestry {
                 blocked="Нет взрослых деревьев выбранной породы: "+wood;
             }
         }
-        return status(level,w,blocked);
+        return canScan?status(level,w,blocked):false;
     }
 }

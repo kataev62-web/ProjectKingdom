@@ -96,7 +96,8 @@ public final class KingdomNpcWorkDiagnostics {
         if(!level.hasChunkAt(source))return warn("Лесоруб: склад сырья не загружен");
         var raw=KingdomContainerAccess.resolve(level,source);
         if(raw==null)return warn("Лесоруб: склад сырья не совместим");
-        boolean hasAxe=KingdomTfcForestry.usableAxe(w.fieldTool);
+        boolean hasAxe=KingdomTfcForestry.usableAxe(w.fieldTool)
+            ||w.fieldInventory.stream().anyMatch(KingdomTfcForestry::usableAxe);
         for(int i=0;i<raw.getContainerSize()&&!hasAxe;i++)
             if(KingdomTfcForestry.usableAxe(raw.getItem(i)))hasAxe=true;
         if(!hasAxe)return warn("Лесоруб: нужен топор TFC (axes_that_log)");
