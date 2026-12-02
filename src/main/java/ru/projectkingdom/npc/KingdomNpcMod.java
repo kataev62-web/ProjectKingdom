@@ -1564,7 +1564,7 @@ public final class KingdomNpcMod {
                     // A resident in the middle of a physical action continues
                     // on every tick; a new action starts when its cadence is due.
                     boolean engaged=engagedBefore.contains(w.entityId);
-                    if(!engaged&&!"miner".equals(w.job)
+                    if(!engaged&&!"miner".equals(w.job)&&!"lumberjack".equals(w.job)
                             &&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
                     if(server.getTickCount()%1200==0)KingdomMcaSettlementBridge.synchronize(server,resident,w);
                     if(physicalWork(server,level,resident,w,true)) {

@@ -102,6 +102,12 @@ public final class KingdomNpcWorkDiagnostics {
         if(!hasAxe)return warn("Лесоруб: нужен топор TFC (axes_that_log)");
         if(!KingdomTfcForestry.nativeAvailable())
             return warn("Лесоруб: не найден совместимый API рубки TFC");
+        if(w.mineStatus!=null&&w.mineStatus.startsWith("Лесоруб: ")){
+            String message=w.mineStatus;
+            return message.contains("Нет ")||message.contains("нет ")||message.contains("недоступ")
+                ||message.contains("Не удалось")||message.contains("не готовы")||message.contains("не может")
+                ?warn(message):good(message);
+        }
         return good("Лесоруб: готов рубить деревья");
     }
     public static Status forWorker(ServerLevel level,Villager npc,KingdomNpcData.Worker w){
