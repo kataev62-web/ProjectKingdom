@@ -156,4 +156,22 @@ class KingdomMineStructureWorkTest {
         assertEquals(parent.origin(),entry.access());
         assertEquals(2,entry.beamHeight());
     }
+
+    @Test void tunnelApproachCanUseOtherCellsBehindTheFrontier(){
+        for(var heading:KingdomMineSettings.Heading.values()){
+            var route=new KingdomMineSettings.Tunnel(java.util.UUID.randomUUID(),
+                new BlockPos(10,76,10),0,heading,3,3,16);
+            var cells=KingdomMineTunnelWork.approachCells(route,1);
+            var direction=heading.direction();
+            assertEquals(9,cells.size());
+            assertEquals(route.origin(),cells.get(0));
+            assertTrue(cells.contains(route.origin().relative(direction.getClockWise())));
+            assertTrue(cells.contains(route.origin().relative(direction.getOpposite())));
+            assertTrue(cells.stream().allMatch(at->
+                (at.getX()-route.origin().getX())*direction.getStepX()
+                +(at.getZ()-route.origin().getZ())*direction.getStepZ()<=0));
+            assertTrue(KingdomMineTunnelWork.approachCells(route,0).isEmpty());
+            assertTrue(KingdomMineTunnelWork.approachCells(route,17).isEmpty());
+        }
+    }
 }
