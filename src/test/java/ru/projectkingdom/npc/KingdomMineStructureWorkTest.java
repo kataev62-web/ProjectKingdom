@@ -186,4 +186,15 @@ class KingdomMineStructureWorkTest {
         assertEquals(3,KingdomMineSupportBuilder.missingForPlacement(3,0));
         assertEquals(0,KingdomMineSupportBuilder.missingForPlacement(2,3));
     }
+
+    @Test void resumedTunnelIncludesOpenedFrontierAndPreviousSupportBay(){
+        var route=new KingdomMineSettings.Tunnel(java.util.UUID.randomUUID(),
+            new BlockPos(10,76,10),0,KingdomMineSettings.Heading.NORTH,3,3,16);
+        var cells=KingdomMineTunnelWork.frontierStances(route,6);
+        assertTrue(cells.contains(route.origin().north(6)));
+        assertTrue(cells.contains(route.origin().north(2)));
+        assertTrue(cells.contains(route.origin().north(1)));
+        assertTrue(cells.stream().allMatch(at->at.getY()==76&&at.getZ()>=4));
+        assertTrue(KingdomMineTunnelWork.frontierStances(route,17).isEmpty());
+    }
 }
