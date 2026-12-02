@@ -188,7 +188,10 @@ public final class KingdomActionEngine {
             return new Outcome(Status.BLOCKED, "нет инструмента");
         if (state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state))
             return new Outcome(Status.BLOCKED, "инструмент не подходит к блоку");
-        if (!inReach(resident, target)) return new Outcome(Status.MOVING, "не дотягивается до блока");
+        // A visible face can be in reach although the centre is farther away.
+        // The miner's real collision ray below enforces 4.5 blocks itself.
+        boolean miner=worker!=null&&"miner".equals(worker.job);
+        if (!miner&&!inReach(resident, target)) return new Outcome(Status.MOVING, "не дотягивается до блока");
         // The protection of the world: the right of the owner, the liquid, the
         // block entity and the falling block are checked before anything moves.
         if (worker != null && !KingdomMineWork.safeToBreak(level, target, worker))
@@ -211,7 +214,7 @@ public final class KingdomActionEngine {
             installedTool = true;
             var sight = visibleMiningFace(level,resident,resident.getEyePosition(),target);
             if (sight==null)
-                return new Outcome(Status.BLOCKED, "блок закрыт препятствием");
+                return new Outcome(Status.BLOCKED, "нет видимой грани блока в пределах досягаемости: "+target.toShortString());
             // The work is visible: the resident turns to the block and swings
             // the tool that breaks it.
             resident.getNavigation().stop();
