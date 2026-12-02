@@ -14,6 +14,30 @@ public final class KingdomMineStructurePlan {
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL
             &&depth%KingdomMineSettings.LEVEL_INTERVAL==0;
     }
+    /** Finished landing perimeter in an already excavated layer.
+     * The central opening and the ladder column stay free on every floor.
+     */
+    public static boolean shaftDeckCell(KingdomMineSettings.Shaft area,int depth,BlockPos at) {
+        if(area==null||at==null||!isLevel(depth)||!area.contains(at)
+                ||at.getY()!=area.surfaceY()-depth
+                ||at.equals(KingdomMineCentralShaftPlan.descent(area,depth)))return false;
+        int edge=Math.min(Math.min(at.getX()-area.minX(),area.maxX()-at.getX()),
+                          Math.min(at.getZ()-area.minZ(),area.maxZ()-at.getZ()));
+        return edge<FLOOR_BAND;
+    }
+
+    public static List<BlockPos> shaftDeck(KingdomMineSettings.Shaft area,int depth) {
+        if(area==null||!isLevel(depth))return List.of();
+        List<BlockPos> result=new ArrayList<>();
+        int y=area.surfaceY()-depth;
+        for(int x=area.minX();x<=area.maxX();x++)
+            for(int z=area.minZ();z<=area.maxZ();z++){
+                BlockPos at=new BlockPos(x,y,z);
+                if(shaftDeckCell(area,depth,at))result.add(at);
+            }
+        return List.copyOf(result);
+    }
+
     public static boolean requiresLadder(int depth){
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL&&depth%2==0;
     }
