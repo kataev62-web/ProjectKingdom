@@ -22,7 +22,7 @@ public final class KingdomMineTunnelWork {
             if(distance<=route.length()){
                 var excavation=KingdomMineGalleryPlan.slice(route,distance);
                 BlockPos approach=route.origin().relative(route.heading().direction(),distance-1);
-                var approaches=approachCells(route,distance).stream()
+                var approaches=frontierStances(route,distance).stream()
                     .filter(at->KingdomMineSupportBuilder.clearStance(level,npc,at)).toList();
                 var shaft=settings.shaft(mine);
                 int first=firstFrameDistance(route,shaft);
@@ -123,13 +123,33 @@ public final class KingdomMineTunnelWork {
         return java.util.List.copyOf(cells);
     }
 
+    /** A partially opened slice may already have a safe standing cell.
+     * Include it and the preceding four-block bay: a frame in the previous
+     * slice must not leave the worker with only obstructed positions.
+     * The runtime still requires solid ground, clearance, reach and a real path.
+     */
+    static java.util.List<BlockPos> frontierStances(KingdomMineSettings.Tunnel route,int distance){
+        var cells=new java.util.LinkedHashSet<>(approachCells(route,distance));
+        if(cells.isEmpty())return java.util.List.of();
+        var direction=route.heading().direction();
+        var across=direction.getClockWise();
+        for(int along:new int[]{distance,distance-4,distance-5}){
+            // Behind the entrance only use its already planned landing cells.
+            if(along<0)continue;
+            BlockPos center=route.origin().relative(direction,along);
+            for(int offset=0;offset<route.width();offset++)
+                cells.add(center.relative(across,offset-route.width()/2));
+        }
+        return java.util.List.copyOf(cells);
+    }
+
     private static BlockPos workingStance(ServerLevel level,Villager npc,BlockPos target,
             java.util.List<BlockPos> candidates){
         BlockPos current=npc.blockPosition();
-        if(candidates.contains(current)&&!current.below().equals(target)
+        if(candidates.contains(current)&&!current.equals(target)&&!current.above().equals(target)&&!current.below().equals(target)
             &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)!=null)
             return current;
-        return candidates.stream().filter(at->!at.below().equals(target))
+        return candidates.stream().filter(at->!at.equals(target)&&!at.above().equals(target)&&!at.below().equals(target))
             .filter(at->KingdomMineSupportBuilder.canAttemptStance(npc,at))
             .sorted(java.util.Comparator.comparingDouble(at->npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
             .filter(at->KingdomActionEngine.visibleMiningFace(level,npc,
