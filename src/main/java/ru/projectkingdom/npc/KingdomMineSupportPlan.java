@@ -56,6 +56,16 @@ public final class KingdomMineSupportPlan {
         return List.copyOf(result);
     }
 
+    /** A frame in the exact excavated slice; the access remains one slice behind. */
+    public static Frame tunnelFrame(KingdomMineSettings.Tunnel route,int distance){
+        if(route==null||!route.valid()||distance<1||distance>route.length())return null;
+        var direction=route.heading().direction();
+        var across=direction.getClockWise();
+        BlockPos center=route.origin().relative(direction,distance);
+        return new Frame(center.relative(across.getOpposite()),center.relative(across),
+            center.above(2),center,center.relative(direction.getOpposite()),center.above(),distance);
+    }
+
     /** Choose a frame across the approach corridor, not across its direction. */
     public static Frame emergency(BlockPos approach,BlockPos target) {
         if(approach==null||target==null)return null;

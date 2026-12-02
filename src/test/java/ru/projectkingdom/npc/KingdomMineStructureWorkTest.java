@@ -139,4 +139,21 @@ class KingdomMineStructureWorkTest {
         assertTrue(rim.stream().noneMatch(area::contains));
         assertTrue(KingdomMineStructureWork.isFence(Blocks.OAK_FENCE.defaultBlockState()));
     }
+
+    @Test void branchLeavesParentWalkwayAndDoesNotIntersectItsRegularFrames(){
+        var parent=new KingdomMineSettings.Tunnel(java.util.UUID.randomUUID(),
+            new BlockPos(10,76,10),0,KingdomMineSettings.Heading.NORTH,3,3,16);
+        BlockPos floor=parent.origin().north(6).below();
+        assertEquals(parent.origin().north(6).east(),KingdomMineTunnelService.branchOrigin(
+            parent,floor,KingdomMineSettings.Heading.EAST,8));
+        assertNull(KingdomMineTunnelService.branchOrigin(parent,floor,KingdomMineSettings.Heading.NORTH,8));
+        assertNull(KingdomMineTunnelService.branchOrigin(parent,parent.origin().north(4).below(),
+            KingdomMineSettings.Heading.EAST,8));
+        assertNull(KingdomMineTunnelService.branchOrigin(parent,floor,KingdomMineSettings.Heading.EAST,6));
+        for(int i=1;i<=16;i++)assertEquals(i==1||i%4==0,KingdomMineTunnelWork.frameCheckpoint(i));
+        var entry=KingdomMineSupportPlan.tunnelFrame(parent,1);
+        assertEquals(parent.origin().north(),entry.walkway());
+        assertEquals(parent.origin(),entry.access());
+        assertEquals(2,entry.beamHeight());
+    }
 }

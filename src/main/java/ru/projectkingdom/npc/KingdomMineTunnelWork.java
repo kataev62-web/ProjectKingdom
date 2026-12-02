@@ -28,9 +28,9 @@ public final class KingdomMineTunnelWork {
                         status(level,worker,"Тоннель: незагруженный участок или жидкость");continue routes;
                     }
                 }
-                if(distance>KingdomMineSupportPlan.SPACING&&(distance-1)%KingdomMineSupportPlan.SPACING==0){
-                    var frame=KingdomMineSupportPlan.frames(route.origin(),route.heading().direction(),distance-1).get((distance-1)/KingdomMineSupportPlan.SPACING-1);
-                    var support=KingdomMineSupportBuilder.tick(level,npc,worker,frame);
+                if(frameCheckpoint(distance-1)){
+                    var frame=KingdomMineSupportPlan.tunnelFrame(route,distance-1);
+                    var support=buildFrame(level,npc,worker,mine,frame);
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
                         status(level,worker,"Крепление тоннеля: "+support);return support==KingdomMineSupportBuilder.Result.PLACED;
                     }
@@ -43,14 +43,13 @@ public final class KingdomMineTunnelWork {
                     var state=level.getBlockState(target);
                     if(KingdomMineMaintenance.passable(state)||KingdomMineSupportSafety.isTfcHorizontalSupport(state))continue;
                     if(!reservations(level).acquire(worker.dimension,mine,target,worker.entityId,level.getGameTime())){reserved=true;continue;}
-                    if(KingdomMineSupportSafety.inspect(level,target)!=KingdomMineSupportSafety.Result.SAFE){
-                        var frame=KingdomMineSupportPlan.emergency(approach,target);
-                        if(frame==null)return status(level,worker,"Нужны безопасные крепления TFC до проходки");
-                        var preparation=KingdomMineSupportExcavation.tick(level,npc,worker,frame);
-                        if(preparation!=KingdomMineSupportExcavation.Result.CLEAR)return preparation==KingdomMineSupportExcavation.Result.EXCAVATED;
-                        var built=KingdomMineSupportBuilder.tick(level,npc,worker,frame);
-                        status(level,worker,"Подготовка крепления: "+built);return built==KingdomMineSupportBuilder.Result.PLACED;
-                    }
+                    var safety=KingdomMineSupportSafety.inspect(level,target);
+                    // The exposed entrance is cut from the open shaft. No
+                    // emergency frame is ever installed in the shaft itself.
+                    // Native Forge/TFC collapse events still execute on break.
+                    if(safety!=KingdomMineSupportSafety.Result.SAFE
+                        &&!(distance==1&&safety==KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM))
+                        return status(level,worker,"Тоннель: крепление не защищает породу "+target.toShortString());
                     var needed=KingdomMineTools.required(state);
                     if(!KingdomMineTools.equip(level,npc,worker,needed))return status(level,worker,KingdomMineTools.lastReason());
                     if(!KingdomMineWork.safeToBreak(level,target,worker))return status(level,worker,"Опасный или защищённый блок тоннеля");
@@ -66,9 +65,8 @@ public final class KingdomMineTunnelWork {
                     }return outcome.done();
                 }
                 if(reserved)continue; // Another miner opens this slice; try an independent route.
-                if(distance%KingdomMineSupportPlan.SPACING==0){
-                    var frames=KingdomMineSupportPlan.frames(route.origin(),route.heading().direction(),distance);
-                    var support=KingdomMineSupportBuilder.tick(level,npc,worker,frames.get(frames.size()-1));
+                if(frameCheckpoint(distance)){
+                    var support=buildFrame(level,npc,worker,mine,KingdomMineSupportPlan.tunnelFrame(route,distance));
                     if(support!=KingdomMineSupportBuilder.Result.COMPLETE){
                         status(level,worker,"Крепление тоннеля: "+support);return support==KingdomMineSupportBuilder.Result.PLACED;
                     }
@@ -88,9 +86,26 @@ public final class KingdomMineTunnelWork {
             }
         }return status(level,worker,"Тоннели пройдены или заняты другими шахтёрами");
     }
+    static boolean frameCheckpoint(int distance){
+        return distance==1||distance>0&&distance%KingdomMineSupportPlan.SPACING==0;
+    }
+    private static KingdomMineSupportBuilder.Result buildFrame(ServerLevel level,Villager npc,
+            KingdomNpcData.Worker worker,UUID mine,KingdomMineSupportPlan.Frame frame){
+        if(frame==null)return KingdomMineSupportBuilder.Result.INACCESSIBLE;
+        var resolved=KingdomMineSupportBuilder.resolveFrame(level,frame,worker);
+        var shaft=KingdomMineSettings.get(level.getServer()).shaft(mine);
+        // Planned tunnel frames may not rotate or migrate into the shaft or
+        // into the parent walkway when a branch is opened.
+        if(!resolved.leftPost().equals(frame.leftPost())||!resolved.rightPost().equals(frame.rightPost())
+            ||shaft!=null&&(shaft.contains(frame.leftPost())||shaft.contains(frame.rightPost())
+                ||shaft.contains(frame.crossbeam())))
+            return KingdomMineSupportBuilder.Result.INACCESSIBLE;
+        return KingdomMineSupportBuilder.tick(level,npc,worker,frame);
+    }
     private static boolean standing(ServerLevel level,BlockPos at){
         return level.hasChunkAt(at)&&level.hasChunkAt(at.above())&&level.hasChunkAt(at.below())
-            &&KingdomMineMaintenance.passable(level.getBlockState(at))&&level.getBlockState(at.above()).isAir()
+            &&level.getBlockState(at).getCollisionShape(level,at).isEmpty()
+            &&level.getBlockState(at.above()).getCollisionShape(level,at.above()).isEmpty()
             &&level.getFluidState(at).isEmpty()&&level.getFluidState(at.above()).isEmpty()
             &&level.getBlockState(at.below()).isFaceSturdy(level,at.below(),Direction.UP);
     }
