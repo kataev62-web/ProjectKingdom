@@ -183,15 +183,18 @@ public final class KingdomActionEngine {
                 return new Outcome(Status.BLOCKED, "блок закрыт препятствием");
             // The work is visible: the resident turns to the block and swings
             // the tool that breaks it.
+            resident.getNavigation().stop();
             resident.getLookControl().setLookAt(target.getX()+.5,target.getY()+.5,target.getZ()+.5);
+            if("miner".equals(worker.job))KingdomMinerVisuals.show(level,resident,tool);
             resident.swing(InteractionHand.MAIN_HAND);
             float speed = state.getDestroyProgress(actor, level, target);
             if (!Float.isFinite(speed) || speed <= 0)
                 return new Outcome(Status.BLOCKED, "блок нельзя добыть этим инструментом");
             Dig dig = DIGS.get(resident.getUUID());
             long now = level.getGameTime();
-            if (dig == null || !dig.target.equals(target) || !dig.state.equals(state)
-                    || !ItemStack.isSameItemSameTags(dig.tool, tool) || now - dig.lastTick > 80) {
+            boolean fresh = dig == null || !dig.target.equals(target) || !dig.state.equals(state)
+                    || !ItemStack.isSameItemSameTags(dig.tool, tool) || now - dig.lastTick > 80;
+            if (fresh) {
                 var click = net.minecraftforge.common.ForgeHooks.onLeftClickBlock(actor, target,
                         net.minecraft.core.Direction.UP);
                 if (click.isCanceled() || click.getUseItem() == net.minecraftforge.eventbus.api.Event.Result.DENY) {
@@ -203,7 +206,9 @@ public final class KingdomActionEngine {
                 dig = new Dig(target.immutable(), state, tool, now);
                 DIGS.put(resident.getUUID(), dig);
             }
-            long elapsed = Math.max(0, Math.min(40, now - dig.lastTick));
+            long elapsed = "miner".equals(worker.job)
+                ? miningTicks(fresh,now,dig.lastTick)
+                : Math.max(0, Math.min(40, now - dig.lastTick));
             dig.progress += speed * elapsed;
             dig.lastTick = now;
             if (dig.progress < 1)
@@ -228,7 +233,10 @@ public final class KingdomActionEngine {
             }
             worker.fieldHarvested += gathered;
             worker.skillXp++;
-            worker.energy = Math.max(0, worker.energy - 1);
+            // A whole stamina point per mined block halted a miner after 85 blocks,
+            // even during an otherwise valid shift. Keep fatigue, but at batch scale.
+            if(!"miner".equals(worker.job)||worker.skillXp%16==0)
+                worker.energy = Math.max(0, worker.energy - 1);
             KingdomNpcData.get(level.getServer()).setDirty();
             return new Outcome(Status.DONE, "добыл " + gathered);
         } finally {
@@ -238,6 +246,11 @@ public final class KingdomActionEngine {
                 worker.fieldTool = remaining.copy();
             context.restore(actor);
         }
+    }
+
+    /** Only actual work ticks contribute; no instant catch-up after walking or resting. */
+    static long miningTicks(boolean fresh,long now,long previous) {
+        return fresh||now>previous?1:0;
     }
 
     private static final class Dig {
