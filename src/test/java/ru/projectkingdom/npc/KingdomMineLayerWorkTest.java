@@ -50,7 +50,7 @@ class KingdomMineLayerWorkTest {
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         // Both old landings survive migration; the finished horizon now
-        // includes the whole two-block perimeter, never the open centre.
+        // includes the full floor, with a reserved opening for the ladder.
         world.put(descent.east(),Blocks.OAK_PLANKS.defaultBlockState());
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
@@ -58,6 +58,9 @@ class KingdomMineLayerWorkTest {
         assertTrue(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         world.put(new BlockPos(3,75,3),Blocks.OAK_PLANKS.defaultBlockState());
+        assertTrue(KingdomMineLayerWork.complete(shaft,5,
+                at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
+        world.put(descent.north().east(),Blocks.OAK_PLANKS.defaultBlockState());
         assertFalse(KingdomMineLayerWork.complete(shaft,5,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
         assertTrue(KingdomMineLayerWork.cleared(shaft,5,descent,

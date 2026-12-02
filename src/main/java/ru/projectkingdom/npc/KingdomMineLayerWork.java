@@ -154,6 +154,13 @@ public final class KingdomMineLayerWork {
                     status(level, worker, movement.message());
                     return false;
                 }
+                // The pathfinder stops within a tolerance. The real eye can
+                // still be blocked even though the centre of the stance is clear.
+                if(KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)==null){
+                    npc.getMoveControl().setWantedPosition(approach.getX()+.5,approach.getY(),approach.getZ()+.5,.55);
+                    status(level,worker,"Уточняет рабочую позицию у блока "+target.toShortString());
+                    return false;
+                }
                 ItemStack tool = KingdomActionEngine.toolOf(npc, worker, needed);
                 if (tool.isEmpty()) {
                     status(level, worker, "Нет исправного инструмента в сумке жителя");
@@ -206,9 +213,12 @@ public final class KingdomMineLayerWork {
                     // descent is installed. Never strand the miner below it.
                     return false;
                 }
-                // Form a real walkable perimeter at each completed horizon.
-                // Leave the central opening and ladder column unobstructed.
-                for (BlockPos deck : KingdomMineStructurePlan.shaftDeck(area,layer)) {
+                // A full wooden floor with the ladder opening, as in the
+                // accepted player-built reference. If another horizon follows,
+                // cut two further layers first so the floor cannot seal the
+                // miner out of the lower work area or remove its headroom.
+                int deckDepth=KingdomMineStructurePlan.deckDueAt(layer,maxDepth);
+                for (BlockPos deck : KingdomMineStructurePlan.shaftDeck(area,deckDepth)) {
                     if(!level.hasChunkAt(deck)){
                         status(level,worker,"Нужен загруженный участок настила");
                         return false;
@@ -216,7 +226,7 @@ public final class KingdomMineLayerWork {
                     var plank = KingdomMineStructureWork.plankAt(level, npc, worker, area, deck);
                     if (plank == KingdomMineStructureWork.Result.BUILT) {
                         KingdomNpcData.get(level.getServer()).setDirty();
-                        status(level, worker, "Укладывает настил спуска на глубине " + layer);
+                        status(level, worker, "Укладывает настил этажа на глубине " + deckDepth);
                         return true;
                     }
                     if (plank != KingdomMineStructureWork.Result.READY) {
@@ -269,7 +279,7 @@ public final class KingdomMineLayerWork {
                 && (state.getValue(LadderBlock.FACING) == Direction.NORTH
                     || state.getValue(LadderBlock.FACING) == Direction.EAST)) return true;
         // Retain already installed landings from old saves. Only the planned
-        // perimeter at a completed horizon counts as the new deck.
+        // floor at a completed horizon counts as the new deck.
         if (KingdomMineStructureWork.isDeckBlock(state)
                 && (KingdomMineStructurePlan.shaftDeckCell(area,layer,at)
                     ||at.equals(descent.east())||at.equals(descent.north())))return true;
@@ -291,6 +301,7 @@ public final class KingdomMineLayerWork {
     private static BlockPos approach(ServerLevel level, Villager npc, BlockPos target,
                                      BlockPos planned) {
         java.util.ArrayList<BlockPos> candidates = new java.util.ArrayList<>();
+        candidates.add(npc.blockPosition());
         candidates.add(planned);
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             candidates.add(target.relative(direction));
@@ -305,11 +316,10 @@ public final class KingdomMineLayerWork {
                 .filter(at -> standing(level, at))
                 .filter(at -> {
                     Vec3 eye = new Vec3(at.getX()+.5, at.getY()+npc.getEyeHeight(), at.getZ()+.5);
-                    return eye.distanceToSqr(Vec3.atCenterOf(target)) <= 20.25
-                            && level.clip(new net.minecraft.world.level.ClipContext(eye,
-                                Vec3.atCenterOf(target), net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                                net.minecraft.world.level.ClipContext.Fluid.NONE, npc))
-                                    .getBlockPos().equals(target);
+                    if(at.equals(npc.blockPosition())
+                            &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)!=null)
+                        return true;
+                    return KingdomActionEngine.visibleMiningFace(level,npc,eye,target)!=null;
                 })
                 // Stable candidate order keeps an in-progress emergency
                 // frame identical while the miner visits the supply depot.

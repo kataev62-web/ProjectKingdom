@@ -138,6 +138,40 @@ public final class KingdomActionEngine {
         return resident.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) <= 20.25;
     }
 
+    /** Find an exposed face of the target instead of requiring its hidden centre.
+     * Both the prospective stance and the actual eye use the same collision ray.
+     */
+    static net.minecraft.world.phys.BlockHitResult visibleMiningFace(ServerLevel level,
+            Villager resident, Vec3 eye, BlockPos target) {
+        for(Vec3 point:miningAimPoints(target)){
+            if(eye.distanceToSqr(point)>20.25)continue;
+            var hit=level.clip(new net.minecraft.world.level.ClipContext(eye,point,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE,resident));
+            if(hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK
+                    &&hit.getBlockPos().equals(target))return hit;
+        }
+        return null;
+    }
+
+    static List<Vec3> miningAimPoints(BlockPos target) {
+        var points=new java.util.ArrayList<Vec3>();
+        points.add(Vec3.atCenterOf(target));
+        // Slightly inside each face: the ray ends in the actual collision shape.
+        for(var face:net.minecraft.core.Direction.values())
+            for(double u:new double[]{.5,.15,.85})
+                for(double v:new double[]{.5,.15,.85}){
+                    double x=u,y=v,z=.5;
+                    switch(face.getAxis()){
+                        case X -> {x=face.getStepX()>0?.98:.02;y=u;z=v;}
+                        case Y -> {x=u;y=face.getStepY()>0?.98:.02;z=v;}
+                        case Z -> {x=u;y=v;z=face.getStepZ()>0?.98:.02;}
+                    }
+                    points.add(new Vec3(target.getX()+x,target.getY()+y,target.getZ()+z));
+                }
+        return points;
+    }
+
     /**
      * Breaks one real block with the real tool of the resident.
      *
@@ -175,16 +209,13 @@ public final class KingdomActionEngine {
             actor.setGameMode(GameType.SURVIVAL);
             actor.setItemInHand(InteractionHand.MAIN_HAND, tool);
             installedTool = true;
-            var sight = level.clip(new net.minecraft.world.level.ClipContext(
-                    resident.getEyePosition(), Vec3.atCenterOf(target),
-                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE, resident));
-            if (!sight.getBlockPos().equals(target))
+            var sight = visibleMiningFace(level,resident,resident.getEyePosition(),target);
+            if (sight==null)
                 return new Outcome(Status.BLOCKED, "блок закрыт препятствием");
             // The work is visible: the resident turns to the block and swings
             // the tool that breaks it.
             resident.getNavigation().stop();
-            resident.getLookControl().setLookAt(target.getX()+.5,target.getY()+.5,target.getZ()+.5);
+            resident.getLookControl().setLookAt(sight.getLocation().x,sight.getLocation().y,sight.getLocation().z);
             if("miner".equals(worker.job))KingdomMinerVisuals.show(level,resident,tool);
             resident.swing(InteractionHand.MAIN_HAND);
             float speed = state.getDestroyProgress(actor, level, target);
@@ -196,7 +227,7 @@ public final class KingdomActionEngine {
                     || !ItemStack.isSameItemSameTags(dig.tool, tool) || now - dig.lastTick > 80;
             if (fresh) {
                 var click = net.minecraftforge.common.ForgeHooks.onLeftClickBlock(actor, target,
-                        net.minecraft.core.Direction.UP);
+                        sight.getDirection());
                 if (click.isCanceled() || click.getUseItem() == net.minecraftforge.eventbus.api.Event.Result.DENY) {
                     DIGS.remove(resident.getUUID());
                     return new Outcome(Status.BLOCKED, "добыча отменена защитой");

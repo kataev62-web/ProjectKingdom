@@ -150,7 +150,9 @@ public final class KingdomMineWork {
             // Complete the selected horizon (including its deck), then execute
             // queued galleries on that horizon without waiting for all 25 layers.
             var readyRoutes=settings.tunnels(id).stream()
-                .filter(route->settings.shaftLayer(id)>(route.floor()+1)*KingdomMineSettings.LEVEL_INTERVAL)
+                .filter(route->settings.shaftLayer(id)>KingdomMineStructurePlan.deckReadyAfter(
+                    (route.floor()+1)*KingdomMineSettings.LEVEL_INTERVAL,
+                    requestedLevels*KingdomMineSettings.LEVEL_INTERVAL))
                 .filter(route->settings.tunnelDistance(id,route.id())<route.length())
                 .toList();
             if(!readyRoutes.isEmpty()){

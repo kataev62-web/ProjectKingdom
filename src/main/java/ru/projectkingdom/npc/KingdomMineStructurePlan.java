@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 
-/** Exact construction coordinates. Floor is two blocks IN from the walls;
- * a central opening remains to serve as the continuation of the shaft.
+/** Exact construction coordinates for shaft floors.
+ * A full wooden floor leaves a 2x2 opening at the wall ladder.
  */
 public final class KingdomMineStructurePlan {
     private KingdomMineStructurePlan(){}
@@ -14,16 +14,12 @@ public final class KingdomMineStructurePlan {
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL
             &&depth%KingdomMineSettings.LEVEL_INTERVAL==0;
     }
-    /** Finished landing perimeter in an already excavated layer.
-     * The central opening and the ladder column stay free on every floor.
-     */
+    /** A finished floor, except for a 2x2 descent opening in the ladder corner. */
     public static boolean shaftDeckCell(KingdomMineSettings.Shaft area,int depth,BlockPos at) {
         if(area==null||at==null||!isLevel(depth)||!area.contains(at)
                 ||at.getY()!=area.surfaceY()-depth
-                ||at.equals(KingdomMineCentralShaftPlan.descent(area,depth)))return false;
-        int edge=Math.min(Math.min(at.getX()-area.minX(),area.maxX()-at.getX()),
-                          Math.min(at.getZ()-area.minZ(),area.maxZ()-at.getZ()));
-        return edge<FLOOR_BAND;
+                )return false;
+        return !(at.getX()<area.minX()+2 && at.getZ()>area.maxZ()-2);
     }
 
     public static List<BlockPos> shaftDeck(KingdomMineSettings.Shaft area,int depth) {
@@ -35,7 +31,22 @@ public final class KingdomMineStructurePlan {
                 BlockPos at=new BlockPos(x,y,z);
                 if(shaftDeckCell(area,depth,at))result.add(at);
             }
+        // Place outer cells first; the next ring can attach to already laid
+        // boards even where the floor is suspended over a lower horizon.
+        result.sort(java.util.Comparator.comparingInt(at->Math.min(
+            Math.min(at.getX()-area.minX(),area.maxX()-at.getX()),
+            Math.min(at.getZ()-area.minZ(),area.maxZ()-at.getZ()))));
         return List.copyOf(result);
+    }
+
+    /** At the final horizon build immediately; otherwise leave two layers of working headroom first. */
+    public static int deckDueAt(int layer,int maxDepth){
+        if(layer==maxDepth&&isLevel(layer))return layer;
+        return isLevel(layer-2)&&layer<=maxDepth?layer-2:-1;
+    }
+
+    public static int deckReadyAfter(int depth,int maxDepth){
+        return depth==maxDepth?depth:depth+2;
     }
 
     public static boolean requiresLadder(int depth){

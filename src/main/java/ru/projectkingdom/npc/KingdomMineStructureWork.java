@@ -172,6 +172,8 @@ public final class KingdomMineStructureWork {
         for(Direction side:Direction.Plane.HORIZONTAL) {
             result.add(at.relative(side));
             result.add(at.relative(side).above());
+            result.add(at.relative(side).below());
+            result.add(at.relative(side).below(2));
         }
         return List.copyOf(result);
     }

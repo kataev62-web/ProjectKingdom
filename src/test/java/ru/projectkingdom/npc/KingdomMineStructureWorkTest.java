@@ -75,7 +75,7 @@ class KingdomMineStructureWorkTest {
         assertEquals(Direction.WEST,KingdomMineStructureWork.deckSupportDirection(d->d==Direction.WEST));
         assertNull(KingdomMineStructureWork.deckSupportDirection(d->false));
         var stances=KingdomMineStructureWork.deckStances(at);
-        assertEquals(8,stances.size());
+        assertEquals(16,stances.size());
         assertFalse(stances.contains(at));
         assertFalse(stances.contains(at.above()));
         assertTrue(stances.contains(at.east()));
@@ -92,14 +92,17 @@ class KingdomMineStructureWorkTest {
             p->Blocks.AIR.defaultBlockState()));
     }
 
-    @Test void fullHorizonHasRealWalkablePerimeterAndAnOpenLadderColumn() {
+    @Test void fullHorizonHasSolidWoodenFloorAndTwoByTwoDescent() {
         for(int width=7;width<=12;width++) {
             var area=new KingdomMineSettings.Shaft(0,width-1,0,8,80,"minecraft:overworld");
             var deck=KingdomMineStructurePlan.shaftDeck(area,5);
-            assertEquals(width*9-(width-4)*5-1,deck.size());
+            assertEquals(width*9-4,deck.size());
             assertEquals(deck.size(),new java.util.HashSet<>(deck).size());
             assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5)));
-            assertFalse(deck.contains(new BlockPos(width/2,75,4)));
+            assertTrue(deck.contains(new BlockPos(width/2,75,4)));
+            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east()));
+            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).north()));
+            assertFalse(deck.contains(KingdomMineCentralShaftPlan.descent(area,5).east().north()));
             for(var heading:KingdomMineSettings.Heading.values()){
                 var start=KingdomMineTunnelService.origin(area,0,heading);
                 assertTrue(area.contains(start));
@@ -108,6 +111,11 @@ class KingdomMineStructureWorkTest {
             }
         }
         assertTrue(KingdomMineStructurePlan.shaftDeck(shaft(),4).isEmpty());
+        assertEquals(5,KingdomMineStructurePlan.deckDueAt(5,5));
+        assertEquals(-1,KingdomMineStructurePlan.deckDueAt(5,10));
+        assertEquals(5,KingdomMineStructurePlan.deckDueAt(7,10));
+        assertEquals(7,KingdomMineStructurePlan.deckReadyAfter(5,10));
+        assertEquals(10,KingdomMineStructurePlan.deckDueAt(10,10));
     }
 
     @Test void minerProgressOnlyUsesActualTicksAndNeverWaitsForDietModulo() {
