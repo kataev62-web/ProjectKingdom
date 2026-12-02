@@ -21,7 +21,13 @@ class KingdomMineMaintenanceTest {
     @Test void installedTorchesRemainTraversableDuringNextShift() {
         assertTrue(KingdomMineMaintenance.passable(Blocks.AIR.defaultBlockState()));
         assertTrue(KingdomMineMaintenance.passable(Blocks.TORCH.defaultBlockState()));
+        assertTrue(KingdomMineMaintenance.passable(Blocks.WALL_TORCH.defaultBlockState()));
         assertFalse(KingdomMineMaintenance.passable(Blocks.STONE.defaultBlockState()));
         assertFalse(KingdomMineMaintenance.passable(Blocks.WATER.defaultBlockState()));
+    }
+
+    @Test void galleryLightsDoNotOccupyFourBlockSupportFrames(){
+        for(int i=1;i<=16;i++)
+            assertEquals(i%5==3,KingdomMineMaintenance.galleryLightPoint(i));
     }
 }

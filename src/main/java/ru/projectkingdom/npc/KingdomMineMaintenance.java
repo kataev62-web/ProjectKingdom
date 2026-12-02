@@ -35,8 +35,17 @@ public final class KingdomMineMaintenance {
      * <p>The columns of the support of TFC are a part of the mine: the miner
      * walks over them and digs around them.
      */
+    public static boolean torch(BlockState state){
+        String id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        return state.is(Blocks.TORCH)||state.is(Blocks.WALL_TORCH)
+            ||"tfc:torch".equals(id)||"tfc:wall_torch".equals(id);
+    }
+    private static boolean torchItem(ItemStack stack){
+        return !stack.isEmpty()&&(stack.is(Items.TORCH)||"tfc:torch".equals(
+            net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString()));
+    }
     public static boolean passable(BlockState state) {
-        if (state.isAir() || state.is(Blocks.TORCH) || state.is(Blocks.LADDER)) return true;
+        if (state.isAir() || torch(state) || state.is(Blocks.LADDER)) return true;
         String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK
                 .getKey(state.getBlock()).toString();
         return id.startsWith("tfc:wood/vertical_support/");
@@ -51,12 +60,40 @@ public final class KingdomMineMaintenance {
     /** A pre-planned mine-shaft landing, irrespective of gallery orientation. */
     public static Result lightAtCheckpoint(ServerLevel level,Villager npc,
             KingdomNpcData.Worker worker,BlockPos at) {
-        if(!level.hasChunkAt(at)||!level.hasChunkAt(at.below()))return Result.BLOCKED;
+        return placeTorch(level,npc,worker,at,net.minecraft.core.Direction.DOWN);
+    }
+
+    public static boolean galleryLightPoint(int distance){
+        return distance>0 && distance%KingdomMineSupportPlan.FRAME_PITCH==3;
+    }
+    public static Result lightGallery(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
+            KingdomMineSettings.Tunnel route,int distance){
+        if(!galleryLightPoint(distance))return Result.READY;
+        var heading=route.heading().direction();
+        var across=heading.getClockWise();
+        BlockPos center=route.origin().relative(heading,distance);
+        for(var side:new net.minecraft.core.Direction[]{across,across.getOpposite()}){
+            BlockPos at=center.relative(side,route.width()/2).above();
+            Result result=placeTorch(level,npc,worker,at,side);
+            if(result!=Result.BLOCKED)return result;
+        }
+        return Result.BLOCKED;
+    }
+    private static boolean torchCanSurvive(ServerLevel level,BlockPos at,
+            net.minecraft.core.Direction wall){
+        BlockState proposed=wall==net.minecraft.core.Direction.DOWN?Blocks.TORCH.defaultBlockState()
+            :Blocks.WALL_TORCH.defaultBlockState().setValue(
+                net.minecraft.world.level.block.WallTorchBlock.FACING,wall.getOpposite());
+        return proposed.canSurvive(level,at);
+    }
+
+    private static Result placeTorch(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,
+            BlockPos at,net.minecraft.core.Direction wall){
+        if(!level.hasChunkAt(at)||!level.hasChunkAt(at.relative(wall)))return Result.BLOCKED;
         BlockState current=level.getBlockState(at);
-        if(current.is(Blocks.TORCH))return Result.READY;
+        if(torch(current))return Result.READY;
         if(!current.isAir() || !level.getFluidState(at).isEmpty()
-                || level.getBlockState(at.above()).isAir()==false
-                || !Blocks.TORCH.defaultBlockState().canSurvive(level,at)
+                || !torchCanSurvive(level,at,wall)
                 || worker.employer==null
                 || !worker.employer.equals(KingdomTerritories.get(level.getServer()).owner(level,at)))
             return Result.BLOCKED;
@@ -65,7 +102,7 @@ public final class KingdomMineMaintenance {
         // the warehouse and placement point are far apart.
         ItemStack carried=null;
         for(ItemStack item:worker.fieldInventory)
-            if(item.is(Items.TORCH) && !item.isEmpty()){carried=item;break;}
+            if(torchItem(item)){carried=item;break;}
         if(carried==null){
             if(!worker.hasSource)return Result.NO_SUPPLIES;
             BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
@@ -77,7 +114,7 @@ public final class KingdomMineMaintenance {
             int slot=-1;
             for(int i=0;i<warehouse.getContainerSize();i++){
                 ItemStack stack=warehouse.getItem(i);
-                if(stack.is(Items.TORCH) && warehouse.canTakeItem(warehouse,i,stack)){
+                if(torchItem(stack) && warehouse.canTakeItem(warehouse,i,stack)){
                     slot=i;break;
                 }
             }
@@ -87,7 +124,7 @@ public final class KingdomMineMaintenance {
                 return Result.WALKING_TO_SUPPLIES;
             }
             ItemStack taken=warehouse.removeItem(slot,1);
-            if(!taken.is(Items.TORCH) || taken.getCount()!=1){
+            if(!torchItem(taken) || taken.getCount()!=1){
                 if(!taken.isEmpty())NpcFieldWork.put(worker,taken);
                 warehouse.setChanged();
                 KingdomNpcData.get(level.getServer()).setDirty();
@@ -98,16 +135,17 @@ public final class KingdomMineMaintenance {
             KingdomNpcData.get(level.getServer()).setDirty();
             return Result.WALKING_TO_SITE;
         }
-        if(npc.distanceToSqr(at.getX()+0.5,at.getY(),at.getZ()+0.5)>6.25){
-            npc.getNavigation().moveTo(at.getX()+0.5,at.getY(),at.getZ()+0.5,0.75);
+        if(!KingdomActionEngine.inReach(npc,at)){
+            BlockPos stand=wall==net.minecraft.core.Direction.DOWN?at:at.relative(wall.getOpposite()).below();
+            npc.getNavigation().moveTo(stand.getX()+0.5,stand.getY(),stand.getZ()+0.5,0.75);
             return Result.WALKING_TO_SITE;
         }
         // Revalidate at placement time; the selected site may have changed.
         if(!level.getBlockState(at).isAir()
-                || !Blocks.TORCH.defaultBlockState().canSurvive(level,at))
+                || !torchCanSurvive(level,at,wall))
             return Result.BLOCKED;
-        if(!KingdomActionEngine.placeBlock(level,npc,worker,at,carried,
-                net.minecraft.core.Direction.DOWN).done())return Result.BLOCKED;
+        if(!KingdomActionEngine.placeBlock(level,npc,worker,at,carried,wall).done()
+                ||!torch(level.getBlockState(at)))return Result.BLOCKED;
         if(carried.isEmpty())worker.fieldInventory.remove(carried);
         KingdomNpcData.get(level.getServer()).setDirty();
         return Result.PLACED;

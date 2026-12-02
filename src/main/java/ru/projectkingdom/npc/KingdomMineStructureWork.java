@@ -49,6 +49,10 @@ public final class KingdomMineStructureWork {
     }
     private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   boolean ladder){
+        return acquire(level,npc,w,stack->available(stack,ladder));
+    }
+    private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
+                                  java.util.function.Predicate<ItemStack> accepts){
         if(w.employer==null||!w.hasSource)return Result.NEED_MATERIAL;
         BlockPos depot=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(depot)
@@ -58,7 +62,7 @@ public final class KingdomMineStructureWork {
         if(c==null)return Result.NEED_MATERIAL;
         int slot=-1;
         for(int i=0;i<c.getContainerSize();i++)
-            if(available(c.getItem(i),ladder)
+            if(accepts.test(c.getItem(i))
                 &&c.canTakeItem(c,i,c.getItem(i))){slot=i;break;}
         if(slot<0)return Result.NEED_MATERIAL;
         if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>6.25){
@@ -158,8 +162,53 @@ public final class KingdomMineStructureWork {
         KingdomNpcData.get(level.getServer()).setDirty();
         return Result.BUILT;
     }
+    /** Prefer the real floor below, then a sturdy side of the excavation. */
+    static Direction deckSupportDirection(java.util.function.Predicate<Direction> sturdy) {
+        if(sturdy.test(Direction.DOWN))return Direction.DOWN;
+        for(Direction side:Direction.Plane.HORIZONTAL)
+            if(sturdy.test(side))return side;
+        return null;
+    }
+
+    /** Stand beside the placement, never inside its block or on the future deck. */
+    static List<BlockPos> deckStances(BlockPos at) {
+        java.util.ArrayList<BlockPos> result=new java.util.ArrayList<>();
+        for(Direction side:Direction.Plane.HORIZONTAL) {
+            result.add(at.relative(side));
+            result.add(at.relative(side).above());
+            result.add(at.relative(side).below());
+            result.add(at.relative(side).below(2));
+        }
+        return List.copyOf(result);
+    }
+
+    private static boolean deckStance(ServerLevel level,BlockPos p) {
+        if(!level.hasChunkAt(p)||!level.hasChunkAt(p.above())||!level.hasChunkAt(p.below()))return false;
+        return level.getFluidState(p).isEmpty()&&level.getFluidState(p.above()).isEmpty()
+            &&level.getBlockState(p).getCollisionShape(level,p).isEmpty()
+            &&level.getBlockState(p.above()).getCollisionShape(level,p.above()).isEmpty()
+            &&level.getBlockState(p.below()).isFaceSturdy(level,p.below(),Direction.UP);
+    }
+
+    private static Result approachDeck(ServerLevel level,Villager npc,BlockPos at) {
+        boolean obstructs=npc.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(at));
+        if(!obstructs&&KingdomActionEngine.inReach(npc,at))return Result.READY;
+        for(BlockPos stand:deckStances(at)) {
+            if(!deckStance(level,stand))continue;
+            var path=npc.getNavigation().createPath(stand,0);
+            if(!KingdomActionEngine.reaches(path,stand))continue;
+            if(npc.getNavigation().moveTo(path,.75)) {
+                lastReason="идёт на свободную клетку рядом с настилом";
+                return Result.WALKING;
+            }
+        }
+        lastReason="нет доступной свободной клетки рядом с настилом "+at.toShortString();
+        return Result.UNSAFE;
+    }
+
     private static Result plank(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                 BlockPos at) {
+        lastReason="";
         if(!authorized(level,at,w)){lastReason="нет прав на клетку настила "+at.toShortString();return Result.UNSAFE;}
         if(!level.hasChunkAt(at.below())){lastReason="чанк под настилом не загружен";return Result.UNSAFE;}
         if(!authorized(level,at.above(),w)){lastReason="нет прав над клеткой настила "+at.above().toShortString();return Result.UNSAFE;}
@@ -167,35 +216,89 @@ public final class KingdomMineStructureWork {
         if(isDeckBlock(state)) return Result.READY;
         ItemStack supply=carried(w,false);
         if(supply.isEmpty())return acquire(level,npc,w,false);
-        BlockState result=((BlockItem)supply.getItem()).getBlock().defaultBlockState();
-        if(!result.canSurvive(level,at)||!level.getFluidState(at).isEmpty()){
-            lastReason="под клеткой настила нет опоры: "+at.below().toShortString();
-            return Result.UNSAFE;
+        if(!level.getFluidState(at).isEmpty()){
+            lastReason="жидкость в клетке настила "+at.toShortString();return Result.UNSAFE;
         }
-        if(npc.distanceToSqr(at.getX()+.5,at.getY()+1,at.getZ()+.5)>6.25){
-            npc.getNavigation().moveTo(at.getX()+.5,at.getY()+1,at.getZ()+.5,.75);
-            return Result.WALKING;
-        }
+        Result access=approachDeck(level,npc,at);
+        if(access!=Result.READY)return access;
         if(!state.isAir()) {
-            if(!KingdomMineTools.equip(level,npc,w,KingdomMineTools.required(state)))
-                return Result.NEED_TOOL;
+            if(!KingdomMineTools.equip(level,npc,w,KingdomMineTools.required(state))) {
+                lastReason=KingdomMineTools.lastReason();return Result.NEED_TOOL;
+            }
             if(!KingdomMineWork.safeToBreak(level,at,w)
                 ||KingdomMineSupportSafety.inspect(level,at)
-                    !=KingdomMineSupportSafety.Result.SAFE)return Result.UNSAFE;
+                    !=KingdomMineSupportSafety.Result.SAFE) {
+                lastReason="нельзя безопасно расчистить клетку настила "+at.toShortString();
+                return Result.UNSAFE;
+            }
             var mined=KingdomActionEngine.breakBlock(level,npc,w,at,
                 KingdomActionEngine.toolOf(npc,w,KingdomMineTools.required(state)));
-            if(!mined.done())return mined.status()==KingdomActionEngine.Status.MOVING
-                ?Result.WALKING:Result.UNSAFE;
-            // Separate native break and placement ticks; never replace a block
-            // after a cancelled event or manufacture its drops.
+            if(!mined.done()){
+                lastReason=mined.message();
+                return mined.status()==KingdomActionEngine.Status.MOVING
+                    ?Result.WALKING:Result.UNSAFE;
+            }
             return Result.BUILT;
         }
-        var placed=KingdomActionEngine.placeBlock(level,npc,w,at,supply,Direction.DOWN);
-        if(!placed.done())return Result.UNSAFE;
+        BlockState result=((BlockItem)supply.getItem()).getBlock().defaultBlockState();
+        if(!result.canSurvive(level,at)){
+            lastReason="доска не может быть установлена в "+at.toShortString();return Result.UNSAFE;
+        }
+        Direction support=deckSupportDirection(side->{
+            BlockPos neighbor=at.relative(side);
+            return level.hasChunkAt(neighbor)
+                &&level.getBlockState(neighbor).isFaceSturdy(level,neighbor,side.getOpposite());
+        });
+        if(support==null){
+            lastReason="нет твёрдой грани для установки настила "+at.toShortString();return Result.UNSAFE;
+        }
+        var placed=KingdomActionEngine.placeBlock(level,npc,w,at,supply,support);
+        if(!placed.done()){
+            lastReason=placed.message()+" ("+at.toShortString()+", "+support+")";
+            return placed.status()==KingdomActionEngine.Status.MOVING?Result.WALKING:Result.UNSAFE;
+        }
+        if(!isDeckBlock(level.getBlockState(at))){
+            lastReason="после установки нет блока настила "+at.toShortString();return Result.UNSAFE;
+        }
         if(supply.isEmpty())w.fieldInventory.remove(supply);
         KingdomNpcData.get(level.getServer()).setDirty();
         return Result.BUILT;
     }
+    public static boolean isFence(BlockState state){
+        return state.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
+            ||state.getBlock() instanceof net.minecraft.world.level.block.FenceBlock
+                &&!state.is(Blocks.NETHER_BRICK_FENCE);
+    }
+    private static boolean fenceItem(ItemStack stack){
+        return !stack.isEmpty()&&stack.getItem() instanceof BlockItem item
+            &&isFence(item.getBlock().defaultBlockState());
+    }
+    public static Result fenceAt(ServerLevel level,Villager npc,KingdomNpcData.Worker w,BlockPos at){
+        lastReason="";
+        if(!authorized(level,at,w)||!level.hasChunkAt(at.below())){
+            lastReason="нет прав или загруженного участка для ограждения";return Result.UNSAFE;
+        }
+        if(isFence(level.getBlockState(at)))return Result.READY;
+        if(!level.getBlockState(at).isAir()||!level.getFluidState(at).isEmpty()
+            ||!isDeckBlock(level.getBlockState(at.below()))){
+            lastReason="нет свободного деревянного основания ограждения "+at.toShortString();
+            return Result.UNSAFE;
+        }
+        ItemStack stock=ItemStack.EMPTY;
+        for(ItemStack stack:w.fieldInventory)if(fenceItem(stack)){stock=stack;break;}
+        if(stock.isEmpty())return acquire(level,npc,w,KingdomMineStructureWork::fenceItem);
+        Result access=approachDeck(level,npc,at);
+        if(access!=Result.READY)return access;
+        var placed=KingdomActionEngine.placeBlock(level,npc,w,at,stock,Direction.DOWN);
+        if(!placed.done()||!isFence(level.getBlockState(at))){
+            lastReason=placed.message()+" ("+at.toShortString()+")";
+            return placed.status()==KingdomActionEngine.Status.MOVING?Result.WALKING:Result.UNSAFE;
+        }
+        if(stock.isEmpty())w.fieldInventory.remove(stock);
+        KingdomNpcData.get(level.getServer()).setDirty();
+        return Result.BUILT;
+    }
+
     public static Result ladderAt(ServerLevel level,Villager npc,
             KingdomNpcData.Worker worker,KingdomMineSettings.Shaft area,
             BlockPos landing) {

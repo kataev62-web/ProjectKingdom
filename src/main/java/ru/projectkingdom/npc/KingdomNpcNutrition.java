@@ -133,6 +133,9 @@ public final class KingdomNpcNutrition {
 
     /** Poor diet reduces the number of physical work actions; never increases item yields. */
     public static boolean permittedWorkTick(KingdomNpcData.Worker w,long tick) {
+        // Mining is a continuous native action, not one action every 80/120 ticks.
+        // Hunger, energy, shift and food acquisition still apply independently.
+        if(w!=null&&("miner".equals(w.job)||"lumberjack".equals(w.job)))return true;
         int score=quality(w);
         return score>=65 || (score>=35 ? tick%80==0 : tick%120==0);
     }

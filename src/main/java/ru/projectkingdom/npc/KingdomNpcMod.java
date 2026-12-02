@@ -1460,6 +1460,7 @@ public final class KingdomNpcMod {
         if (event.phase != TickEvent.Phase.END) return;
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
+        KingdomMinerVisuals.expire(server);
         KingdomResidentAutonomy.tick(server);
         // Payroll debt is accrued and collected by the worker at the treasury, never auto-paid.
         // Physical AI decisions are refreshed each tick, independently of the economy.
@@ -1563,7 +1564,8 @@ public final class KingdomNpcMod {
                     // A resident in the middle of a physical action continues
                     // on every tick; a new action starts when its cadence is due.
                     boolean engaged=engagedBefore.contains(w.entityId);
-                    if(!engaged&&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
+                    if(!engaged&&!"miner".equals(w.job)&&!"lumberjack".equals(w.job)
+                            &&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
                     if(server.getTickCount()%1200==0)KingdomMcaSettlementBridge.synchronize(server,resident,w);
                     if(physicalWork(server,level,resident,w,true)) {
                         executed=true;

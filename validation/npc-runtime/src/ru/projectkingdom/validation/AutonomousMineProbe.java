@@ -48,6 +48,9 @@ public final class AutonomousMineProbe {
     private static double distance;
     private static net.minecraft.world.phys.Vec3 previous;
     private static boolean done;
+    private static KingdomMineSettings.Tunnel mainRoute,branchRoute;
+    private static int shaftDelivered,mainDelivered;
+    private static boolean paceVerified;
 
     public static void boot(Object value) {
         server = (MinecraftServer) value;
@@ -104,6 +107,11 @@ public final class AutonomousMineProbe {
             distance += resident.position().distanceTo(previous);
             previous = resident.position();
             int removedFirst = removed(1), removedSecond = removed(2);
+            for(int depth=2;depth<=5;depth++)
+                require(removed(depth)==0||removed(depth-1)==49,
+                    "no lower layer cut before previous complete: depth="+depth);
+            if(mainRoute==null)require(nativeSupports(true)==0&&nativeSupports(false)==0,
+                    "no tunnel supports inside a vertical shaft before galleries");
             require(removedSecond == 0 || removedFirst == 49,
                     "second layer remains intact until all 49 first-layer cells are clear");
             if (removedFirst > lastRemovedFirst) {
@@ -113,8 +121,12 @@ public final class AutonomousMineProbe {
                 lastChangeTick = ticks;
                 lastRemovedFirst = removedFirst;
             }
-            if (removedFirst == 49 && firstLayer != 49)
-                pass("all 49 first-layer cells cleared by production miner before second layer");
+            if (removedFirst == 49 && firstLayer != 49 && !resumed) {
+                require(digIntervals / 48 < 40,
+                    "real first-layer average gap="+(digIntervals / 48)+" ticks");
+                paceVerified=true;
+                pass("all 49 first-layer cells cleared before second layer; actual pace verified");
+            }
             firstLayer = removedFirst;
             secondLayer = removedSecond;
             if (firstLayer == 0 && ticks % 20 == 0) telemetry();
@@ -127,17 +139,61 @@ public final class AutonomousMineProbe {
                 checkpoint(delivered);
                 return;
             }
-            if (firstLayer == 49 && secondLayer >= 16 && delivered >= 64) {
+            var mine=UUID.fromString(worker.workplaceId);
+            if (firstLayer == 49 && secondLayer == 49
+                    && KingdomMineSettings.get(server).shaftLayer(mine)>5
+                    && delivered >= 64 && KingdomMineCargo.minedCount(worker)==0) {
+                var settings=KingdomMineSettings.get(server);
+                // The observer only queues the real production routes. It never
+                // calls a mining/placement executor or changes an excavation block.
+                if(mainRoute!=null){
+                    if(settings.tunnelDistance(mine,mainRoute.id())<mainRoute.length())return;
+                    verifyTunnel(mainRoute);
+                    if(branchRoute==null){
+                        require(delivered>shaftDelivered,"main gallery loot physically delivered");
+                        mainDelivered=delivered;
+                        BlockPos floor=mainRoute.origin().relative(mainRoute.heading().direction(),3).below();
+                        BlockPos origin=KingdomMineTunnelService.branchOrigin(mainRoute,floor,
+                            KingdomMineSettings.Heading.EAST,mainRoute.length());
+                        require(origin!=null,"real branch junction geometry");
+                        branchRoute=new KingdomMineSettings.Tunnel(UUID.randomUUID(),origin,0,
+                            KingdomMineSettings.Heading.EAST,3,3,6);
+                        require(settings.addTunnel(mine,branchRoute,1),"branch queued");
+                        pass("first full 3x3 tunnel, supports, wall torch and delivery verified");
+                        return;
+                    }
+                    if(settings.tunnelDistance(mine,branchRoute.id())<branchRoute.length())return;
+                    verifyTunnel(branchRoute);
+                    require(delivered>mainDelivered,"branch loot physically delivered");
+                    require(nativeSupports(true)==1&&nativeSupports(false)==6,
+                        "only the single entrance frame occupies the landing");
+                    pass("branch 3x3, native support frames, wall torch and physical delivery verified");
+                    Files.writeString(root.resolve("npc-autonomous-PASS"),"PASS shaft=5 layers; main=5; branch=6; delivered="
+                        +delivered+"; distance="+distance+"\n");
+                    done=true;server.halt(false);return;
+                }
+                for(int depth=1;depth<=5;depth++)
+                    require(removed(depth)==49,"all cells excavated at depth "+depth);
+                for(var pos:KingdomMineStructurePlan.shaftDeck(SHAFT,5))
+                    require(KingdomMineStructureWork.isDeckBlock(level.getBlockState(pos)),
+                        "native deck missing at "+pos);
+                require(ladderPlaced(),"real continuous ladder to first horizon");
+                for(var pos:KingdomMineStructurePlan.surfaceRim(SHAFT)){
+                    require(KingdomMineStructureWork.isDeckBlock(level.getBlockState(pos)),
+                        "native entrance rim missing at "+pos);
+                    require(KingdomMineStructureWork.isFence(level.getBlockState(pos.above())),
+                        "native entrance fence missing at "+pos.above());
+                }
                 if (ROCK) {
                     require(resumed && secondLayer > resumeSecond && delivered > resumeDelivered,
                             "production cuts and physical delivery continue after full JVM restart");
                     require(wornPick(), "native TFC rock mined with a physically worn diamond pickaxe");
-                    require(KingdomResidentInventory.count(raw, item("tfc:wood/support/oak", 1).getItem()) < 32,
-                            "native TFC support items borrowed from raw warehouse");
-                    require(nativeSupports(true) > 0 && nativeSupports(false) > 0,
-                            "native TFC horizontal beams and vertical posts exist in the live shaft");
+                    require(KingdomResidentInventory.count(raw, item("tfc:wood/support/oak", 1).getItem()) == 32,
+                            "vertical shaft does not consume tunnel supports");
+                    require(nativeSupports(true) == 0 && nativeSupports(false) == 0,
+                            "no native beams or posts in the vertical shaft");
                     require(nativeRockLoot() > 0, "actual TFC granite loot delivered to finished warehouse");
-                    pass("soil49 then native TFC granite>=16, actual pick wear, native support borrowing/frames and delivery continue after full JVM restart");
+                    pass("native soil, gravel and granite, actual pick wear, no vertical supports and delivery after full JVM restart");
                 }
                 require(distance > 8, "actual locomotion traveled more than eight blocks");
                 require(KingdomResidentInventory.count(raw, Items.DIAMOND_SHOVEL) == 0,
@@ -145,20 +201,45 @@ public final class AutonomousMineProbe {
                 require(KingdomResidentInventory.count(raw, Items.LADDER) < 32,
                         "actual ladders consumed from raw warehouse");
                 require(ladderPlaced(), "actual ladder block installed on a permanent wall of the shaft");
-                require(digIntervals / 48 < 40,
-                        "the layer was dug without the forty tick sweep pause; average gap="
-                                + (digIntervals / 48) + " ticks");
+                require(paceVerified,"real first-layer pace verified before checkpoint");
                 require(KingdomNpcWorkday.employed(server, worker), "real enterprise payroll contract retained");
                 require(worker.physicalBag && KingdomMcaAdapter.hasMcaInventory(resident), "real MCA physical bag retained");
-                pass("production schedule, live MCA locomotion, 7x7 layer order, native "
+                pass("first complete 7x7 horizon, all five layers, ladder, full deck, physical cargo delivery, production schedule, live MCA locomotion, native "
                         + (ROCK ? "soil/granite" : "soil")
                         + " mining, supply borrowing, ladders and >=64 physical warehouse delivery");
-                Files.writeString(root.resolve("npc-autonomous-PASS"), "PASS first=" + firstLayer
-                        + " second=" + secondLayer + " delivered=" + delivered + " distance=" + distance + "\n");
-                done = true;
-                server.halt(false);
+                shaftDelivered=delivered;
+                mainRoute=new KingdomMineSettings.Tunnel(UUID.randomUUID(),
+                    KingdomMineTunnelService.origin(SHAFT,0,KingdomMineSettings.Heading.SOUTH),
+                    0,KingdomMineSettings.Heading.SOUTH,3,3,5);
+                require(settings.addTunnel(mine,mainRoute,1),"main gallery queued after shaft completion");
             }
         } catch (Throwable failure) { fail(failure); }
+    }
+
+    private static void verifyTunnel(KingdomMineSettings.Tunnel route){
+        for(var cell:KingdomMineGalleryPlan.tunnel(route)){
+            var state=level.getBlockState(cell.target());
+            require(state.isAir()||KingdomMineMaintenance.torch(state)
+                ||KingdomMineSupportSafety.isTfcHorizontalSupport(state)
+                ||BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().startsWith("tfc:wood/vertical_support/"),
+                "unexcavated gallery cell "+cell.target());
+        }
+        int first=KingdomMineTunnelWork.firstFrameDistance(route,SHAFT);
+        for(int d:new int[]{first,first+KingdomMineSupportPlan.FRAME_PITCH}){
+            var frame=KingdomMineSupportPlan.tunnelFrame(route,d);
+            require(KingdomMineSupportSafety.isTfcHorizontalSupport(level.getBlockState(frame.crossbeam())),
+                "native crossbeam missing at "+frame.crossbeam());
+            for(BlockPos post:new BlockPos[]{frame.leftPost(),frame.rightPost()})
+                for(int y=0;y<3;y++)
+                    require(BuiltInRegistries.BLOCK.getKey(level.getBlockState(post.above(y)).getBlock())
+                        .toString().startsWith("tfc:wood/vertical_support/"),"native post missing at "+post.above(y));
+        }
+        var dir=route.heading().direction();
+        var center=route.origin().relative(dir,3);
+        var side=dir.getClockWise();
+        require(KingdomMineMaintenance.torch(level.getBlockState(center.relative(side).above()))
+            ||KingdomMineMaintenance.torch(level.getBlockState(center.relative(side.getOpposite()).above())),
+            "native gallery wall torch missing");
     }
 
     private static void createFixture() {
@@ -172,12 +253,14 @@ public final class AutonomousMineProbe {
         }
         loam = block("tfc:dirt/loam");
         granite = ROCK ? block("tfc:rock/raw/granite") : loam;
-        // Two real TFC layers above bedrock: soil then optional raw granite.
-        // The untouched south wall accepts native ladders.
+        // Five genuine material layers above a solid foundation. No manual
+        // excavation or construction after the production resident is hired.
+        BlockState gravel=ROCK?block("tfc:rock/gravel/basalt"):loam;
         for (int x = 32; x <= 48; x++) for (int z = 32; z <= 48; z++)
-            for (int y = 197; y <= 204; y++) level.setBlock(new BlockPos(x, y, z),
-                    y == 197 ? Blocks.BEDROCK.defaultBlockState()
-                            : y == 198 ? granite : y == 199 ? loam : Blocks.AIR.defaultBlockState(), 3);
+            for (int y = 194; y <= 204; y++) level.setBlock(new BlockPos(x, y, z),
+                    y == 194 ? Blocks.BEDROCK.defaultBlockState()
+                            : y >= 200 ? Blocks.AIR.defaultBlockState()
+                            : y == 199 ? loam : y == 198 ? gravel : granite, 3);
         level.setBlock(CORE, block("kingdomnpc:mine_core"), 3);
         level.setBlock(RAW, Blocks.CHEST.defaultBlockState(), 3);
         level.setBlock(FINISHED, Blocks.CHEST.defaultBlockState(), 3);
@@ -186,9 +269,11 @@ public final class AutonomousMineProbe {
         raw.setItem(0, new ItemStack(Items.DIAMOND_SHOVEL));
         raw.setItem(1, new ItemStack(Items.DIAMOND_PICKAXE));
         raw.setItem(2, new ItemStack(Items.LADDER, 32));
-        raw.setItem(3, new ItemStack(Items.OAK_PLANKS, 32));
+        raw.setItem(3, new ItemStack(Items.OAK_PLANKS, 64));
         raw.setItem(4, item("tfc:wood/support/oak", 32));
         raw.setItem(5, new ItemStack(Items.TORCH, 32));
+        raw.setItem(6, new ItemStack(Items.OAK_PLANKS, 64));
+        raw.setItem(7, new ItemStack(Items.OAK_FENCE, 64));
         raw.setChanged();
         var land = KingdomTerritories.get(server);
         require(land.register(level, RAW, OWNER, "raw"), "raw storage authorized");
@@ -221,7 +306,8 @@ public final class AutonomousMineProbe {
         worker.sourceX = RAW.getX(); worker.sourceY = RAW.getY(); worker.sourceZ = RAW.getZ();
         worker.destX = FINISHED.getX(); worker.destY = FINISHED.getY(); worker.destZ = FINISHED.getZ();
         worker.hunger = worker.energy = worker.safety = 100;
-        worker.dietGrain = worker.dietFruit = worker.dietVegetables = worker.dietProtein = worker.dietDairy = 100;
+        // Reproduce the user's 50% nutrition case: no artificial four-second pauses.
+        worker.dietGrain = worker.dietFruit = worker.dietVegetables = worker.dietProtein = worker.dietDairy = 50;
         require(KingdomEnterprisePayrollData.get(server).hire(server, OWNER, mine.id(), resident.getUUID(), 1), "real payroll employment contract");
         require(KingdomMineSite.inspect(server, level, worker).ready(), "real mine assignment ready");
         require(KingdomResidentSchedule.mayProduce(server, worker), "production work shift active");
@@ -235,6 +321,7 @@ public final class AutonomousMineProbe {
         saved.setProperty("worker", Integer.toString(worker.id));
         saved.setProperty("workplace", worker.workplaceId);
         saved.setProperty("first", Integer.toString(firstLayer));
+        saved.setProperty("paceVerified",Boolean.toString(paceVerified));
         saved.setProperty("second", Integer.toString(secondLayer));
         saved.setProperty("delivered", Integer.toString(delivered));
         saved.setProperty("distance", Double.toString(distance));
@@ -280,6 +367,8 @@ public final class AutonomousMineProbe {
         raw = (Container) level.getBlockEntity(RAW);
         finished = (Container) level.getBlockEntity(FINISHED);
         require(raw != null && finished != null, "same physical warehouses loaded");
+        paceVerified=Boolean.parseBoolean(checkpoint.getProperty("paceVerified","false"));
+        require(paceVerified,"checkpoint retains independently verified first-layer pace");
         resumeSecond = Integer.parseInt(checkpoint.getProperty("second"));
         resumeDelivered = Integer.parseInt(checkpoint.getProperty("delivered"));
         if (Boolean.getBoolean("npc.runtime.continueVerifiedWorld")) {
@@ -353,7 +442,7 @@ public final class AutonomousMineProbe {
 
     private static String cellSnapshot() {
         StringBuilder result = new StringBuilder();
-        for (int depth = 1; depth <= 2; depth++)
+        for (int depth = 1; depth <= 5; depth++)
             for (var cell : KingdomMineCentralShaftPlan.layer(SHAFT, depth))
                 result.append(cell.target().toShortString()).append('=')
                         .append(level.getBlockState(cell.target())).append(';');
@@ -390,7 +479,8 @@ public final class AutonomousMineProbe {
     private static int nativeSupports(boolean horizontal) {
         int count = 0;
         String prefix = horizontal ? "tfc:wood/horizontal_support/" : "tfc:wood/vertical_support/";
-        for (int x = 32; x <= 48; x++) for (int z = 32; z <= 48; z++) for (int y = 197; y <= 204; y++)
+        for (int x=SHAFT.minX();x<=SHAFT.maxX();x++) for(int z=SHAFT.minZ();z<=SHAFT.maxZ();z++)
+            for (int y = 194; y <= 204; y++)
             if (BuiltInRegistries.BLOCK.getKey(level.getBlockState(new BlockPos(x, y, z)).getBlock())
                     .toString().startsWith(prefix)) count++;
         return count;
@@ -398,8 +488,12 @@ public final class AutonomousMineProbe {
 
     private static int removed(int depth) {
         int removed = 0;
-        for (var cell : KingdomMineCentralShaftPlan.layer(SHAFT, depth))
-            if (!level.getBlockState(cell.target()).is((depth == 2 ? granite : loam).getBlock())) removed++;
+        for (var cell : KingdomMineCentralShaftPlan.layer(SHAFT, depth)) {
+            BlockState state=level.getBlockState(cell.target());
+            if(state.isAir()||state.is(Blocks.LADDER)
+                    ||(KingdomMineStructurePlan.shaftDeckCell(SHAFT,depth,cell.target())
+                        &&KingdomMineStructureWork.isDeckBlock(state)))removed++;
+        }
         return removed;
     }
 
@@ -410,18 +504,17 @@ public final class AutonomousMineProbe {
      * outside of the footprint, not a borrowed item of the bag.
      */
     private static boolean ladderPlaced() {
-        for (int depth = 1; depth <= 2; depth++) {
+        for (int depth = 1; depth <= 5; depth++) {
             BlockPos descent = KingdomMineCentralShaftPlan.descent(SHAFT, depth);
-            if (descent == null) continue;
+            if (descent == null) return false;
             BlockState state = level.getBlockState(descent);
-            if (!state.is(net.minecraft.world.level.block.Blocks.LADDER)) continue;
+            if (!state.is(net.minecraft.world.level.block.Blocks.LADDER)) return false;
             net.minecraft.core.Direction facing =
                     state.getValue(net.minecraft.world.level.block.LadderBlock.FACING);
             BlockPos wall = descent.relative(facing.getOpposite());
-            if (!level.getBlockState(wall).isFaceSturdy(level, wall, facing)) continue;
-            return true;
+            if (!level.getBlockState(wall).isFaceSturdy(level, wall, facing)) return false;
         }
-        return false;
+        return true;
     }
     private static void telemetry() throws Exception {
         var navigation = resident.getNavigation();
