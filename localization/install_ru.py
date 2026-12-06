@@ -6,7 +6,7 @@ import re
 import sys
 import tempfile
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 PACK = ROOT / "Project Kingdom RU"
@@ -17,6 +17,7 @@ NAME = "Project_Kingdom_RU.zip"
 LANG = re.compile(r"^assets/([^/]+)/lang/(en_us|ru_ru)\.json$")
 FMT = re.compile(r"%(?:([1-9]\d*)\$)?([sdif])|%%|%n")
 BOOK = re.compile(r"(^|/)(patchouli_books|dialogues?|conversations?|quests?|manual|books?)(/|$)", re.I)
+FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 
 
 def load(raw):
@@ -49,6 +50,12 @@ def signature(value):
 
 
 def build(destination):
+    """Write the resource pack as a deterministic archive.
+
+    Every entry uses a fixed timestamp, so the same sources always produce the
+    same bytes and the checksum of a distributed pack can be compared directly
+    with the copy in the launcher and in the game directory.
+    """
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if json.loads((PACK / "pack.mcmeta").read_text(encoding="utf-8"))["pack"]["pack_format"] != 15:
@@ -63,7 +70,10 @@ def build(destination):
                 if not p.is_file():
                     continue
                 rel = p.relative_to(PACK).as_posix()
-                z.write(p, rel)
+                info = ZipInfo(rel, date_time=FIXED_TIME)
+                info.compress_type = ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, p.read_bytes())
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)

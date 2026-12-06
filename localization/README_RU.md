@@ -13,6 +13,7 @@ Minecraft 1.20.1, Forge 47.4.10, Java 17. Ресурс-пак формата 15;
 | Единый словарь | `localization/GLOSSARY_RU.md` | терминология по всем модам |
 | Сборка пака | `localization/build_translations.py` | пересборка пака из памяти переводов |
 | Установщик | `localization/install_ru.py` | сборка ZIP, установка, аудит |
+| Интеграция с лаунчером | `localization/prepare_launcher.py` | пак ставится автоматически при каждом запуске игры |
 
 Переведены предметы, блоки, меню, кнопки, настройки, профессии, диалоги, подсказки,
 интерфейсы NPC, экономики, управления, преступления и наказания, а также весь текст
@@ -94,6 +95,47 @@ python localization\install_ru.py audit --mods D:\ProjectKingdom\game\mods --out
 Готовый архив: `localization/Project_Kingdom_RU.zip` — положить в `game/resourcepacks`
 и включить в настройках ресурс-паков (панель «Наборы ресурсов»).
 
+Сборка ZIP детерминированная: у всех записей фиксированная отметка времени, поэтому
+одинаковые исходники всегда дают одинаковый архив. Контрольная сумма установленной
+сборки, копии в лаунчере и дистрибутиве совпадает:
+
+```
+SHA256  B77A631BF678109067D3A9D35EBC43DB649E2F6CAD1DE159BC76F904B54EE27D
+SIZE    2 493 238 байт
+```
+
+## Лаунчер
+
+Пак встроен в лаунчер: при каждом запуске игры лаунчер сам кладёт архив в
+`game/resourcepacks` и включает русский язык в `options.txt`. Игроку ничего настраивать
+не нужно.
+
+```powershell
+# встроить пак в исходники лаунчера (идемпотентно, с резервной копией engine.py)
+python localization\prepare_launcher.py --launcher-dir D:\ProjectKingdom\ProjectKingdomLauncher
+```
+
+Что делает `prepare_launcher.py`:
+
+1. Проверяет исходники лаунчера структурно: наличие `get_launch_command` и ровно одного
+   якоря вставки. Точная версия Forge не проверяется — установленный лаунчер
+   (`FORGE_VERSION = '47.3.0'`) отличается от версии Forge в клиенте (47.4.10), и жёсткая
+   проверка версии раньше блокировала установку.
+2. Копирует `install_ru.py` в каталог лаунчера и собирает
+   `assets/Project_Kingdom_RU.zip`.
+3. Вставляет в `engine.get_launch_command` вызов
+   `launcher_install(game_dir)` — пак ставится при каждом запуске.
+4. Сохраняет оригинал рядом: `engine.py.before-project-kingdom-ru`.
+5. Дополняет `build_exe_windows.bat` флагом `--hidden-import install_ru`, иначе
+   PyInstaller не положил бы модуль в собранный EXE.
+
+Внедрено в двух копиях лаунчера: рабочей (`D:\ProjectKingdom\ProjectKingdomLauncher`) и
+дистрибутивной (`D:\ProjectKingdom\Project_Kingdom_Launcher_1.1.0_Custom_Skins`).
+Проверка: офлайн-тесты лаунчера (`tests.test_engine`, `tests.test_offline`,
+`tests.test_mod_install`, `tests.test_local_repository`, `tests.test_reliable_download`) —
+23 теста, все проходят; вызов `launcher_install` на рабочем клиенте ставит пак и
+переключает язык, контрольная сумма файла не меняется.
+
 ## Ограничения
 
 1. Проверена видимость переводов на экранах меню, модов, настроек и графики. Экраны,
@@ -110,3 +152,11 @@ python localization\install_ru.py audit --mods D:\ProjectKingdom\game\mods --out
    по длине, но возможны переносы в отдельных местах.
 6. `translation_memory.json` и пак воспроизводимы только для этой версии сборки:
    после смены версии любого мода аудит надо выполнить заново.
+7. Установленный лаунчер запускается из исходников (`start_windows.bat` → `launcher.py`),
+   собранного EXE в каталоге нет, поэтому пересборка EXE не требовалась. PyInstaller в
+   системном Python не установлен; если лаунчер позже соберут в EXE, `build_exe_windows.bat`
+   уже содержит `--hidden-import install_ru`, но сама сборка потребует установки
+   PyInstaller.
+8. `prepare_launcher.py` правит `engine.py` и `build_exe_windows.bat` в каталоге
+   лаунчера; оригиналы сохранены как `*.before-project-kingdom-ru` (для `engine.py`) и
+   как версия в Git-ветке лаунчера.
