@@ -227,13 +227,22 @@ public final class AutonomousMineProbe {
         }
         int first=KingdomMineTunnelWork.firstFrameDistance(route,SHAFT);
         for(int d:new int[]{first,first+KingdomMineSupportPlan.FRAME_PITCH}){
-            var frame=KingdomMineSupportPlan.tunnelFrame(route,d);
-            require(KingdomMineSupportSafety.isTfcHorizontalSupport(level.getBlockState(frame.crossbeam())),
-                "native crossbeam missing at "+frame.crossbeam());
-            for(BlockPos post:new BlockPos[]{frame.leftPost(),frame.rightPost()})
-                for(int y=0;y<3;y++)
-                    require(BuiltInRegistries.BLOCK.getKey(level.getBlockState(post.above(y)).getBlock())
-                        .toString().startsWith("tfc:wood/vertical_support/"),"native post missing at "+post.above(y));
+            boolean validFrame=false;
+            for(int offset:new int[]{0,-1,1,-2,2}){
+                var frame=KingdomMineSupportPlan.tunnelFrame(route,d+offset);
+                if(frame==null||!KingdomMineSupportSafety.isTfcHorizontalSupport(level.getBlockState(frame.crossbeam())))continue;
+                boolean posts=true;
+                for(BlockPos post:new BlockPos[]{frame.leftPost(),frame.rightPost()})for(int y=0;y<3;y++)
+                    posts &= BuiltInRegistries.BLOCK.getKey(level.getBlockState(post.above(y)).getBlock())
+                        .toString().startsWith("tfc:wood/vertical_support/");
+                if(posts&&KingdomMineSupportSafety.hasHorizontalSupport(level,
+                        KingdomMineSupportPlan.tunnelFrame(route,d).protectedCell())){
+                    validFrame=true;
+                    System.out.println("[NPC-AUTONOMOUS] VERIFIED native frame planned="+d+" actual="+(d+offset));
+                    break;
+                }
+            }
+            require(validFrame,"no complete real frame protects gallery checkpoint "+d);
         }
         var dir=route.heading().direction();
         var center=route.origin().relative(dir,3);

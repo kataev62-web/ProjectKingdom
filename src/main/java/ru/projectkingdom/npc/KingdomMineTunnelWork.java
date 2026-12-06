@@ -61,6 +61,18 @@ public final class KingdomMineTunnelWork {
                     // The exposed entrance is cut from the open shaft. No
                     // emergency frame is ever installed in the shaft itself.
                     // Native Forge/TFC collapse events still execute on break.
+                    if(safety==KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM&&distance>1){
+                        // TFC's loaded support radius can end before the next
+                        // planned frame. Secure the already cleared frontier
+                        // with real stock before exposing unsupported rock.
+                        var frontier=KingdomMineSupportPlan.tunnelFrame(route,distance-1);
+                        var built=buildFrame(level,npc,worker,mine,route,frontier);
+                        if(built!=KingdomMineSupportBuilder.Result.COMPLETE){
+                            status(level,worker,supportMessage(built,route,distance-1));
+                            return built==KingdomMineSupportBuilder.Result.PLACED;
+                        }
+                        safety=KingdomMineSupportSafety.inspect(level,target);
+                    }
                     if(safety!=KingdomMineSupportSafety.Result.SAFE
                         &&!(distance==1&&safety==KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM))
                         return status(level,worker,"Тоннель: крепление не защищает породу "+target.toShortString());
