@@ -328,15 +328,7 @@ public final class KingdomMineLayerWork {
 
     private static BlockPos approach(ServerLevel level, Villager npc, BlockPos target,
                                      BlockPos planned) {
-        java.util.ArrayList<BlockPos> candidates = new java.util.ArrayList<>();
-        candidates.add(npc.blockPosition());
-        candidates.add(planned);
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            candidates.add(target.relative(direction));
-            candidates.add(target.relative(direction).above());
-            candidates.add(target.relative(direction, 2));
-            candidates.add(target.relative(direction, 2).above());
-        }
+        List<BlockPos> candidates=stanceCandidates(npc.blockPosition(),planned,target);
         // Never dig away the floor under the miner's feet. The first cut can
         // use an adjacent surface square, and resumed/cave layers can route
         // around their missing serpentine predecessor.
@@ -349,12 +341,25 @@ public final class KingdomMineLayerWork {
                         return true;
                     return KingdomActionEngine.visibleMiningFace(level,npc,eye,target)!=null;
                 })
-                // Stable candidate order keeps an in-progress emergency
-                // frame identical while the miner visits the supply depot.
                 .sorted(java.util.Comparator.comparingDouble(at -> npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
                 .filter(at -> npc.distanceToSqr(at.getX()+.5, at.getY(), at.getZ()+.5) <= REACH_SQR
                         || KingdomActionEngine.reaches(npc.getNavigation().createPath(at, 0),at))
                 .findFirst().orElse(null);
+    }
+
+    static List<BlockPos> stanceCandidates(BlockPos current,BlockPos planned,BlockPos target){
+        java.util.LinkedHashSet<BlockPos> candidates=new java.util.LinkedHashSet<>();
+        candidates.add(current);
+        candidates.add(planned);
+        // A cell left isolated by an already-cleared serpentine row may not
+        // have a cardinal ray. Try every real nearby floor stance; the live
+        // collision, face visibility, reach and path checks below still gate it.
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
+            if(dx==0&&dz==0)continue;
+            BlockPos at=target.offset(dx,0,dz);
+            candidates.add(at);candidates.add(at.above());
+        }
+        return List.copyOf(candidates);
     }
 
     /** A vertical cut has no natural roof above the target. Existing

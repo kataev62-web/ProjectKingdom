@@ -77,4 +77,12 @@ class KingdomMineLayerWorkTest {
         assertFalse(KingdomMineLayerWork.complete(shaft(),2,
                 at -> world.getOrDefault(at,Blocks.AIR.defaultBlockState())));
     }
+
+    @Test void isolatedCellSearchIncludesDiagonalApproachStances() {
+        BlockPos target=new BlockPos(10,40,10);
+        var candidates=KingdomMineLayerWork.stanceCandidates(new BlockPos(0,40,0),
+                new BlockPos(9,40,10),target);
+        assertTrue(candidates.contains(new BlockPos(9,40,9)));
+        assertTrue(candidates.contains(new BlockPos(11,41,11)));
+    }
 }
