@@ -26,6 +26,11 @@ import java.util.UUID;
  */
 public final class NpcFieldWork {
     private NpcFieldWork() {}
+
+    static boolean residentFood(ItemStack stack){
+        return stack!=null&&!stack.isEmpty()
+            &&(stack.getItem().isEdible()||KingdomNpcNutrition.hasFoodCapability(stack));
+    }
     public static final int MAX_CARRIED = 9 * 64;
     private static final int RADIUS = 6;
 
@@ -147,6 +152,12 @@ public final class NpcFieldWork {
                     if(field.enabled() && !field.seedId().isBlank())reservedSeeds.add(field.seedId());
         for(int inv=0;inv<w.fieldInventory.size();){
             ItemStack s=w.fieldInventory.get(inv);
+            // The finished warehouse is for saleable production, not resident
+            // rations. Leave vanilla and TFC food (including spoiled TFC food,
+            // whose capability is still present) in the resident's own bag.
+            if(residentFood(s)){
+                inv++;continue;
+            }
             if("miner".equals(w.job) && KingdomMineCargo.isSupply(s)) {
                 inv++;continue; // Torches and TFC beams stay in the miner's supply bag.
             }
