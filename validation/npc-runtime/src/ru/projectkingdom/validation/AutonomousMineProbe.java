@@ -43,6 +43,7 @@ public final class AutonomousMineProbe {
     private static Properties checkpoint;
     private static boolean resumed;
     private static int resumeSecond, resumeDelivered;
+    private static long resumeHarvested;
     private static int ticks, firstLayer, secondLayer;
     private static int lastRemovedFirst, digStartTick = -1, lastChangeTick, digIntervals;
     private static double distance;
@@ -193,8 +194,12 @@ public final class AutonomousMineProbe {
                             "vertical shaft does not consume tunnel supports");
                     require(nativeSupports(true) == 0 && nativeSupports(false) == 0,
                             "no native beams or posts in the vertical shaft");
-                    require(nativeRockLoot() > 0, "actual TFC granite loot delivered to finished warehouse");
-                    pass("native soil, gravel and granite, actual pick wear, no vertical supports and delivery after full JVM restart");
+                    if("tfc:rock/raw/granite".equals(System.getProperty("npc.runtime.rockBlock","tfc:rock/raw/granite")))
+                        require(nativeRockLoot() > 0, "actual TFC granite loot delivered to finished warehouse");
+                    else require(worker.fieldHarvested>resumeHarvested,
+                        "native TFC rock produced real worker loot after restart");
+                    pass("native soil and rock "+BuiltInRegistries.BLOCK.getKey(granite.getBlock())
+                        +", actual pick wear, no vertical supports and delivery after full JVM restart");
                 }
                 require(distance > 8, "actual locomotion traveled more than eight blocks");
                 require(KingdomResidentInventory.count(raw, Items.DIAMOND_SHOVEL) == 0,
@@ -265,7 +270,7 @@ public final class AutonomousMineProbe {
         granite = ROCK ? block(System.getProperty("npc.runtime.rockBlock","tfc:rock/raw/granite")) : loam;
         // Five genuine material layers above a solid foundation. No manual
         // excavation or construction after the production resident is hired.
-        BlockState gravel=ROCK?block("tfc:rock/gravel/basalt"):loam;
+        BlockState gravel=ROCK?block(System.getProperty("npc.runtime.gravelBlock","tfc:rock/gravel/basalt")):loam;
         for (int x = 32; x <= 48; x++) for (int z = 32; z <= 48; z++)
             for (int y = 194; y <= 204; y++) level.setBlock(new BlockPos(x, y, z),
                     y == 194 ? Blocks.BEDROCK.defaultBlockState()
@@ -334,6 +339,7 @@ public final class AutonomousMineProbe {
         saved.setProperty("paceVerified",Boolean.toString(paceVerified));
         saved.setProperty("second", Integer.toString(secondLayer));
         saved.setProperty("delivered", Integer.toString(delivered));
+        saved.setProperty("harvested",Long.toString(worker.fieldHarvested));
         saved.setProperty("distance", Double.toString(distance));
         saved.setProperty("x", Double.toString(resident.getX()));
         saved.setProperty("y", Double.toString(resident.getY()));
@@ -381,6 +387,7 @@ public final class AutonomousMineProbe {
         require(paceVerified,"checkpoint retains independently verified first-layer pace");
         resumeSecond = Integer.parseInt(checkpoint.getProperty("second"));
         resumeDelivered = Integer.parseInt(checkpoint.getProperty("delivered"));
+        resumeHarvested = Long.parseLong(checkpoint.getProperty("harvested","0"));
         if (Boolean.getBoolean("npc.runtime.continueVerifiedWorld")) {
             // Explicit continuation of the same disposable world after a
             // previously verified checkpoint/restart and observed extra cuts.

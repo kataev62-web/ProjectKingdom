@@ -31,6 +31,7 @@ case "$probe" in
 esac
 rock=${NPC_RUNTIME_ROCK:-false}
 rock_block=${NPC_RUNTIME_ROCK_BLOCK:-tfc:rock/raw/granite}
+gravel_block=${NPC_RUNTIME_GRAVEL_BLOCK:-tfc:rock/gravel/basalt}
 if [[ "$probe" == autonomous && "$rock" == true ]]; then phases=2; fi
 # The argument file of Forge carries the class path separator of the platform.
 forge_dir="libraries/net/minecraftforge/forge/${NPC_RUNTIME_FORGE:-1.20.1-47.4.10}"
@@ -96,6 +97,7 @@ for ((phase=1; phase<=phases; phase++)); do
     -Dnpc.runtime.enabled=true \
     "-Dnpc.runtime.rock=$rock" \
     "-Dnpc.runtime.rockBlock=$rock_block" \
+    "-Dnpc.runtime.gravelBlock=$gravel_block" \
     "-Dnpc.runtime.probeClass=$probe_class" \
     "-Dnpc.runtime.allowedWorld=$(java_path "$target/npc-runtime-world")" \
     "-javaagent:$(java_path "${agent[0]}")=$(java_path "${helper[0]}")" \
