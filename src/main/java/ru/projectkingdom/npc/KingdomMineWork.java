@@ -43,6 +43,9 @@ public final class KingdomMineWork {
             || id.startsWith("minecraft:") && id.endsWith("_ore")
             // TFC 3.x keeps every stone family under tfc:rock/<family>/<type>:
             // raw is the natural stone, the others are its worked forms.
+            // TFC 3.2 stores sandstone in its own registry path rather than
+            // under tfc:rock/raw/<family>; those strata are still natural rock.
+            || id.startsWith("tfc:raw_sandstone/")
             || id.startsWith("tfc:rock/raw/")
             || id.startsWith("tfc:rock/hardened/")
             || id.startsWith("tfc:rock/smooth/")
