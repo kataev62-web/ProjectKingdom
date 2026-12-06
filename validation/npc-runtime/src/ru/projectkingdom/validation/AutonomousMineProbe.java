@@ -262,7 +262,7 @@ public final class AutonomousMineProbe {
             require(KingdomTerritories.get(server).claim(level, position, OWNER), "fixture owned territory");
         }
         loam = block("tfc:dirt/loam");
-        granite = ROCK ? block("tfc:rock/raw/granite") : loam;
+        granite = ROCK ? block(System.getProperty("npc.runtime.rockBlock","tfc:rock/raw/granite")) : loam;
         // Five genuine material layers above a solid foundation. No manual
         // excavation or construction after the production resident is hired.
         BlockState gravel=ROCK?block("tfc:rock/gravel/basalt"):loam;
@@ -359,7 +359,7 @@ public final class AutonomousMineProbe {
     private static void resumeFixture() {
         level = server.overworld();
         loam = block("tfc:dirt/loam");
-        granite = block("tfc:rock/raw/granite");
+        granite = block(System.getProperty("npc.runtime.rockBlock","tfc:rock/raw/granite"));
         for (int cx = 1; cx <= 3; cx++) for (int cz = 1; cz <= 3; cz++) {
             level.setChunkForced(cx, cz, true);
             level.getChunkAt(new BlockPos(cx * 16, 200, cz * 16));

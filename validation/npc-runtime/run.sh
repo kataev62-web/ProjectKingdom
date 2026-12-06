@@ -30,6 +30,7 @@ case "$probe" in
   *) echo "Unknown NPC_RUNTIME_PROBE: $probe" >&2; exit 2 ;;
 esac
 rock=${NPC_RUNTIME_ROCK:-false}
+rock_block=${NPC_RUNTIME_ROCK_BLOCK:-tfc:rock/raw/granite}
 if [[ "$probe" == autonomous && "$rock" == true ]]; then phases=2; fi
 # The argument file of Forge carries the class path separator of the platform.
 forge_dir="libraries/net/minecraftforge/forge/${NPC_RUNTIME_FORGE:-1.20.1-47.4.10}"
@@ -94,6 +95,7 @@ for ((phase=1; phase<=phases; phase++)); do
   timeout --signal=TERM --kill-after=20s "${timeout_seconds}s" java -XX:ActiveProcessorCount=2 -Xms512m -Xmx2G \
     -Dnpc.runtime.enabled=true \
     "-Dnpc.runtime.rock=$rock" \
+    "-Dnpc.runtime.rockBlock=$rock_block" \
     "-Dnpc.runtime.probeClass=$probe_class" \
     "-Dnpc.runtime.allowedWorld=$(java_path "$target/npc-runtime-world")" \
     "-javaagent:$(java_path "${agent[0]}")=$(java_path "${helper[0]}")" \
