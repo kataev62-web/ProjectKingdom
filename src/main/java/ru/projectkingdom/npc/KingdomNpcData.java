@@ -115,6 +115,7 @@ public final class KingdomNpcData extends SavedData {
         /** Five TFC-style nutrition groups. Defaults preserve older saves. */
         public int dietGrain=50,dietFruit=50,dietVegetables=50,dietProtein=50,dietDairy=50;
         public long lastMealDay=-1;
+        public long lastMealTick=-1;
         /** Employer explicitly supplies meals from this worker's marked finished warehouse. */
         public boolean rationsEnabled=false;
         /** Explicit native-death loot must be delivered before further animal work. */
@@ -221,6 +222,7 @@ public final class KingdomNpcData extends SavedData {
             w.dietVegetables=t.contains("DietVegetables",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietVegetables")):50;
             w.dietProtein=t.contains("DietProtein",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietProtein")):50;
             w.dietDairy=t.contains("DietDairy",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietDairy")):50;
+            w.lastMealTick=t.contains("LastMealTick",Tag.TAG_LONG)?t.getLong("LastMealTick"):-1;
             w.lastMealDay=t.contains("LastMealDay",Tag.TAG_LONG)?t.getLong("LastMealDay"):-1;
             w.rationsEnabled=t.getBoolean("RationsEnabled");
             w.butcherDelivery=t.getBoolean("ButcherDelivery");
@@ -321,7 +323,7 @@ public final class KingdomNpcData extends SavedData {
             t.putBoolean("FatigueRestRequired",fatigueRestRequired);
             t.putInt("DietGrain",dietGrain);t.putInt("DietFruit",dietFruit);
             t.putInt("DietVegetables",dietVegetables);t.putInt("DietProtein",dietProtein);
-            t.putInt("DietDairy",dietDairy);t.putLong("LastMealDay",lastMealDay);
+            t.putInt("DietDairy",dietDairy);t.putLong("LastMealDay",lastMealDay);t.putLong("LastMealTick",lastMealTick);
             t.putBoolean("RationsEnabled",rationsEnabled);
             t.putBoolean("ButcherDelivery",butcherDelivery);
             t.putString("Settlement",settlement);t.putString("FamilyName",familyName);

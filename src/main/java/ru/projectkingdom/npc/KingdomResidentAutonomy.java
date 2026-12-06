@@ -75,7 +75,7 @@ public final class KingdomResidentAutonomy {
     private static boolean eatPersonal(ServerLevel level, Villager npc, KingdomNpcData.Worker worker) {
         if (worker.hunger >= 50 || !worker.physicalBag) return false;
         long today = KingdomSeasonCalendar.totalDays(level.getServer());
-        if (today < 0 || worker.lastMealDay == today) return false;
+        if (today < 0 || KingdomResidentMeals.coolingDown(worker,level.getGameTime())) return false;
         var bag = KingdomResidentInventory.personal(npc);
         if (!KingdomResidentLife.knownPersonalBag(bag)) return false;
         for (int slot = 0; slot < Math.min(64, bag.getContainerSize()); slot++) {
@@ -84,7 +84,10 @@ public final class KingdomResidentAutonomy {
             if (meal == null || !bag.canTakeItem(bag, slot, stack)) continue;
             var consumed = bag.removeItem(slot, 1);
             if (consumed.isEmpty()) continue;
-            KingdomNpcNutrition.eat(worker, meal);
+            if(!KingdomNpcNutrition.eatPhysical(npc,worker,consumed)) {
+                var rest=bag.getItem(slot);if(rest.isEmpty())bag.setItem(slot,consumed);else rest.grow(consumed.getCount());
+                bag.setChanged();return false;
+            }
             worker.lastMealDay = today;
             bag.setChanged();
             KingdomResidentInventory.syncToWorker(worker, bag);

@@ -21,7 +21,7 @@ public final class KingdomNpcFoodRoutine {
         // TFC year/day length may be changed in server settings.
         long today=KingdomSeasonCalendar.totalDays(level.getServer());
         if(today<0)return false;
-        if(w.lastMealDay==today || (w.hunger>=75 && KingdomNpcNutrition.quality(w)>=55))
+        if(KingdomResidentMeals.coolingDown(w,level.getGameTime()) || (w.hunger>=75 && KingdomNpcNutrition.quality(w)>=55))
             return false;
         BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
         if(!level.hasChunkAt(pos) || !KingdomTerritories.get(level.getServer())
@@ -49,7 +49,7 @@ public final class KingdomNpcFoodRoutine {
         ItemStack eaten=foodStore.removeItem(selected,1);
         if(eaten.isEmpty())return false;
         KingdomNpcNutrition.Meal actual=KingdomNpcNutrition.inspect(eaten);
-        if(actual==null) {
+        if(actual==null || !KingdomNpcNutrition.eatPhysical(npc,w,eaten)) {
             // Unexpected stack mutation: put the item back or leave it in the real NPC bag.
             ItemStack old=foodStore.getItem(selected);
             if(old.isEmpty())foodStore.setItem(selected,eaten);
@@ -59,7 +59,6 @@ public final class KingdomNpcFoodRoutine {
             foodStore.setChanged();KingdomNpcData.get(level.getServer()).setDirty();
             return false;
         }
-        KingdomNpcNutrition.eat(w,actual);
         w.lastMealDay=today;
         foodStore.setChanged();
         KingdomNpcData.get(level.getServer()).setDirty();

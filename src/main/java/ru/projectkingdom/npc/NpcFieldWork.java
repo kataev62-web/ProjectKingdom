@@ -118,7 +118,7 @@ public final class NpcFieldWork {
         if(w.employer==null || !w.hasSource)return false;
         BlockPos pos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,w.employer,"raw"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
+        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
         BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
         for(int i=0;i<c.getContainerSize();i++){
             ItemStack stack=c.getItem(i);
@@ -137,7 +137,7 @@ public final class NpcFieldWork {
         BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
         if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,
                 KingdomNpcFarmOwner.workOwner(level,w),"finished"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
+        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
         BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
         boolean moved=false;
         java.util.Set<String> reservedSeeds=new java.util.HashSet<>();
@@ -149,6 +149,9 @@ public final class NpcFieldWork {
             ItemStack s=w.fieldInventory.get(inv);
             if("miner".equals(w.job) && KingdomMineCargo.isSupply(s)) {
                 inv++;continue; // Torches and TFC beams stay in the miner's supply bag.
+            }
+            if("lumberjack".equals(w.job)&&KingdomTfcForestry.usableAxe(s)){
+                inv++;continue; // Keep real spare logging axes in the work bag.
             }
             if(reservedSeeds.contains(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())
                     || ("lumberjack".equals(w.job)

@@ -150,7 +150,9 @@ public final class KingdomResidentRestController {
             finishExit(resident, state, Status.EXIT_BLOCKED);
             return;
         }
-        var outcome = KingdomActionEngine.navigate(level, resident, state.exit, 0.75);
+        var worker=KingdomNpcData.get(level.getServer()).all().stream()
+            .filter(w->resident.getUUID().equals(w.entityId)).findFirst().orElse(null);
+        var outcome = KingdomActionEngine.navigateMine(level, resident, worker, state.exit, 0.75);
         if (outcome.done()) finishExit(resident, state, Status.SEEKING_BED);
         else if (outcome.failed()) finishExit(resident, state, Status.EXIT_BLOCKED);
     }

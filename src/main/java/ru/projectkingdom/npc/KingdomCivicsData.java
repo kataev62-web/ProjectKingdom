@@ -83,12 +83,24 @@ public final class KingdomCivicsData extends SavedData {
     public record LeaseContract(UUID tenant, UUID landlord, long paidCopper, long expiresAt) {}
     private final Map<String,LeaseOffer> offers = new LinkedHashMap<>();
     private final Map<String,LeaseContract> leases = new LinkedHashMap<>();
+    public record LeaseReservation(UUID tenant,long expiresAt) {}
+    private final Map<String,LeaseReservation> leaseReservations=new LinkedHashMap<>();
+    public LeaseReservation leaseReservation(String dimension,int x,int z,long now) {
+        var value=leaseReservations.get(key(dimension,x,z));
+        return value!=null&&now<value.expiresAt()?value:null;
+    }
+    /** A sign reserves the offer, never land rights or money. The hold lasts one day. */
+    public boolean reserveLease(UUID tenant,String dimension,int x,int z,long now) {
+        if(!canAcceptLease(tenant,dimension,x,z,now)||now>Long.MAX_VALUE-86400000L)return false;
+        leaseReservations.put(key(dimension,x,z),new LeaseReservation(tenant,now+86400000L));
+        setDirty();return true;
+    }
     public LeaseOffer leaseOffer(String dimension,int x,int z) { return offers.get(key(dimension,x,z)); }
     public LeaseContract leaseContract(String dimension,int x,int z) { return leases.get(key(dimension,x,z)); }
     public boolean offerLease(UUID mayor,String dimension,int x,int z,long priceCopper,long durationMillis) {
         Plot p=plots.get(key(dimension,x,z));
         if(p==null||!mayor.equals(plotOwner(dimension,x,z))||p.tenant()!=null||priceCopper<1||priceCopper>1000000L||durationMillis<3600000L||durationMillis>2592000000L)return false;
-        if(sales.containsKey(key(dimension,x,z)))return false;
+        if(sales.containsKey(key(dimension,x,z))||leaseReservation(dimension,x,z,System.currentTimeMillis())!=null)return false;
         offers.put(key(dimension,x,z),new LeaseOffer(mayor,priceCopper,durationMillis));setDirty();return true;
     }
     /** Side-effect-free validation before receiving physical cash at a bank counter. */
@@ -96,7 +108,9 @@ public final class KingdomCivicsData extends SavedData {
         String k=key(dimension,x,z); Plot p=plots.get(k); LeaseOffer offer=offers.get(k);
         return tenant!=null && offer!=null && p!=null && !leases.containsKey(k) && !leaseDebts.containsKey(k)
                 && offer.landlord().equals(plotOwner(dimension,x,z)) && !tenant.equals(offer.landlord())
-                && p.tenant()==null && now<=Long.MAX_VALUE-offer.durationMillis();
+                && p.tenant()==null && now<=Long.MAX_VALUE-offer.durationMillis()
+                && (leaseReservation(dimension,x,z,now)==null
+                    ||tenant.equals(leaseReservation(dimension,x,z,now).tenant()));
     }
     public boolean canRenewLease(UUID tenant,String dimension,int x,int z,long now) {
         String k=key(dimension,x,z); Plot p=plots.get(k); LeaseContract c=leases.get(k);
@@ -107,10 +121,10 @@ public final class KingdomCivicsData extends SavedData {
     /** Call only after successful physical wallet-to-wallet payment. */
     public boolean acceptLease(UUID tenant,String dimension,int x,int z,long now) {
         String k=key(dimension,x,z);Plot p=plots.get(k);LeaseOffer offer=offers.get(k);
-        if(tenant==null||p==null||offer==null||leases.containsKey(k)||leaseDebts.containsKey(k)||!offer.landlord().equals(plotOwner(dimension,x,z))||tenant.equals(offer.landlord())||p.tenant()!=null||now>Long.MAX_VALUE-offer.durationMillis())return false;
+        if(!canAcceptLease(tenant,dimension,x,z,now))return false;
         plots.put(k,new Plot(p.dimension(),p.x(),p.z(),p.town(),tenant,p.zone(),p.publicUse()));
         leases.put(k,new LeaseContract(tenant,offer.landlord(),offer.priceCopper(),now+offer.durationMillis()));
-        offers.remove(k);setDirty();return true;
+        offers.remove(k);leaseReservations.remove(k);setDirty();return true;
     }
     /** Renew only a valid, active lease after a successful physical cash payment. */
     public boolean renewLease(UUID tenant,String dimension,int x,int z,long now,long price,long duration) {
@@ -712,6 +726,12 @@ public final class KingdomCivicsData extends SavedData {
         ListTag as=root.getList("Alliances",Tag.TAG_COMPOUND);
         for(int i=0;i<as.size();i++){CompoundTag r=as.getCompound(i);
             if(r.hasUUID("Nation")&&r.hasUUID("Ally"))d.alliances.computeIfAbsent(r.getUUID("Nation"),k->new LinkedHashSet<>()).add(r.getUUID("Ally"));}
+        ListTag reservations=root.getList("LeaseReservations",Tag.TAG_COMPOUND);
+        for(int i=0;i<reservations.size();i++){
+            CompoundTag row=reservations.getCompound(i);
+            if(row.hasUUID("Tenant"))d.leaseReservations.put(row.getString("Key"),
+                    new LeaseReservation(row.getUUID("Tenant"),row.getLong("Expires")));
+        }
         ListTag os=root.getList("LeaseOffers",Tag.TAG_COMPOUND);
         for(int i=0;i<os.size();i++){CompoundTag r=os.getCompound(i);if(r.hasUUID("Landlord"))d.offers.put(r.getString("Key"),new LeaseOffer(r.getUUID("Landlord"),r.getLong("Price"),r.getLong("Duration")));}
         ListTag ls=root.getList("LeaseContracts",Tag.TAG_COMPOUND);
@@ -756,6 +776,13 @@ public final class KingdomCivicsData extends SavedData {
         ListTag as=new ListTag();for(var e:alliances.entrySet())for(UUID ally:e.getValue()){
             CompoundTag r=new CompoundTag();r.putUUID("Nation",e.getKey());r.putUUID("Ally",ally);as.add(r);
         }root.put("Alliances",as);
+        ListTag reservations=new ListTag();
+        for(var e:leaseReservations.entrySet()){
+            CompoundTag row=new CompoundTag();row.putString("Key",e.getKey());
+            row.putUUID("Tenant",e.getValue().tenant());row.putLong("Expires",e.getValue().expiresAt());
+            reservations.add(row);
+        }
+        root.put("LeaseReservations",reservations);
         ListTag os=new ListTag();for(var e:offers.entrySet()){CompoundTag r=new CompoundTag();r.putString("Key",e.getKey());r.putUUID("Landlord",e.getValue().landlord());r.putLong("Price",e.getValue().priceCopper());r.putLong("Duration",e.getValue().durationMillis());os.add(r);}root.put("LeaseOffers",os);
         ListTag ls=new ListTag();for(var e:leases.entrySet()){CompoundTag r=new CompoundTag();r.putString("Key",e.getKey());r.putUUID("Tenant",e.getValue().tenant());r.putUUID("Landlord",e.getValue().landlord());r.putLong("Paid",e.getValue().paidCopper());r.putLong("Expires",e.getValue().expiresAt());ls.add(r);}root.put("LeaseContracts",ls);
         ListTag ss=new ListTag();for(var e:sales.entrySet()){

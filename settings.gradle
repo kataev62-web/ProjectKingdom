@@ -1,7 +1,8 @@
 pluginManagement {
     repositories {
-        maven { url = 'https://maven.minecraftforge.net/' }
+        // Resolve ordinary Java libraries directly from Maven Central.
         mavenCentral()
+        maven { url = 'https://maven.minecraftforge.net/' }
         gradlePluginPortal()
     }
 }

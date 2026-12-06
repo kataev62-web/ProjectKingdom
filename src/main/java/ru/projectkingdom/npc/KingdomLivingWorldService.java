@@ -30,6 +30,11 @@ public final class KingdomLivingWorldService {
             .filter(f->profession(firms.kind(f.id()))!=null)
             .map(f->new Workplace(f.id(),f.name(),profession(firms.kind(f.id())))).toList();
     }
+    /** New explicit hourly contracts retain the existing daily-rate SavedData representation. */
+    public static Result hireHourly(MinecraftServer server,UUID actor,UUID enterprise,UUID resident,long hourlyRate) {
+        if(hourlyRate<1 || hourlyRate>416)return new Result(false,"INVALID_HOURLY_RATE");
+        return hire(server,actor,enterprise,resident,hourlyRate*24);
+    }
     public static Result hire(MinecraftServer server,UUID actor,UUID enterprise,UUID resident,long dailyRate) {
         if(server==null || !server.isSameThread()) return new Result(false,"SERVER_THREAD_REQUIRED");
         if(actor==null || enterprise==null || resident==null || dailyRate<1 || dailyRate>10000)

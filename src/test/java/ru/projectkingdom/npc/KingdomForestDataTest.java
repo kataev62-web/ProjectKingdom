@@ -56,4 +56,23 @@ final class KingdomForestDataTest {
         root.put("Areas",plots);
         assertTrue(KingdomForestData.load(root).of(firm).isEmpty());
     }
+    @Test void delayedSaplingProvenanceSurvivesRestartAndCannotClaimUnrelatedDrops(){
+        var data=new KingdomForestData();UUID worker=UUID.randomUUID();
+        BlockPos leaf=new BlockPos(12,75,13);String dim="minecraft:overworld";
+        data.trackCanopy(dim,leaf,worker,"tfc:wood/sapling/oak",100);
+        var restored=KingdomForestData.load(data.save(new CompoundTag()));
+        assertNull(restored.claimCanopyDrop(dim,leaf.above(),"tfc:wood/sapling/oak",101));
+        assertNull(restored.claimCanopyDrop("minecraft:the_nether",leaf,"tfc:wood/sapling/oak",101));
+        assertNull(restored.claimCanopyDrop(dim,leaf,"tfc:wood/sapling/birch",101));
+        assertEquals(worker,restored.claimCanopyDrop(dim,leaf,"tfc:wood/sapling/oak",101));
+        assertNull(restored.claimCanopyDrop(dim,leaf,"tfc:wood/sapling/oak",102));
+        data.trackCanopy(dim,leaf,worker,"tfc:wood/sapling/oak",100);
+        assertNull(data.claimCanopyDrop(dim,leaf,"tfc:wood/sapling/oak",24101));
+    }
+    @Test void nativeTreeIncludesBothTrunkAndAllBarkBranchBlocks(){
+        assertTrue(KingdomTfcForestry.naturalWoodId("tfc:wood/log/oak","oak"));
+        assertTrue(KingdomTfcForestry.naturalWoodId("tfc:wood/wood/oak","oak"));
+        assertFalse(KingdomTfcForestry.naturalWoodId("tfc:wood/wood/birch","oak"));
+        assertFalse(KingdomTfcForestry.naturalWoodId("tfc:wood/stripped_log/oak","oak"));
+    }
 }

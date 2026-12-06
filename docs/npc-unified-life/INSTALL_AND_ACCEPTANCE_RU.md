@@ -1,3 +1,5 @@
+> Актуальные результаты задания №13 и ограничения: [GAMEPLAY_ACCEPTANCE_V3_RU.md](../GAMEPLAY_ACCEPTANCE_V3_RU.md). Ниже сохранена история предыдущих кандидатов.
+
 # Проверка NPC: финальная интеграционная RC
 
 Ветка `codex/npc-final-integration`, база MiniMax `3e4d2d7`, включая исправления Ники PR #106.
