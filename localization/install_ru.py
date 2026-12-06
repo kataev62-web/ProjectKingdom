@@ -10,7 +10,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent
 PACK = ROOT / "Project Kingdom RU"
-# The translations of the mod itself: the pack takes them from the sources of the mod.
+# The pack is the authoritative Russian source: it covers every key of the mod and
+# adds the translations that the mod itself does not ship.
 MOD_LANG = ROOT.parent / "src" / "main" / "resources" / "assets" / "kingdomnpc" / "lang"
 NAME = "Project_Kingdom_RU.zip"
 LANG = re.compile(r"^assets/([^/]+)/lang/(en_us|ru_ru)\.json$")
@@ -62,11 +63,6 @@ def build(destination):
                 if not p.is_file():
                     continue
                 rel = p.relative_to(PACK).as_posix()
-                # The translations of the mod itself come from the sources of the mod,
-                # so the pack and the mod can never disagree.
-                if rel.startswith("assets/kingdomnpc/lang/") and (MOD_LANG / "ru_ru.json").is_file():
-                    z.write(MOD_LANG / "ru_ru.json", rel)
-                    continue
                 z.write(p, rel)
         temporary.replace(destination)
     finally:
@@ -167,9 +163,12 @@ def audit(mods):
         except Exception as exc:
             errors.append([jar.name, "", str(exc)])
     overlays = {p.parent.parent.name: load(p.read_bytes()) for p in PACK.glob("assets/*/lang/ru_ru.json")}
-    # The translations of the mod itself come from the sources of the mod.
+    # The pack is the authoritative translation, but the sources of the mod itself
+    # must never lose a key: add whatever the pack does not have.
     if (MOD_LANG / "ru_ru.json").is_file():
-        overlays["kingdomnpc"] = load((MOD_LANG / "ru_ru.json").read_bytes())
+        mod_ru = load((MOD_LANG / "ru_ru.json").read_bytes())
+        overlays.setdefault("kingdomnpc", {}).update(
+            {k: v for k, v in mod_ru.items() if k not in overlays.get("kingdomnpc", {})})
     result = {}
     for ns in sorted({ns for ns, _ in lang} | set(overlays)):
         en = lang.get((ns, "en_us"), {})
