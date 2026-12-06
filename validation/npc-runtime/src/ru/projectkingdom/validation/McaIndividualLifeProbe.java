@@ -102,7 +102,7 @@ public final class McaIndividualLifeProbe {
                     require(worker.fatigueRestRequired, "fatigue hysteresis remains latched");
                     if (ticks - phaseTick == 600) pass("rest progress status="
                             + KingdomResidentRestController.status(day.getUUID()) + " energy=" + worker.energy
-                            + " actualSleepingTicks=" + sleepingTicks);
+                            + " actualSleepingTicks=" + sleepingTicks+" xyz="+day.position()+" activities="+day.getBrain().getActiveActivities()+" path="+day.getNavigation().getPath());
                     return;
                 }
                 require(sleepingTicks >= 100 && recoveredWhileSleeping, "observed real sleeping and energy gain");

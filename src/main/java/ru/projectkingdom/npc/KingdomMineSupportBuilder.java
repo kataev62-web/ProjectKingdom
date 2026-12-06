@@ -247,7 +247,12 @@ public final class KingdomMineSupportBuilder {
         }
         // Register the exact work stance with the shared physical movement
         // controller, including ladders that ground pathfinding cannot plan.
-        var outcome=KingdomActionEngine.navigate((ServerLevel)npc.level(),npc,at,.75);
+        var currentPath=npc.getNavigation().createPath(at,0);
+        if(KingdomActionEngine.crossesSupport((ServerLevel)npc.level(),currentPath)
+                &&KingdomActionEngine.walkClearFloor((ServerLevel)npc.level(),npc,at,.75))return true;
+        var worker=KingdomNpcData.get(npc.getServer()).all().stream()
+            .filter(w->npc.getUUID().equals(w.entityId)).findFirst().orElse(null);
+        var outcome=KingdomActionEngine.navigateMine((ServerLevel)npc.level(),npc,worker,at,.75);
         return outcome.status()==KingdomActionEngine.Status.MOVING
             ||outcome.status()==KingdomActionEngine.Status.DONE;
     }

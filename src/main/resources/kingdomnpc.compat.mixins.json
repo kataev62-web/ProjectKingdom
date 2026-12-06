@@ -6,6 +6,7 @@
   "mixins": [
     "KingdomBrainScheduleMixin",
     "TownsteadShiftTickMixin",
+    "TownsteadFatigueWakeMixin",
     "TownsteadShiftWorkMixin",
     "KingdomMcaTradeMixin"
   ],

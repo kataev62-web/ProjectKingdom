@@ -136,6 +136,48 @@ public final class KingdomActionEngine {
         try {shaft=KingdomMineSettings.get(level.getServer()).shaft(UUID.fromString(worker.workplaceId));}
         catch(IllegalArgumentException invalid){return navigate(level,resident,target,speed);}
         if(shaft==null)return navigate(level,resident,target,speed);
+        // A chest is not a walkable endpoint. Approach within the existing
+        // physical transfer radius instead of demanding a path into its block.
+        if(!KingdomMineSupportBuilder.clearStance(level,resident,target)){
+            var approaches=new java.util.ArrayList<BlockPos>();
+            for(int dy=-1;dy<=1;dy++)for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
+                BlockPos candidate=target.offset(dx,dy,dz);
+                if(candidate.distSqr(target)<=4&&KingdomMineSupportBuilder.clearStance(level,resident,candidate))
+                    approaches.add(candidate);
+            }
+            approaches.sort(java.util.Comparator.comparingDouble(p->resident.distanceToSqr(p.getX()+.5,p.getY(),p.getZ()+.5)));
+            for(BlockPos candidate:approaches){
+                if(resident.getY()<shaft.surfaceY()-.5||reaches(resident.getNavigation().createPath(candidate,0),candidate)){
+                    target=candidate;break;
+                }
+            }
+        }
+        if(target.getY()<resident.getY()-1){
+            // Preserve the underground destination for climb arbitration;
+            // walking to the surface gate must not turn into an ascent lease.
+            var direct=navigate(level,resident,target,speed);
+            BlockPos feet=resident.blockPosition();
+            if(feet.getX()==shaft.minX()&&feet.getZ()==shaft.maxZ()
+                    &&level.getBlockState(feet).is(net.minecraft.tags.BlockTags.CLIMBABLE)){
+                resident.getNavigation().stop();
+                resident.setDeltaMovement((shaft.minX()+.5-resident.getX())*.15,-.12,
+                    (shaft.maxZ()+.5-resident.getZ())*.15);
+                resident.hurtMarked=true;
+                return new Outcome(Status.MOVING,"спускается по существующей лестнице");
+            }
+            if(resident.getY()>=shaft.surfaceY()-.5){
+                BlockPos gate=KingdomMineCentralShaftPlan.entrance(shaft);
+                if(resident.distanceToSqr(gate.getX()+.5,gate.getY(),gate.getZ()+.5)<1){
+                    resident.getNavigation().stop();
+                    resident.getMoveControl().setWantedPosition(shaft.minX()+.5,shaft.surfaceY(),shaft.maxZ()+.5,speed);
+                    return new Outcome(Status.MOVING,"вступает в лестничный проём со входа");
+                }
+                var path=resident.getNavigation().createPath(gate,0);
+                if(reaches(path,gate)&&resident.getNavigation().moveTo(path,speed))
+                    return new Outcome(Status.MOVING,"возвращается ко входу шахты");
+            }
+            return direct;
+        }
         // Leave through the actual unfenced western gate, rather than try
         // to climb sideways into the completed entrance fence.
         BlockPos at=resident.blockPosition();
@@ -152,8 +194,11 @@ public final class KingdomActionEngine {
             BlockPos ladder=new BlockPos(x,resident.blockPosition().getY()+dy,z);
             if(!level.hasChunkAt(ladder)||!level.getBlockState(ladder).is(net.minecraft.tags.BlockTags.CLIMBABLE))continue;
             var path=resident.getNavigation().createPath(ladder,0);
-            if(reaches(path,ladder)&&resident.getNavigation().moveTo(path,speed))
+            if(reaches(path,ladder)&&!crossesSupport(level,path)
+                    &&resident.getNavigation().moveTo(path,speed))
                 return new Outcome(Status.MOVING,"идёт к лестнице шахты");
+            if(walkClearFloor(level,resident,ladder,speed))
+                return new Outcome(Status.MOVING,"обходит крепление по настилу к лестнице");
             // A ground navigator can reject the ladder's floor opening. Walk
             // to a real adjacent deck cell, then physically step onto the
             // existing ladder; never teleport or remove the floor/support.
@@ -171,6 +216,64 @@ public final class KingdomActionEngine {
             }
         }
         return new Outcome(Status.BLOCKED,"нет пути к существующей лестнице шахты");
+    }
+
+    /** TFC reports support cells as walkable to vanilla despite their real
+     * collision posts. Do not follow a path through their occupied centres. */
+    static boolean crossesSupport(ServerLevel level,net.minecraft.world.level.pathfinder.Path path){
+        if(path==null)return false;
+        for(int i=0;i<path.getNodeCount();i++){
+            BlockPos pos=path.getNodePos(i);
+            String id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).toString();
+            if(id.startsWith("tfc:wood/vertical_support/"))return true;
+        }
+        return false;
+    }
+
+    /** Bounded local floor routing around real partial-block collisions. This
+     * moves the actor normally, without teleportation or changes to blocks. */
+    static boolean walkClearFloor(ServerLevel level,Villager npc,BlockPos target,double speed){
+        int y=npc.blockPosition().getY();
+        if(target.getY()!=y)return false;
+        var starts=new java.util.ArrayList<BlockPos>();
+        BlockPos at=npc.blockPosition();starts.add(at);
+        for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL)starts.add(at.relative(side));
+        starts.sort(java.util.Comparator.comparingDouble(p->npc.distanceToSqr(p.getX()+.5,p.getY(),p.getZ()+.5)));
+        for(BlockPos start:starts){
+            if(!floorCell(level,npc,start)||!clearStep(level,npc,start))continue;
+            var previous=new java.util.HashMap<BlockPos,BlockPos>();
+            var queue=new java.util.ArrayDeque<BlockPos>();queue.add(start);previous.put(start,start);
+            while(!queue.isEmpty()&&previous.size()<2048){
+                BlockPos cell=queue.removeFirst();
+                if(cell.equals(target)){
+                    BlockPos next=cell;
+                    while(!previous.get(next).equals(start)&&!next.equals(start))next=previous.get(next);
+                    if(npc.distanceToSqr(start.getX()+.5,start.getY(),start.getZ()+.5)>.01)next=start;
+                    if(!clearStep(level,npc,next))return false;
+                    npc.getNavigation().stop();
+                    npc.getMoveControl().setWantedPosition(next.getX()+.5,next.getY(),next.getZ()+.5,speed);
+                    return true;
+                }
+                for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){
+                    BlockPos next=cell.relative(side);
+                    if(previous.containsKey(next)||!floorCell(level,npc,next))continue;
+                    previous.put(next,cell);queue.addLast(next);
+                }
+            }
+        }
+        return false;
+    }
+    private static boolean floorCell(ServerLevel level,Villager npc,BlockPos pos){
+        if(KingdomMineSupportBuilder.clearStance(level,npc,pos))return true;
+        return level.hasChunkAt(pos)&&level.getBlockState(pos).is(net.minecraft.tags.BlockTags.CLIMBABLE)
+            &&level.getFluidState(pos).isEmpty()&&level.noCollision(npc,npc.getBoundingBox().move(
+                pos.getX()+.5-npc.getX(),pos.getY()-npc.getY(),pos.getZ()+.5-npc.getZ()));
+    }
+    private static boolean clearStep(ServerLevel level,Villager npc,BlockPos pos){
+        double dx=pos.getX()+.5-npc.getX(),dy=pos.getY()-npc.getY(),dz=pos.getZ()+.5-npc.getZ();
+        for(int step=1;step<=8;step++)
+            if(!level.noCollision(npc,npc.getBoundingBox().move(dx*step/8,dy*step/8,dz*step/8)))return false;
+        return true;
     }
 
     /** Ground navigation cannot plan a vertical ladder. Keep physical climbing only
