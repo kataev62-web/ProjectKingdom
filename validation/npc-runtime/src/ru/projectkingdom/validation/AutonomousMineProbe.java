@@ -211,7 +211,7 @@ public final class AutonomousMineProbe {
                 require(KingdomNpcWorkday.employed(server, worker), "real enterprise payroll contract retained");
                 require(worker.physicalBag && KingdomMcaAdapter.hasMcaInventory(resident), "real MCA physical bag retained");
                 pass("first complete 7x7 horizon, all five layers, ladder, full deck, physical cargo delivery, production schedule, live MCA locomotion, native "
-                        + (ROCK ? "soil/granite" : "soil")
+                        + (ROCK ? "soil/rock" : "soil")
                         + " mining, supply borrowing, ladders and >=64 physical warehouse delivery");
                 shaftDelivered=delivered;
                 mainRoute=new KingdomMineSettings.Tunnel(UUID.randomUUID(),
