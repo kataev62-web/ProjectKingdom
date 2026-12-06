@@ -19,21 +19,18 @@ public final class PayrollRuntimeProbe {
         var firms=KingdomEnterpriseData.get(level.getServer());
         var firm=firms.create(owner,"Physical salary fixture",EnterpriseKind.MINE);
         require(firm!=null,"salary fixture enterprise");
-        BlockPos core=new BlockPos(13,200,10),cash=new BlockPos(10,200,12);
+        BlockPos core=new BlockPos(10,200,10);
         require(KingdomTerritories.get(level.getServer()).claim(level,core,owner),"salary fixture owned chunk");
         level.setBlock(core.below(),Blocks.STONE.defaultBlockState(),3);
-        level.setBlock(cash.below(),Blocks.STONE.defaultBlockState(),3);
         level.setBlock(core,BuiltInRegistries.BLOCK.get(new ResourceLocation("kingdomnpc:mine_core")).defaultBlockState(),3);
-        level.setBlock(cash,Blocks.CHEST.defaultBlockState(),3);
         ((EnterpriseCoreBlockEntity)level.getBlockEntity(core)).bind(firm.id(),owner,EnterpriseKind.MINE);
         firms.activateCore(owner,firm.id(),EnterpriseKind.MINE,level.dimension().location().toString(),core.asLong());
         require(firms.core(firm.id())!=null&&firms.core(firm.id()).active(),"salary active core");
-        require(firms.bindStorage(owner,firm.id(),EnterpriseBindingRole.CASHBOX,level.dimension().location().toString(),cash),"salary physical cashbox binding");
         var actor=FakePlayerFactory.get(level,new GameProfile(owner,"SalaryFixtureOwner"));
         actor.setPos(12.5,200,12.5);
         actor.getInventory().add(new ItemStack(KingdomCurrency.COPPER.get(),12));
         require(firms.depositAtCore(actor,firm.id(),12),"12 actual coins deposited through production service");
-        var cashbox=(net.minecraft.world.Container)level.getBlockEntity(cash);
+        var cashbox=((EnterpriseCoreBlockEntity)level.getBlockEntity(core)).cashInventory();
         require(KingdomPhysicalCash.value(cashbox)==12 && firms.find(firm.id()).cash()==12,"funded physical reserve matches ledger");
         // A lawful old debt is the fixture input. Accrual itself has independent attendance/NBT tests.
         var root=new CompoundTag();var jobs=new ListTag();var job=new CompoundTag();

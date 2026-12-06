@@ -80,7 +80,6 @@ public final class ForestryRuntimeProbe {
             sawAxe|=KingdomResidentInventory.count(KingdomMcaAdapter.personal(resident),KingdomTfcForestry::usableAxe)>0;
             sawSwing|=resident.swinging;
             sawChop|=worker.mineStatus.contains("Рубит дерево");
-            if(resident.swinging)System.out.println("[NPC-FORESTRY] SWING tick="+ticks+" status="+worker.mineStatus);
             if(ticks==400)treeTelemetry();
             if(ticks%200==0)System.out.println("[NPC-FORESTRY] PROGRESS tick="+ticks+" logs="+logs()+" delivered="+delivered()+" seeds="+saplings()+" position="+resident.blockPosition()+" status="+worker.mineStatus);
             if(checkpoint==null&&logs()==0&&delivered()>0){
@@ -95,7 +94,7 @@ public final class ForestryRuntimeProbe {
                 saved.setProperty("raw",snapshot(raw));saved.setProperty("finished",snapshot(finished));
                 saved.setProperty("personal",snapshot(KingdomMcaAdapter.personal(resident)));
                 saved.setProperty("plants",plants());saved.setProperty("nativeSaplings",Integer.toString(nativeSaplingDrops));
-                KingdomNpcData.get(server).setDirty();server.saveAllChunks(false,true,true);
+                ((net.minecraft.world.level.saveddata.SavedData)KingdomNpcData.get(server)).setDirty();server.saveAllChunks(false,true,true);
                 try(var out=Files.newOutputStream(root.resolve("npc-forestry-checkpoint.properties"))){saved.store(out,"Native grown tree physically felled and delivered; resume same world");}
                 pass("native grown oak felled, real axe/swing/wear, autonomous physical delivery="+delivered()+"; graceful checkpoint");
                 done=true;server.halt(false);return;
