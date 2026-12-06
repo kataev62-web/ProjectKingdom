@@ -36,6 +36,7 @@ jobs:
           mkdir -p build/distribution
           cp build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/distribution/
           cp docs/npc-unified-life/INSTALL_AND_ACCEPTANCE_RU.md build/distribution/
+          cp docs/GAMEPLAY_ACCEPTANCE_V3_RU.md build/distribution/
           cp scripts/npc-unified-life/dependencies.lock.json build/distribution/
           git rev-parse HEAD > build/distribution/COMMIT.txt
           cd build/distribution
