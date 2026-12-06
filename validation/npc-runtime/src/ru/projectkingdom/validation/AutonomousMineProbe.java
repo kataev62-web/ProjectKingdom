@@ -130,7 +130,7 @@ public final class AutonomousMineProbe {
             firstLayer = removedFirst;
             secondLayer = removedSecond;
             if (firstLayer == 0 && ticks % 20 == 0) telemetry();
-            if(ticks%100==0 && (worker.mineStatus.contains("освещать")||worker.mineStatus.contains("факелами")))telemetry();
+            if(ticks%400==0 && mainRoute!=null)telemetry();
             if (ticks % 400 == 0) System.out.println("[NPC-AUTONOMOUS] PROGRESS tick=" + ticks
                     + " first=" + firstLayer + " second=" + secondLayer
                     + " position=" + resident.blockPosition() + " status=" + worker.mineStatus

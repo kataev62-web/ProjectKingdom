@@ -248,7 +248,10 @@ public final class KingdomActionEngine {
                 if(cell.equals(target)){
                     BlockPos next=cell;
                     while(!previous.get(next).equals(start)&&!next.equals(start))next=previous.get(next);
-                    if(npc.distanceToSqr(start.getX()+.5,start.getY(),start.getZ()+.5)>.01)next=start;
+                    // Ladder motion has real vertical momentum: require only
+                    // horizontal centring before stepping onto the floor.
+                    if(Math.pow(npc.getX()-start.getX()-.5,2)
+                            +Math.pow(npc.getZ()-start.getZ()-.5,2)>.01)next=start;
                     if(!clearStep(level,npc,next))return false;
                     npc.getNavigation().stop();
                     npc.getMoveControl().setWantedPosition(next.getX()+.5,next.getY(),next.getZ()+.5,speed);
