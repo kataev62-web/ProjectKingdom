@@ -99,8 +99,9 @@ Copy-Item engine\config\engine.toml .\engine.toml
 ```powershell
 kingdom-engine --config .\engine.toml simulate --ticks 1000 --verbose   # headless-прогон
 kingdom-engine --config .\engine.toml snapshot --out state.json         # выгрузка состояния
+kingdom-engine --config .\engine.toml import --file state.json          # загрузка состояния
 kingdom-engine --config .\engine.toml migrate --target 3                # миграция схемы
-kingdom-engine --config .\engine.toml version
+kingdom-engine --version                                                # версия бинарника
 ```
 
 ## Связка с модом
