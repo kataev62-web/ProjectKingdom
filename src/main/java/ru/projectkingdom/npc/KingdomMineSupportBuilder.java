@@ -134,7 +134,7 @@ public final class KingdomMineSupportBuilder {
         }
         if(sample.isEmpty())return Result.NO_STOCK;
         if(npc.distanceToSqr(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5)>6.25){
-            npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.75);
+            KingdomActionEngine.navigateMine(level,npc,worker,pos,.75);
             return Result.WALKING;
         }
         ItemStack request=sample.copy();request.setCount(missing);

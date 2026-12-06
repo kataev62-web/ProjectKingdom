@@ -66,7 +66,7 @@ public final class KingdomMineStructureWork {
                 &&c.canTakeItem(c,i,c.getItem(i))){slot=i;break;}
         if(slot<0)return Result.NEED_MATERIAL;
         if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>6.25){
-            npc.getNavigation().moveTo(depot.getX()+.5,depot.getY(),depot.getZ()+.5,.75);
+            KingdomActionEngine.navigateMine(level,npc,w,depot,.75);
             return Result.WALKING;
         }
         ItemStack picked=c.removeItem(slot,Math.min(32,c.getItem(slot).getCount()));

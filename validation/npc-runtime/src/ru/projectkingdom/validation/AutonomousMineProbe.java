@@ -130,6 +130,7 @@ public final class AutonomousMineProbe {
             firstLayer = removedFirst;
             secondLayer = removedSecond;
             if (firstLayer == 0 && ticks % 20 == 0) telemetry();
+            if(ticks%400==0 && worker.mineStatus.contains("освещать"))telemetry();
             if (ticks % 400 == 0) System.out.println("[NPC-AUTONOMOUS] PROGRESS tick=" + ticks
                     + " first=" + firstLayer + " second=" + secondLayer
                     + " position=" + resident.blockPosition() + " status=" + worker.mineStatus
@@ -379,6 +380,14 @@ public final class AutonomousMineProbe {
             require(removed(1)==49 && removed(2)>=resumeSecond && delivered()>=resumeDelivered,
                     "saved continuation cannot lose previously observed excavation/delivery");
             require(KingdomResidentInventory.bind(worker,resident), "bind persisted continuation inventory");
+            var savedRoutes=KingdomMineSettings.get(server).tunnels(UUID.fromString(worker.workplaceId));
+            if(!savedRoutes.isEmpty()){
+                mainRoute=savedRoutes.get(0);shaftDelivered=delivered();
+                require(savedRoutes.size()==1,"continue one previously observed main gallery before branch");
+                pass("continue persisted main gallery id="+mainRoute.id()+" distance="
+                    +KingdomMineSettings.get(server).tunnelDistance(UUID.fromString(worker.workplaceId),mainRoute.id())
+                    +"; no route, block or inventory reset");
+            }
             pass("continue same verified disposable world from saved rock cells="+removed(2)+"; no fixture reset");
         } else {
         require(removed(1) == 49 && removed(2) == resumeSecond && delivered() == resumeDelivered

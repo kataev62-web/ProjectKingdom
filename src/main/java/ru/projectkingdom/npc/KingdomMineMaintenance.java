@@ -120,7 +120,7 @@ public final class KingdomMineMaintenance {
             }
             if(slot<0)return Result.NO_SUPPLIES;
             if(npc.distanceToSqr(depot.getX()+0.5,depot.getY(),depot.getZ()+0.5)>6.25){
-                npc.getNavigation().moveTo(depot.getX()+0.5,depot.getY(),depot.getZ()+0.5,0.75);
+                KingdomActionEngine.navigateMine(level,npc,worker,depot,.75);
                 return Result.WALKING_TO_SUPPLIES;
             }
             ItemStack taken=warehouse.removeItem(slot,1);

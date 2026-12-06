@@ -93,7 +93,8 @@ public final class KingdomMineTunnelWork {
                     status(level,worker,switch(lighting){
                         case PLACED -> "Устанавливает факел на стене тоннеля";
                         case NO_SUPPLIES -> "Нужны факелы на складе сырья";
-                        case WALKING_TO_SITE,WALKING_TO_SUPPLIES -> "Идёт освещать тоннель";
+                        case WALKING_TO_SITE -> "Идёт освещать тоннель";
+                        case WALKING_TO_SUPPLIES -> "Идёт за факелами на склад";
                         default -> "Нет доступной стены для факела";
                     });
                     return lighting==KingdomMineMaintenance.Result.PLACED;

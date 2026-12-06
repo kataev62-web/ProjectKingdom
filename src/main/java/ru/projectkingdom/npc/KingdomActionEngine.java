@@ -127,6 +127,52 @@ public final class KingdomActionEngine {
         return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
     }
 
+    /** A surface depot is reached through the mine's existing descent, not
+     * through a ground path that jumps forever against a gallery frame. */
+    public static Outcome navigateMine(ServerLevel level,Villager resident,
+            KingdomNpcData.Worker worker,BlockPos target,double speed) {
+        if(worker==null||!"miner".equals(worker.job))return navigate(level,resident,target,speed);
+        KingdomMineSettings.Shaft shaft;
+        try {shaft=KingdomMineSettings.get(level.getServer()).shaft(UUID.fromString(worker.workplaceId));}
+        catch(IllegalArgumentException invalid){return navigate(level,resident,target,speed);}
+        if(shaft==null)return navigate(level,resident,target,speed);
+        // Leave through the actual unfenced western gate, rather than try
+        // to climb sideways into the completed entrance fence.
+        BlockPos at=resident.blockPosition();
+        boolean inShaft=at.getX()>=shaft.minX()&&at.getX()<=shaft.maxX()
+            &&at.getZ()>=shaft.minZ()&&at.getZ()<=shaft.maxZ();
+        BlockPos routeTarget=inShaft&&resident.getY()<shaft.surfaceY()+.5&&target.getY()>=shaft.surfaceY()
+            ?KingdomMineCentralShaftPlan.entrance(shaft):target;
+        var result=navigate(level,resident,routeTarget,speed);
+        if(routeTarget.getY()<=resident.getY()+1||resident.getY()>=shaft.surfaceY()+.5)return result;
+        int x=shaft.minX(),z=shaft.maxZ();
+        double horizontal=Math.pow(resident.getX()-(x+.5),2)+Math.pow(resident.getZ()-(z+.5),2);
+        if(horizontal<.49){maintainClimb(resident);return new Outcome(Status.MOVING,"поднимается по лестнице к складу");}
+        for(int dy=0;dy>=-2;dy--){
+            BlockPos ladder=new BlockPos(x,resident.blockPosition().getY()+dy,z);
+            if(!level.hasChunkAt(ladder)||!level.getBlockState(ladder).is(net.minecraft.tags.BlockTags.CLIMBABLE))continue;
+            var path=resident.getNavigation().createPath(ladder,0);
+            if(reaches(path,ladder)&&resident.getNavigation().moveTo(path,speed))
+                return new Outcome(Status.MOVING,"идёт к лестнице шахты");
+            // A ground navigator can reject the ladder's floor opening. Walk
+            // to a real adjacent deck cell, then physically step onto the
+            // existing ladder; never teleport or remove the floor/support.
+            for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){
+                BlockPos edge=ladder.relative(side);
+                if(!KingdomMineSupportBuilder.clearStance(level,resident,edge))continue;
+                if(resident.distanceToSqr(edge.getX()+.5,edge.getY(),edge.getZ()+.5)<.64){
+                    resident.getNavigation().stop();
+                    resident.getMoveControl().setWantedPosition(x+.5,ladder.getY(),z+.5,speed);
+                    return new Outcome(Status.MOVING,"вступает на существующую лестницу");
+                }
+                var edgePath=resident.getNavigation().createPath(edge,0);
+                if(reaches(edgePath,edge)&&resident.getNavigation().moveTo(edgePath,speed))
+                    return new Outcome(Status.MOVING,"идёт к краю лестничного проёма");
+            }
+        }
+        return new Outcome(Status.BLOCKED,"нет пути к существующей лестнице шахты");
+    }
+
     /** Ground navigation cannot plan a vertical ladder. Keep physical climbing only
      * on an existing climbable block, while the caller owns this resident's movement. */
     public static void maintainClimb(Villager resident) {
