@@ -28,7 +28,11 @@ public final class PayrollRuntimeProbe {
         require(firms.core(firm.id())!=null&&firms.core(firm.id()).active(),"salary active core");
         var actor=FakePlayerFactory.get(level,new GameProfile(owner,"SalaryFixtureOwner"));
         actor.setPos(12.5,200,12.5);
+        actor.getInventory().clearContent();
+        ItemStack wallet=new ItemStack(KingdomCurrency.WALLET.get());
+        actor.getInventory().add(wallet);
         actor.getInventory().add(new ItemStack(KingdomCurrency.COPPER.get(),12));
+        require(KingdomCurrency.collect(actor,0)==12,"twelve physical input coins collected into purse");
         require(firms.depositAtCore(actor,firm.id(),12),"12 actual coins deposited through production service");
         var cashbox=((EnterpriseCoreBlockEntity)level.getBlockEntity(core)).cashInventory();
         require(KingdomPhysicalCash.value(cashbox)==12 && firms.find(firm.id()).cash()==12,"funded physical reserve matches ledger");

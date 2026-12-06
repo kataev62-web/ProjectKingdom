@@ -137,8 +137,22 @@ public final class KingdomMineMaintenance {
         }
         if(!KingdomActionEngine.inReach(npc,at)){
             BlockPos stand=wall==net.minecraft.core.Direction.DOWN?at:at.relative(wall.getOpposite()).below();
-            npc.getNavigation().moveTo(stand.getX()+0.5,stand.getY(),stand.getZ()+0.5,0.75);
-            return Result.WALKING_TO_SITE;
+            // The nominal centre can be behind a native support post or a
+            // beam. Try real clear stances in reach rather than endlessly
+            // accepting an adjacent, incomplete vanilla path.
+            var stances=new java.util.ArrayList<BlockPos>();
+            for(int dy=-1;dy<=1;dy++)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+                BlockPos candidate=stand.offset(x,dy,z);
+                var eye=new net.minecraft.world.phys.Vec3(candidate.getX()+.5,
+                    candidate.getY()+npc.getEyeHeight(),candidate.getZ()+.5);
+                if(eye.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(at))<=20.25
+                    &&KingdomMineSupportBuilder.clearStance(level,npc,candidate))stances.add(candidate);
+            }
+            stances.sort(java.util.Comparator.comparingDouble(candidate->npc.distanceToSqr(
+                candidate.getX()+.5,candidate.getY(),candidate.getZ()+.5)));
+            for(var candidate:stances)if(KingdomMineSupportBuilder.moveToStance(npc,candidate))
+                return Result.WALKING_TO_SITE;
+            return Result.BLOCKED;
         }
         // Revalidate at placement time; the selected site may have changed.
         if(!level.getBlockState(at).isAir()
