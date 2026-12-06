@@ -248,13 +248,25 @@ public final class KingdomActionEngine {
                 if(cell.equals(target)){
                     BlockPos next=cell;
                     while(!previous.get(next).equals(start)&&!next.equals(start))next=previous.get(next);
-                    // Ladder motion has real vertical momentum: require only
-                    // horizontal centring before stepping onto the floor.
-                    if(Math.pow(npc.getX()-start.getX()-.5,2)
-                            +Math.pow(npc.getZ()-start.getZ()-.5,2)>.01)next=start;
+                    // Keep moving toward the next cell after leaving this
+                    // cell's centre. Recentering each tick prevents any exit.
+                    if(!start.equals(at))next=start;
+                    if(!clearStep(level,npc,next))next=start;
                     if(!clearStep(level,npc,next))return false;
                     npc.getNavigation().stop();
                     npc.getMoveControl().setWantedPosition(next.getX()+.5,next.getY(),next.getZ()+.5,speed);
+                    if(level.getBlockState(npc.blockPosition()).is(net.minecraft.tags.BlockTags.CLIMBABLE)
+                            &&!level.getBlockState(next).is(net.minecraft.tags.BlockTags.CLIMBABLE)){
+                        // Ground MoveControl keeps requesting a jump while on
+                        // a ladder. Step off physically onto the verified floor.
+                        double dx=next.getX()+.5-npc.getX(),dz=next.getZ()+.5-npc.getZ();
+                        double length=Math.hypot(dx,dz);
+                        if(length>.01){
+                            npc.setJumping(false);
+                            npc.setDeltaMovement(dx/length*.12,Math.min(0,npc.getDeltaMovement().y),dz/length*.12);
+                            npc.hurtMarked=true;
+                        }
+                    }
                     return true;
                 }
                 for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){
