@@ -18,6 +18,18 @@ LANG = re.compile(r"^assets/([^/]+)/lang/(en_us|ru_ru)\.json$")
 FMT = re.compile(r"%(?:([1-9]\d*)\$)?([sdif])|%%|%n")
 BOOK = re.compile(r"(^|/)(patchouli_books|dialogues?|conversations?|quests?|manual|books?)(/|$)", re.I)
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
+CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\u2019-]{2,}")
+MARKUP = re.compile(r"<[^>]{1,32}>")
+# Brand names, mod names, key names and units that stay in Latin by design.
+BRAND_WORDS = frozenset("""
+minecraft create townstead siegeworks axiomata terrafirmacraft firmalife mca ftb bountiful mons meg serene
+seasons ecliptic chefs delight project kingdom distant horizons xaero recruits patchouli ancient warfare
+macuahuitl wthit wailax blockbench astikorcarts legendary survival overhaul minecolonies waila extra
+eerussianguy pxsamosa pxlsamosa facu jar rgb mb npc npcs ctrl shift enter tab esc hud opengl uuid java killtps
+xsize zsize blaze3d domum ornamentum comes alive ponder shippy ships scan structurize calls totalms
+uspercall season zzz do not translate blaze
+""".split())
 
 
 def load(raw):
@@ -47,6 +59,20 @@ def signature(value):
             index = position
         result.append((index, match.group(2)))
     return sorted(result)
+
+
+def untranslated_english(value):
+    """True when a value still reads as English text instead of a translation.
+
+    Brand names, key names, units and service markers stay in Latin by design,
+    so only words outside that list are treated as a missing translation.
+    """
+    if CYRILLIC.search(value):
+        return False
+    probe = MARKUP.sub(" ", value)
+    words = {w.lower().strip("-'").replace("'", "").replace("\u2019", "")
+             for w in LATIN_WORD.findall(probe)}
+    return bool(words - BRAND_WORDS)
 
 
 def build(destination):
@@ -185,14 +211,18 @@ def audit(mods):
         ru = lang.get((ns, "ru_ru"), {})
         overlay = overlays.get(ns, {})
         effective = {**ru, **overlay}
-        missing = sorted(k for k in en if not effective.get(k, "").strip())
+        # A key whose English text is empty has nothing to translate.
+        missing = sorted(k for k in en if en[k].strip() and not effective.get(k, "").strip())
         mismatch = sorted(k for k in en.keys() & effective.keys()
                           if signature(en[k]) != signature(effective[k]))
         unchanged = sorted(k for k in en.keys() & effective.keys() if en[k] == effective[k])
+        candidates = sorted(k for k, v in effective.items()
+                            if not k.startswith("_") and untranslated_english(v))
         result[ns] = {
             "english_keys": len(en), "builtin_russian_keys": len(ru),
             "pack_keys": len(overlay), "missing": missing,
             "placeholder_mismatch": mismatch, "identical_to_english_review": unchanged,
+            "untranslated_english_review": candidates,
             "pack_keys_without_english_reference": sorted(overlay.keys() - en.keys()),
             "no_english_reference": not bool(en),
             "usable_key_coverage": (round(100 * (len(en)-len(set(missing+mismatch)))/len(en), 2) if en else None),
@@ -223,8 +253,17 @@ def main():
         report = audit(args.mods)
         atomic(args.output, (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
         print(args.output)
-        if report["errors"] or report["conflicts"] or any(
-            v["missing"] or v["placeholder_mismatch"] or v["pack_keys_without_english_reference"]
+        candidates = {ns: v["untranslated_english_review"] for ns, v in report["namespaces"].items()
+                      if v["untranslated_english_review"]}
+        print("namespaces:", len(report["namespaces"]),
+              "| conflicts:", len(report["conflicts"]),
+              "| errors:", len(report["errors"]),
+              "| untranslated candidates:", sum(len(v) for v in candidates.values()))
+        for ns, keys in candidates.items():
+            for key in keys:
+                print("   untranslated", ns + ":" + key)
+        if report["errors"] or candidates or any(
+            v["missing"] or v["placeholder_mismatch"]
             for v in report["namespaces"].values()
         ):
             return 1

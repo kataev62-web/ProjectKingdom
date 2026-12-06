@@ -84,6 +84,10 @@
 | chat / talking | Беседа / Разговор |
 | greeting | Приветствие |
 | farewell | Прощание |
+| blueprint / blueprint project | Строительный чертёж / Проект строительного чертежа |
+| blueprint template | Шаблон строительного чертежа |
+| placement | Размещение |
+| plan | План |
 
 ## MCA Crime / Reputation
 
@@ -169,6 +173,7 @@
 | theft | Кража |
 | crime | Преступление |
 | prisoner | Заключённый |
+| bench link | Связь верстака |
 
 ## Ancient Warfare
 
