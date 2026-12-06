@@ -1,0 +1,9 @@
+{
+  "embeddium.conflicting_mod": "Embeddium обнаружил моды, которые известны проблемами с отрисовкой и вылетами. Рекомендуется их удалить. Список ниже.",
+  "embeddium.conflicting_mod_list": "[{2}]",
+  "embeddium.options.added_by_mod_string": "Добавлено модом: %s",
+  "embeddium.options.fullscreen.resolution.tooltip": "Управляет разрешением игры в полноэкранном режиме.",
+  "embeddium.options.use_quad_normals_for_lighting.name": "Точное затенение четырёхугольников",
+  "embeddium.options.use_quad_normals_for_lighting.tooltip": "Если включено, Embeddium будет применять затенение к неванильным граням блоков исходя из их истинного направления, а не направления по осям. Это может улучшить качество освещения, если экспериментальный световой конвейер Forge отключён (что рекомендуется для лучшей производительности).\n\nЕсли экспериментальный световой конвейер включён, настройка ни на что не влияет.",
+  "embeddium.search_bar_empty": "Поиск настроек..."
+}
