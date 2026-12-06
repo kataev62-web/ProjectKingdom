@@ -45,6 +45,11 @@ final class KingdomResidentInventoryTest {
         assertEquals(36, bag.getItem(1).getCount(), "the rest goes into the second slot");
     }
 
+    @Test void productionWarehouseClassificationKeepsPersonalFood() {
+        assertTrue(NpcFieldWork.residentFood(new ItemStack(Items.BREAD)));
+        assertFalse(NpcFieldWork.residentFood(new ItemStack(Items.IRON_INGOT)));
+    }
+
     @Test void theInsertKeepsTheRestWhenTheBagIsFull() {
         SimpleContainer bag = new SimpleContainer(1);
         ItemStack stack = new ItemStack(Items.WHEAT, 100);

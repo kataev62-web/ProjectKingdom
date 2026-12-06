@@ -57,6 +57,13 @@ public final class KingdomNpcNutrition {
         }catch(ReflectiveOperationException|RuntimeException ex){return false;}
     }
 
+    /** True when TFC attached its real food capability, including rotten food. */
+    public static boolean hasFoodCapability(ItemStack stack) {
+        if(stack==null||stack.isEmpty()||!init())return false;
+        try { return foodOf.invoke(null,stack)!=null; }
+        catch(ReflectiveOperationException|RuntimeException ex) { return false; }
+    }
+
     /** Absolute TFC expiration time; nonfood/unsupported are never prioritized. */
     public static long expiration(ItemStack stack){
         if(stack==null||stack.isEmpty()||!init())return Long.MAX_VALUE;

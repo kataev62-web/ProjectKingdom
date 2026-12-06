@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_verified_test_jar:
-        description: 'Publish the exact server-verified task13 JAR'
+        description: 'Publish the exact server-verified task15 JAR'
         type: boolean
         default: false
 
@@ -42,7 +42,8 @@ jobs:
           cp build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/distribution/
           cp docs/npc-unified-life/INSTALL_AND_ACCEPTANCE_RU.md build/distribution/
           cp docs/GAMEPLAY_ACCEPTANCE_V3_RU.md build/distribution/
-          cp validation/npc-runtime/task13-server-results.txt build/distribution/SERVER_RESULTS.txt
+          cp docs/GAMEPLAY_FIXES_V4_RU.md build/distribution/
+          cp validation/npc-runtime/task15-server-results.txt build/distribution/SERVER_RESULTS_TASK15.txt
           cp scripts/npc-unified-life/dependencies.lock.json build/distribution/
           git rev-parse HEAD > build/distribution/COMMIT.txt
           cd build/distribution
@@ -89,7 +90,7 @@ jobs:
           if-no-files-found: warn
 
   publish_verified_test_jar:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified_test_jar && github.ref == 'refs/heads/codex/gameplay-acceptance-v3'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified_test_jar && github.ref == 'refs/heads/codex/gameplay-fixes-v4'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -107,5 +108,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd distribution
-          printf '%s  %s\n' '34e8d25f821fe31ce2231f12ff7306819ce821e446a666ed006316f7f2180982' 'kingdomnpc-0.1.0-stage0-voice3.3.jar' | sha256sum --check -
-          gh release upload task13-test-20261206 kingdomnpc-0.1.0-stage0-voice3.3.jar SHA256SUMS GAMEPLAY_ACCEPTANCE_V3_RU.md SERVER_RESULTS.txt --clobber
+          printf '%s  %s\n' '600822af379e0de4f85043b1f304c2033a85744ac7c9959c276bc6821d1bcfd7' 'kingdomnpc-0.1.0-stage0-voice3.3.jar' | sha256sum --check -
+          gh release upload task15-test-20261206 kingdomnpc-0.1.0-stage0-voice3.3.jar SHA256SUMS GAMEPLAY_FIXES_V4_RU.md SERVER_RESULTS_TASK15.txt --clobber
