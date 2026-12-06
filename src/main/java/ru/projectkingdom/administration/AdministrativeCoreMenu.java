@@ -194,15 +194,17 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
         List<LeaseRow> leaseRows=new ArrayList<>();
         if(core.kind()==AdministrativeKind.BANK||core.kind()==AdministrativeKind.TREASURY
                 ||core.kind()==AdministrativeKind.TOWN_HALL){
-            for(int page=0;page<8;page++){
+            for(int page=0;page<64;page++){
                 var plots=civics.townPlots(town.id(),page,32);
                 if(plots.isEmpty())break;
                 for(var plot:plots){
                     var offer=civics.leaseOffer(plot.dimension(),plot.x(),plot.z());
                     var contract=civics.leaseContract(plot.dimension(),plot.x(),plot.z());
-                    if(offer!=null&&(contract==null||!player.getUUID().equals(contract.tenant())))
+                    var reservation=civics.leaseReservation(plot.dimension(),plot.x(),plot.z(),System.currentTimeMillis());
+                    if(offer!=null&&reservation!=null&&player.getUUID().equals(reservation.tenant())
+                            &&civics.canAcceptLease(player.getUUID(),plot.dimension(),plot.x(),plot.z(),System.currentTimeMillis()))
                         leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),offer.priceCopper(),false,
-                                "Участок "+plot.x()+", "+plot.z()+" | аренда "+offer.priceCopper()+" мед."));
+                                "К оплате: "+plot.x()+", "+plot.z()+" | аренда "+offer.priceCopper()+" мед."));
                     if(contract!=null&&(player.getUUID().equals(contract.tenant())
                             ||player.getUUID().equals(contract.landlord())))
                         leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),contract.paidCopper(),true,

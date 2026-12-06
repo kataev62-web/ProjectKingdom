@@ -127,6 +127,30 @@ public final class KingdomActionEngine {
         return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
     }
 
+    /** Ground navigation cannot plan a vertical ladder. Keep physical climbing only
+     * on an existing climbable block, while the caller owns this resident's movement. */
+    public static void maintainClimb(Villager resident) {
+        Nav nav=NAVIGATIONS.get(resident.getUUID());
+        if(nav==null || nav.target==null || nav.target.getY()<=resident.getY()+0.5
+                || !KingdomMcaShiftArbiter.onShift(resident.getUUID()) || resident.isSleeping())return;
+        var at=resident.blockPosition();var state=resident.level().getBlockState(at);
+        if(!state.is(net.minecraft.tags.BlockTags.CLIMBABLE))return;
+        var above=resident.level().getBlockState(at.above());
+        if(!above.is(net.minecraft.tags.BlockTags.CLIMBABLE)
+                && !above.getCollisionShape(resident.level(),at.above()).isEmpty())return;
+        resident.getNavigation().stop();
+        double dx=(at.getX()+0.5-resident.getX())*0.15;
+        double dz=(at.getZ()+0.5-resident.getZ())*0.15;
+        if(!above.is(net.minecraft.tags.BlockTags.CLIMBABLE)
+                && state.hasProperty(net.minecraft.world.level.block.LadderBlock.FACING)
+                && resident.getY()>at.getY()+0.6) {
+            var wall=state.getValue(net.minecraft.world.level.block.LadderBlock.FACING).getOpposite();
+            dx=wall.getStepX()*0.16;dz=wall.getStepZ()*0.16;
+        }
+        resident.setDeltaMovement(dx,0.2,dz);
+        resident.hurtMarked=true;
+    }
+
     static boolean reaches(net.minecraft.world.level.pathfinder.Path path, BlockPos target) {
         return path != null && path.canReach() && path.getEndNode() != null
                 && path.getEndNode().asBlockPos().equals(target);

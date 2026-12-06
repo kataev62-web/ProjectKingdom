@@ -64,12 +64,12 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         fieldsButton=addRenderableWidget(action("Поля и семена",72,132,205,EnterpriseCoreMenu.OPEN_FARM_FIELDS));
         forestButton=addRenderableWidget(action("Лесные участки и посадки",72,132,205,EnterpriseCoreMenu.OPEN_FOREST));
         mineButtons.add(addRenderableWidget(action("Разметить ствол",54,110,249,EnterpriseCoreMenu.OPEN_MINE_SURVEY)));
-        mineButtons.add(addRenderableWidget(action("Режим проходки",54,132,121,EnterpriseCoreMenu.MINE_START)));
-        mineButtons.add(addRenderableWidget(action("Число этажей",181,132,122,EnterpriseCoreMenu.MINE_LEVELS)));
-        mineButtons.add(addRenderableWidget(action("Этаж тоннеля",54,154,121,EnterpriseCoreMenu.MINE_FLOOR)));
-        mineButtons.add(addRenderableWidget(action("Направление",181,154,122,EnterpriseCoreMenu.MINE_HEADING)));
-        mineButtons.add(addRenderableWidget(action("Новый тоннель 3×3",54,176,121,EnterpriseCoreMenu.MINE_TUNNEL)));
-        mineButtons.add(addRenderableWidget(action("Ответвление",181,176,122,EnterpriseCoreMenu.MINE_BRANCH)));
+        mineButtons.add(addRenderableWidget(Button.builder(KingdomFonts.readable("Чертёж шахты: этажи и тоннели"),b->
+            KingdomNetwork.CHANNEL.sendToServer(new ru.projectkingdom.network.MinePlanRequestPacket(menu.enterpriseId(),false,0,
+                ru.projectkingdom.npc.KingdomMineSettings.Heading.NORTH,net.minecraft.core.BlockPos.ZERO,3,3,16)))
+            .bounds(leftPos+54,topPos+136,249,20).build()));
+        mineButtons.add(addRenderableWidget(action("Режим: горизонтально / вниз",54,162,249,EnterpriseCoreMenu.MINE_START)));
+        mineButtons.add(addRenderableWidget(action("Открыть следующий этаж",54,188,249,EnterpriseCoreMenu.MINE_LEVELS)));
         constructionButtons.add(addRenderableWidget(action("Архитектор",62,132,110,EnterpriseCoreMenu.OPEN_ARCHITECT)));
         constructionButtons.add(addRenderableWidget(action("Мои проекты",182,132,110,EnterpriseCoreMenu.OPEN_PROJECTS)));
         rename=new EditBox(font,leftPos+68,topPos+94,190,20,KingdomFonts.readable("Название"));rename.setMaxLength(48);rename.setValue(menu.enterpriseName());addRenderableWidget(rename);

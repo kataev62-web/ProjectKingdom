@@ -29,6 +29,24 @@ public final class KingdomForestData extends SavedData {
     }
     private final Map<UUID,Area> areas=new LinkedHashMap<>();
     private final Set<UUID> activelyCutting=new HashSet<>();
+    // Native leaves decay after AxeLoggingHelper returns. Persist exact canopy
+    // cells so only their real sapling drops can belong to the forestry worker.
+    private record CanopyDrop(String dimension,BlockPos position,UUID worker,String sapling,long expires){}
+    private final Map<String,CanopyDrop> canopyDrops=new LinkedHashMap<>();
+    private static String canopyKey(String dimension,BlockPos position){return dimension+":"+position.asLong();}
+    public void trackCanopy(String dimension,BlockPos position,UUID worker,String sapling,long now){
+        canopyDrops.values().removeIf(drop->drop.expires()<now);
+        if(canopyDrops.size()>=8192)return;
+        canopyDrops.put(canopyKey(dimension,position),new CanopyDrop(dimension,position.immutable(),worker,sapling,now+24000));
+        setDirty();
+    }
+    public UUID claimCanopyDrop(String dimension,BlockPos position,String item,long now){
+        String key=canopyKey(dimension,position);CanopyDrop drop=canopyDrops.get(key);
+        if(drop==null)return null;
+        if(drop.expires()<now){canopyDrops.remove(key);setDirty();return null;}
+        if(!drop.sapling().equals(item))return null;
+        canopyDrops.remove(key);setDirty();return drop.worker();
+    }
     /** Persistent min/max hysteresis based on real warehouse stock. */
     public boolean harvestAllowed(UUID areaId,EnterpriseStockPolicy.Thresholds limits,int physical){
         if(!areas.containsKey(areaId)||physical<0)return false;
@@ -123,6 +141,16 @@ public final class KingdomForestData extends SavedData {
                 if(data.of(a.lumber()).size()<MAX_AREAS)data.areas.put(a.id(),a);
             }catch(IllegalArgumentException ignored){}
         }
+        for(Tag row:root.getList("CanopyDrops",Tag.TAG_COMPOUND)){
+            var tag=(CompoundTag)row;
+            if(tag.hasUUID("Worker")&&data.canopyDrops.size()<8192){
+                String dimension=tag.getString("Dimension"),sapling=tag.getString("Sapling");
+                if(dimension.isBlank()||!sapling.startsWith("tfc:wood/sapling/"))continue;
+                BlockPos position=BlockPos.of(tag.getLong("Position"));
+                data.canopyDrops.put(canopyKey(dimension,position),new CanopyDrop(dimension,position,
+                    tag.getUUID("Worker"),sapling,tag.getLong("Expires")));
+            }
+        }
         for(Tag row:root.getList("Running",Tag.TAG_COMPOUND)){
             var record=(CompoundTag)row;
             if(record.hasUUID("Area")&&data.areas.containsKey(record.getUUID("Area")))
@@ -143,6 +171,13 @@ public final class KingdomForestData extends SavedData {
             tag.putBoolean("Replant",a.replant());list.add(tag);
         }
         root.put("Areas",list);
+        var canopy=new ListTag();
+        for(var drop:canopyDrops.values()){
+            var tag=new CompoundTag();tag.putString("Dimension",drop.dimension());
+            tag.putLong("Position",drop.position().asLong());tag.putUUID("Worker",drop.worker());
+            tag.putString("Sapling",drop.sapling());tag.putLong("Expires",drop.expires());canopy.add(tag);
+        }
+        root.put("CanopyDrops",canopy);
         var active=new ListTag();
         for(UUID id:activelyCutting){
             var t=new CompoundTag();t.putUUID("Area",id);active.add(t);

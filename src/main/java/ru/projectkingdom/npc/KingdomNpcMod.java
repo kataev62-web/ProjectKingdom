@@ -67,6 +67,7 @@ public final class KingdomNpcMod {
         KingdomAdministrationRegistry.register();
         KingdomSettlementRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
+        ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomNetwork.register();
         new KingdomFemaleOutfitSync();
         MinecraftForge.EVENT_BUS.register(new KingdomBookGuardian());
@@ -905,14 +906,18 @@ public final class KingdomNpcMod {
                 var src=ctx.getSource();var p=player(src);var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
                 if(w==null){reply(src,"NPC missing");return 0;}
                 int amount=IntegerArgumentType.getInteger(ctx,"amount");
-                if(p.getInventory().countItem(Items.BREAD)<amount){reply(src,"Not enough bread");return 0;}
-                int remaining=amount;
-                for(int slot=0;slot<p.getInventory().getContainerSize()&&remaining>0;slot++){
-                    ItemStack stack=p.getInventory().getItem(slot);
-                    if(stack.is(Items.BREAD)){int take=Math.min(remaining,stack.getCount());stack.shrink(take);remaining-=take;}
+                var entity=p.serverLevel().getEntity(w.entityId);
+                if(!(entity instanceof Villager npc)||!npc.isAlive()||npc.distanceToSqr(p)>64){reply(src,"Подойди к жителю.");return 0;}
+                var held=p.getMainHandItem();
+                if(held.getCount()<amount||KingdomNpcNutrition.inspect(held)==null){reply(src,"Держи в руке нужное количество пригодной еды.");return 0;}
+                for(int n=0;n<amount;n++) {
+                    var actual=held.split(1);
+                    if(!KingdomNpcNutrition.eatPhysical(npc,w,actual)){
+                        held.grow(actual.getCount());p.getInventory().setChanged();reply(src,"Житель пока не может принять эту еду.");return 0;
+                    }
                 }
-                w.hunger=NpcLife.feed(w.hunger,amount);
-                KingdomNpcData.get(src.getServer()).setDirty();reply(src,"Fed NPC #"+w.id+" hunger="+w.hunger);return 1;
+                p.getInventory().setChanged();KingdomNpcData.get(src.getServer()).setDirty();
+                reply(src,"Житель накормлен настоящей едой. Сытость: "+w.hunger+"/100.");return 1;
             }))));
         root.then(Commands.literal("list").executes(ctx -> {
             var src = ctx.getSource();
@@ -1244,6 +1249,23 @@ public final class KingdomNpcMod {
 
     }
 
+    /** Register the existing native entity, never create a second villager. */
+    public static KingdomNpcData.Worker enrollResident(ServerPlayer player,Villager npc) {
+        if(player==null||npc==null||!npc.isAlive()||npc.level()!=player.level()
+                ||npc.distanceToSqr(player)>64||!player.hasLineOfSight(npc))return null;
+        var db=KingdomNpcData.get(player.getServer());
+        for(var worker:db.all())if(worker.entityId.equals(npc.getUUID()))return worker;
+        if(db.workers.size()>=MAX_NPCS)return null;
+        var worker=db.add(npc.getUUID(),npc.getName().getString(),player.level().dimension().location().toString(),
+                player.serverLevel().getDayTime()/TICKS_PER_DAY);
+        worker.originMod=KingdomMcaAdapter.isResident(npc)?"mca":"minecraft";
+        worker.ageYears=npc.isBaby()?10:25;
+        npc.setPersistenceRequired();
+        KingdomResidentSafety.recordSafe(worker,npc.blockPosition(),db);
+        KingdomResidentSafety.assignLocalCitizen(player.getServer(),player.serverLevel(),npc,worker,db);
+        db.setDirty();return worker;
+    }
+
     public static void openNpcMenu(ServerPlayer player, int npcId) {
         openNpcMenu(player,npcId,false);
     }
@@ -1260,18 +1282,7 @@ public final class KingdomNpcMod {
     }
 
     private static VillagerProfession profession(String job) {
-        return switch (job) {
-            case "farmer" -> VillagerProfession.FARMER;
-            case "smith" -> VillagerProfession.TOOLSMITH;
-            case "miner" -> VillagerProfession.MASON;
-            case "lumberjack" -> VillagerProfession.FLETCHER;
-            case "merchant" -> VillagerProfession.CARTOGRAPHER;
-            case "guard" -> VillagerProfession.ARMORER;
-            case "builder" -> VillagerProfession.MASON;
-            case "warehouse" -> VillagerProfession.CLERIC;
-            case "courier" -> VillagerProfession.LEATHERWORKER;
-            default -> VillagerProfession.NONE;
-        };
+        return ru.projectkingdom.npc.compat.KingdomMcaEmployment.profession(job);
     }
 
     /** A real death or explicit removal retires the identity. Unloading a chunk does not. */
@@ -1318,6 +1329,11 @@ public final class KingdomNpcMod {
                 var entity = level.getEntity(worker.entityId);
                 if (!(entity instanceof Villager resident) || !resident.isAlive()
                         || !KingdomMcaAdapter.isResident(resident)) continue;
+                ru.projectkingdom.npc.compat.KingdomMcaEmployment.synchronize(resident,worker);
+                var fullness=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident);
+                if(fullness.isPresent() && worker.hunger!=fullness.getAsInt()) {
+                    worker.hunger=fullness.getAsInt();residents.setDirty();
+                }
                 var nativeState = KingdomMcaSchedule.inspect(resident, resident.getBrain().getSchedule());
                 if (KingdomResidentRestController.refresh(server, level, resident, worker,
                         nativeState.controlsAvailable() && !nativeState.manualOverride()
@@ -1333,6 +1349,7 @@ public final class KingdomNpcMod {
                             && KingdomNpcDuty.autonomousOrder(worker.order));
                 if (shift) {
                     KingdomMcaShiftArbiter.hold(resident);
+                    if("miner".equals(worker.job))KingdomActionEngine.maintainClimb(resident);
                     if (mode == KingdomResidentSchedule.Mode.EVACUATING) {
                         KingdomResidentRestController.evacuate(level, resident);
                         // A finished/blocked exit becomes native REST in this same
@@ -1655,7 +1672,11 @@ public final class KingdomNpcMod {
             if (NpcIdentity.advance(w,day)) changed=true;
             long lifeDays = NpcSimulation.elapsed(day,w.lastLifeDay);
             if(lifeDays>0){
-                w.hunger=NpcLife.stepHunger(w.hunger,lifeDays);
+                boolean nativeHunger=false;
+                for(var hungerLevel:server.getAllLevels())
+                    if(hungerLevel.getEntity(w.entityId) instanceof Villager hungerNpc
+                        && ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(hungerNpc).isPresent())nativeHunger=true;
+                if(!nativeHunger)w.hunger=NpcLife.stepHunger(w.hunger,lifeDays);
                 boolean working=KingdomNpcWorkday.expendsEnergy(w.order,goal);
                 boolean mcaResident = false;
                 for (var lifeLevel : server.getAllLevels()) {

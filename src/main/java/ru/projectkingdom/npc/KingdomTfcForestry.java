@@ -55,6 +55,13 @@ public final class KingdomTfcForestry {
                 &&item.isAlive()){
             item.getPersistentData().putUUID(LOG_LOOT_OWNER,context.worker());
             context.drops().add(item);
+        }else if(event.getLevel() instanceof ServerLevel level
+                &&event.getEntity() instanceof ItemEntity item&&item.isAlive()){
+            String id=BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString();
+            if(!id.startsWith("tfc:wood/sapling/"))return;
+            UUID worker=KingdomForestData.get(level.getServer()).claimCanopyDrop(
+                level.dimension().location().toString(),item.blockPosition(),id,level.getGameTime());
+            if(worker!=null)item.getPersistentData().putUUID(LOG_LOOT_OWNER,worker);
         }
     }
     public static boolean validSapling(String id){
@@ -108,10 +115,15 @@ public final class KingdomTfcForestry {
     private static boolean treeLog(ServerLevel level,BlockPos at,String wood){
         if(!level.hasChunkAt(at))return false;
         BlockState state=level.getBlockState(at);
-        if(!state.is(TFC_LOGS)||!BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()
-                .equals("tfc:wood/log/"+wood)||!init())return false;
+        String id=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        // Native TFC trees mix log trunks with all-bark wood branches.
+        // Both must pass the same native natural-branch predicate.
+        if(!state.is(TFC_LOGS)||!naturalWoodId(id,wood)||!init())return false;
         try{return Boolean.TRUE.equals(nativeIsLoggingBlock.invoke(null,state));}
         catch(ReflectiveOperationException|RuntimeException ex){return false;}
+    }
+    static boolean naturalWoodId(String id,String species){
+        return id.equals("tfc:wood/log/"+species)||id.equals("tfc:wood/wood/"+species);
     }
     /** Both legacy claims and titled town plots are legal Kingdom working land.
      * A tree crossing into a foreign area still fails the entire preflight. */
@@ -351,6 +363,17 @@ public final class KingdomTfcForestry {
         ItemStack previous=fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setPos(npc.position());
         fake.setItemInHand(InteractionHand.MAIN_HAND,w.fieldTool);
+        // Leaf decay runs later, outside the synchronous native logging context.
+        // Record only actual, legally owned leaves adjacent to this tree's wood.
+        var forest=KingdomForestData.get(level.getServer());
+        var canopy=new HashSet<BlockPos>();
+        for(BlockPos log:tree)for(int dx=-7;dx<=7;dx++)for(int dy=-7;dy<=7;dy++)for(int dz=-7;dz<=7;dz++){
+            BlockPos leaf=log.offset(dx,dy,dz);
+            if(!level.hasChunkAt(leaf)||!canopy.add(leaf))continue;
+            String leafId=BuiltInRegistries.BLOCK.getKey(level.getBlockState(leaf).getBlock()).toString();
+            if(leafId.equals("tfc:wood/leaves/"+wood(area.sapling()))&&ownedHarvestLand(level,leaf,w.employer))
+                forest.trackCanopy(level.dimension().location().toString(),leaf,w.entityId,area.sapling(),level.getGameTime());
+        }
         var drops=new ArrayList<ItemEntity>();
         CURRENT.set(new HarvestContext(level,w.entityId,drops));
         try{
@@ -386,8 +409,8 @@ public final class KingdomTfcForestry {
     /** Pick only real tree drops marked by this NPC's native logging action. */
     private static boolean recoverDrops(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                         KingdomForestData.Area area){
-        var bounds=new AABB(area.minX(),area.y()-2,area.minZ(),
-            area.maxX()+1,area.y()+36,area.maxZ()+1);
+        var bounds=new AABB(area.minX()-12,area.y()-2,area.minZ()-12,
+            area.maxX()+13,area.y()+36,area.maxZ()+13);
         for(ItemEntity item:level.getEntitiesOfClass(ItemEntity.class,bounds,
                 entity->entity.isAlive()&&entity.getPersistentData().hasUUID(LOG_LOOT_OWNER)
                     &&w.entityId.equals(entity.getPersistentData().getUUID(LOG_LOOT_OWNER)))){
@@ -395,7 +418,7 @@ public final class KingdomTfcForestry {
             if(stack.isEmpty()||!NpcFieldWork.canFit(w,List.of(stack)))return false;
             if(npc.distanceToSqr(item)>8){
                 npc.getNavigation().moveTo(item,.8);
-                return false;
+                return true; // Keep this physical pickup route until reached.
             }
             NpcFieldWork.put(w,stack.copy());
             w.fieldHarvested+=stack.getCount();

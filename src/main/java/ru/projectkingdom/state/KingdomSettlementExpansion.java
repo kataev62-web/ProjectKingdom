@@ -94,8 +94,10 @@ public final class KingdomSettlementExpansion {
         if (states != null && town.nation() != null) {
             for (String cell : cells) {
                 String[] parts = cell.split("\\|");
-                states.claimBorder(parts[0], Integer.parseInt(parts[1]),
-                        Integer.parseInt(parts[2]), town.nation());
+                int x=Integer.parseInt(parts[1]),z=Integer.parseInt(parts[2]);
+                var plot=civics.plot(parts[0],x,z);
+                if(plot!=null&&townId.equals(plot.town()))
+                    states.claimBorder(parts[0],x,z,town.nation());
             }
         }
         return new Report(townId, rank, added, skipped, already, cells.size());

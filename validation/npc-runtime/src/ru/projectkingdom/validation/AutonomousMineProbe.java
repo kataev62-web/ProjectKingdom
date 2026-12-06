@@ -107,7 +107,7 @@ public final class AutonomousMineProbe {
             distance += resident.position().distanceTo(previous);
             previous = resident.position();
             int removedFirst = removed(1), removedSecond = removed(2);
-            for(int depth=2;depth<=5;depth++)
+            if(mainRoute==null)for(int depth=2;depth<=5;depth++)
                 require(removed(depth)==0||removed(depth-1)==49,
                     "no lower layer cut before previous complete: depth="+depth);
             if(mainRoute==null)require(nativeSupports(true)==0&&nativeSupports(false)==0,
@@ -140,8 +140,8 @@ public final class AutonomousMineProbe {
                 return;
             }
             var mine=UUID.fromString(worker.workplaceId);
-            if (firstLayer == 49 && secondLayer == 49
-                    && KingdomMineSettings.get(server).shaftLayer(mine)>5
+            if ((mainRoute!=null || firstLayer == 49 && secondLayer == 49
+                    && KingdomMineSettings.get(server).shaftLayer(mine)>5)
                     && delivered >= 64 && KingdomMineCargo.minedCount(worker)==0) {
                 var settings=KingdomMineSettings.get(server);
                 // The observer only queues the real production routes. It never

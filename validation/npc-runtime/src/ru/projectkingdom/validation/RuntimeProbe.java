@@ -202,6 +202,8 @@ public final class RuntimeProbe {
         nativeTfcFood();
         nativeTfcSupportGeometry();
         McaLeaseProbe.run(level);
+        LandRegistryProbe.run(level);
+        PayrollRuntimeProbe.run(level,worker,OWNER);
         // The real dispatcher was asserted above. Isolate the subsequent native
         // action probes from schedule arbitration (which correctly forgets digs
         // for this free resident). Reinsert before saving/restart verification.

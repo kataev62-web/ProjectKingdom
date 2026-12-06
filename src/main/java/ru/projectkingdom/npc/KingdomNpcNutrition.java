@@ -105,6 +105,17 @@ public final class KingdomNpcNutrition {
         };
     }
     private static int clamp(int n){return Math.max(0,Math.min(100,n));}
+    /** Call only with an item already physically removed; failure requires returning that item. */
+    public static boolean eatPhysical(net.minecraft.world.entity.npc.Villager resident,KingdomNpcData.Worker worker,ItemStack actual) {
+        Meal meal=inspect(actual);if(meal==null)return false;
+        var nativeHunger=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident);
+        if(nativeHunger.isPresent() && !ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.applyMeal(resident,
+                new net.minecraft.world.food.FoodProperties.Builder().nutrition(meal.hunger()).saturationMod(0f).build(),resident.level().getGameTime()))return false;
+        eat(worker,meal);
+        worker.lastMealTick=resident.level().getGameTime();
+        if(nativeHunger.isPresent())worker.hunger=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident).orElse(nativeHunger.getAsInt());
+        return true;
+    }
     public static void eat(KingdomNpcData.Worker w,Meal meal){
         int[] values=meal.nutrients();
         w.hunger=NpcLife.clamp(w.hunger+meal.hunger()*5);
