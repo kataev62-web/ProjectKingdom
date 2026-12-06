@@ -131,7 +131,7 @@ public final class KingdomActionEngine {
      * on an existing climbable block, while the caller owns this resident's movement. */
     public static void maintainClimb(Villager resident) {
         Nav nav=NAVIGATIONS.get(resident.getUUID());
-        if(nav==null || nav.target==null || nav.target.getY()<=resident.getY()+0.5
+        if(nav==null || nav.target==null || nav.target.getY()<=resident.getY()+0.05
                 || !KingdomMcaShiftArbiter.onShift(resident.getUUID()) || resident.isSleeping())return;
         var at=resident.blockPosition();var state=resident.level().getBlockState(at);
         if(!state.is(net.minecraft.tags.BlockTags.CLIMBABLE))return;
@@ -144,8 +144,12 @@ public final class KingdomActionEngine {
         if(!above.is(net.minecraft.tags.BlockTags.CLIMBABLE)
                 && state.hasProperty(net.minecraft.world.level.block.LadderBlock.FACING)
                 && resident.getY()>at.getY()+0.6) {
-            var wall=state.getValue(net.minecraft.world.level.block.LadderBlock.FACING).getOpposite();
-            dx=wall.getStepX()*0.16;dz=wall.getStepZ()*0.16;
+            // An underground landing is inside the shaft, not inside the
+            // untouched wall behind the ladder. Move toward the real stance.
+            double tx=nav.target.getX()+.5-resident.getX();
+            double tz=nav.target.getZ()+.5-resident.getZ();
+            double length=Math.hypot(tx,tz);
+            if(length>.01){dx=tx/length*.16;dz=tz/length*.16;}
         }
         resident.setDeltaMovement(dx,0.2,dz);
         resident.hurtMarked=true;

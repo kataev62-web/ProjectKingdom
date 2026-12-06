@@ -245,12 +245,11 @@ public final class KingdomMineSupportBuilder {
             npc.getMoveControl().setWantedPosition(at.getX()+.5,at.getY(),at.getZ()+.5,.55);
             return true;
         }
-        var nav=npc.getNavigation();
-        var current=nav.getPath();
-        if(!nav.isDone()&&KingdomActionEngine.reaches(current,at))return true;
-        var path=nav.createPath(at,0);
-        if(!KingdomActionEngine.reaches(path,at))return false;
-        return nav.moveTo(path,.75);
+        // Register the exact work stance with the shared physical movement
+        // controller, including ladders that ground pathfinding cannot plan.
+        var outcome=KingdomActionEngine.navigate((ServerLevel)npc.level(),npc,at,.75);
+        return outcome.status()==KingdomActionEngine.Status.MOVING
+            ||outcome.status()==KingdomActionEngine.Status.DONE;
     }
 
     private static Result approachPlacement(ServerLevel level,Villager npc,

@@ -25,7 +25,7 @@ public final class LandRegistryProbe {
         require(territory.claimByChunk(dimension,x,z,mayor)&&civics.claim(mayor,dimension,x,z),"seed claim");
         var report=KingdomSettlementExpansion.apply(server,town.id(),KingdomSettlementGrowth.Rank.HAMLET);
         require(report.added()==63,"hamlet founding helper adds 63 real claims");
-        var restored=KingdomCivicsData.load(civics.save(new CompoundTag()));
+        var restored=KingdomCivicsData.load(((net.minecraft.world.level.saveddata.SavedData)civics).save(new CompoundTag()));
         int count=0;
         for(int page=0;page<2;page++)for(var plot:restored.townPlots(town.id(),page,32)){
             require(mayor.equals(territory.legacyClaimOwner(plot.dimension(),plot.x(),plot.z())),

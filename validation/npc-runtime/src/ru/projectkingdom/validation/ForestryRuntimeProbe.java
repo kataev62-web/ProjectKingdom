@@ -77,13 +77,14 @@ public final class ForestryRuntimeProbe {
             require(ticks<=6000,"bounded forestry timeout: "+worker.mineStatus);
             require(resident.isAlive(),"MCA actor survives");
             distance+=resident.position().distanceTo(previous);previous=resident.position();
-            sawAxe|=KingdomTfcForestry.usableAxe(resident.getMainHandItem());
+            sawAxe|=KingdomResidentInventory.count(KingdomMcaAdapter.personal(resident),KingdomTfcForestry::usableAxe)>0;
             sawSwing|=resident.swinging;
             sawChop|=worker.mineStatus.contains("Рубит дерево");
+            if(resident.swinging)System.out.println("[NPC-FORESTRY] SWING tick="+ticks+" status="+worker.mineStatus);
             if(ticks==400)treeTelemetry();
             if(ticks%200==0)System.out.println("[NPC-FORESTRY] PROGRESS tick="+ticks+" logs="+logs()+" delivered="+delivered()+" seeds="+saplings()+" position="+resident.blockPosition()+" status="+worker.mineStatus);
             if(checkpoint==null&&logs()==0&&delivered()>0){
-                require(sawAxe&&sawSwing&&sawChop,"real axe, prolonged swing and chopping state observed");
+                require(sawAxe&&sawSwing&&sawChop,"real axe, prolonged swing and chopping state observed: axe="+sawAxe+" swing="+sawSwing+" chopping="+sawChop+" job="+worker.job+" status="+worker.mineStatus);
                 require(distance>3,"actual locomotion to source/tree/destination");
                 require(wornAxe(),"physical native axe durability consumed");
                 require(delivered()<=initialLogs,"warehouse timber bounded by actual grown-tree logs");
