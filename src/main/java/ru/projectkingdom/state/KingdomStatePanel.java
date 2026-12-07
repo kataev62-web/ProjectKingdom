@@ -29,7 +29,12 @@ public final class KingdomStatePanel {
         CREATE_ARMY(Tab.ARMY,"Создать армию: название"), CREATE_REGIMENT(Tab.ARMY,"Создать полк: армия, название"),
         COMMANDER(Tab.ARMY,"Командующий: армия/полк, игрок (цель 2)"), ENROLL(Tab.ARMY,"Зачислить: полк, игрок (цель 2)"),
         WAGE(Tab.ARMY,"Жалование: полк, сумма"), CLAIM(Tab.ARMY,"Получить жалование"), ORDER(Tab.ARMY,"Приказ: полк, тип"),
-        SUPPLY(Tab.ARMY,"Склад: полк, координаты x y z");
+        SUPPLY(Tab.ARMY,"Склад: полк, координаты x y z"),
+        REPORT_BATTLE(Tab.WARS,"Рапорт: армия, враг (цель 2), текст"),
+        REPORT_LOSS(Tab.WARS,"Потеря: воин, враг (цель 2), текст"),
+        REPORT_PRISONER(Tab.WARS,"Плен: воин, враг (цель 2), текст"),
+        REPORT_OCCUPATION(Tab.WARS,"Захват: армия, город (цель 2), текст"),
+        RELEASE_PRISONER(Tab.WARS,"Возвращённый пленный: воин");
         public final Tab tab;public final String title;Action(Tab tab,String title){this.tab=tab;this.title=title;}
         public List<String> options(){return switch(this){
             case APPOINT,DISMISS->Arrays.stream(Office.values()).map(Office::title).toList();
@@ -78,7 +83,14 @@ public final class KingdomStatePanel {
             case DIPLOMACY,WARS->{
                 for(var st:d.states())if(!st.id().equals(state))rows.add(new Row(st.id(),st.name(),state==null?"Государство":KingdomStateGovernment.relationTitle(d.relationKind(state,st.id()))));
                 if(tab==Tab.WARS){
-                    for(var t:civics.towns())if(state!=null&&state.equals(t.nation()))rows.add(new Row(t.id(),"Город: "+t.name(),"Выбрать цель 2 для уступки"));
+                    for(var t:civics.towns())if(state!=null&&(state.equals(t.nation())||d.relationKind(state,t.nation())==Relation.WAR))
+                        rows.add(new Row(t.id(),"Город: "+t.name(),"Государство: "+stateName(d,t.nation())));
+                    for(var army:ops.armies())if(Objects.equals(state,army.state())){
+                        rows.add(new Row(army.id(),"Армия: "+army.name(),"Для военного рапорта"));
+                        for(var r:ops.regiments())if(army.id().equals(r.army()))
+                            for(var soldier:ops.soldiers())if(r.id().equals(soldier.regiment()))
+                                rows.add(new Row(soldier.player(),"Воин: "+playerName(p,soldier.player()),soldier.lost()?"Потеря":soldier.prisoner()?"В плену":"В строю"));
+                    }
                     for(var t:ops.treaties())if(Objects.equals(state,t.from())||Objects.equals(state,t.to())){
                         rows.add(new Row(t.id(),stateName(d,t.from())+" → "+stateName(d,t.to()),KingdomStateGovernment.relationTitle(t.after())+" | "+decision(t.decision())+" | "+t.reparations()+" мед. | "+cityName(civics,t.cession())));
                     }
@@ -148,6 +160,11 @@ public final class KingdomStatePanel {
                 case WAGE->KingdomMilitaryApi.wage(p,id,Long.parseLong(input));
                 case CLAIM->KingdomMilitaryApi.claimWage(p);
                 case ORDER->KingdomMilitaryApi.order(p,id,KingdomArmyData.Order.values()[option]);
+                case REPORT_BATTLE->KingdomMilitaryApi.report(p,id,second,input,0);
+                case REPORT_LOSS->KingdomMilitaryApi.report(p,id,second,input,1);
+                case REPORT_PRISONER->KingdomMilitaryApi.report(p,id,second,input,2);
+                case REPORT_OCCUPATION->KingdomMilitaryApi.report(p,id,second,input,3);
+                case RELEASE_PRISONER->KingdomMilitaryApi.releaseReportedPrisoner(p,id);
                 case SUPPLY->{String[] xyz=input.strip().split("\\s+");if(xyz.length!=3)yield "Укажите три координаты через пробел.";yield KingdomMilitaryApi.bindSupply(p,id,new BlockPos(Integer.parseInt(xyz[0]),Integer.parseInt(xyz[1]),Integer.parseInt(xyz[2])));}
             };
         }catch(IllegalArgumentException e){return "Неверное значение.";}

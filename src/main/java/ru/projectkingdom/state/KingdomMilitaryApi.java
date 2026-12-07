@@ -132,6 +132,28 @@ public final class KingdomMilitaryApi {
         if(occupiedTown!=null){var town=KingdomCivicsData.get(s).townById(occupiedTown);if(town==null||!enemy.equals(town.nation()))return false;}
         return d.applyBattle(new Battle(event,army,enemy,description,losses,prisoners,occupiedTown,System.currentTimeMillis()));
     }
+    /** Official's manual after-action report; verified external combat uses recordBattle. */
+    public static String report(ServerPlayer p,UUID selected,UUID target,String description,int kind){
+        if(!KingdomStateGovernment.ready(p)||description==null||description.isBlank()||description.length()>115)return NO;
+        var s=p.getServer();var d=KingdomStateOperations.get(s);
+        var soldier=kind==1||kind==2?d.soldier(selected):null;
+        var regiment=soldier==null?null:d.regiment(soldier.regiment());
+        var army=regiment==null?d.army(selected):d.army(regiment.army());
+        if(army==null||!KingdomStateGovernment.may(p,army.state(),MANAGE_ARMY))return NO;
+        UUID enemy=target, town=null;
+        if(kind==3){var city=KingdomCivicsData.get(s).townById(target);if(city==null)return NO;enemy=city.nation();town=city.id();}
+        var losses=kind==1&&soldier!=null?List.of(soldier.player()):List.<UUID>of();
+        var prisoners=kind==2&&soldier!=null?List.of(soldier.player()):List.<UUID>of();
+        if((kind==1||kind==2)&&soldier==null)return NO;
+        return recordBattle(s,UUID.randomUUID(),army.id(),enemy,"Рапорт: "+description,losses,prisoners,town)?"Рапорт зарегистрирован.":NO;
+    }
+    public static String releaseReportedPrisoner(ServerPlayer p, UUID player){
+        if(!KingdomStateGovernment.ready(p))return NO;
+        var d=KingdomStateOperations.get(p.getServer());var soldier=d.soldier(player);
+        var r=soldier==null?null:d.regiment(soldier.regiment());var a=r==null?null:d.army(r.army());
+        if(a==null||!KingdomStateGovernment.may(p,a.state(),MANAGE_ARMY))return NO;
+        return releasePrisoner(p.getServer(),player)?"Возвращение пленного зарегистрировано.":NO;
+    }
     public static boolean releasePrisoner(MinecraftServer s,UUID soldier){
         if(!valid(s))return false;var d=KingdomStateOperations.get(s);var member=d.soldier(soldier);
         if(member==null||!member.prisoner()||member.lost())return false;

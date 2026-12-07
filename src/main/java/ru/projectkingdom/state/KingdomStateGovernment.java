@@ -4,6 +4,8 @@ import java.util.*;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.vehicle.MinecartChest;
+import net.minecraft.world.phys.AABB;
 import ru.projectkingdom.administration.*;
 import ru.projectkingdom.npc.*;
 import static ru.projectkingdom.state.KingdomStateData.*;
@@ -128,7 +130,7 @@ public final class KingdomStateGovernment {
         if(o==null||!open(o)||o.delivery()!=Delivery.ROYAL_COLLECTOR||ops.shipment(id)!=null||!KingdomGovernanceRights.mayTown(s,p.getUUID(),o.debtor(),MANAGE_TREASURY))return DENIED;
         var office=states.office(o.stateId(),Office.TAX_COLLECTOR);var destination=destination(states,o);
         if(office==null||destination==null||destination.equals(o.debtor()))return "Назначьте государственного сборщика и столицу.";
-        ops.put(new Shipment(id,office.holder(),o.debtor(),destination,false,false));return "Сборщику разрешено забрать дань в банке.";
+        ops.put(new Shipment(id,office.holder(),o.debtor(),destination,null,false,false));return "Сборщику разрешено забрать дань в банке.";
     }
     static UUID destination(KingdomStateData states,Obligation o){
         if(o.creditor()!=null)return o.creditor();var state=states.stateById(o.stateId());return state==null?null:state.capitalTown();
@@ -143,8 +145,23 @@ public final class KingdomStateGovernment {
             if(existing!=null||!KingdomGovernanceRights.mayTown(s,p.getUUID(),o.debtor(),MANAGE_TREASURY))return DENIED;
         }else if(existing==null||!p.getUUID().equals(existing.carrier())||!may(p,o.stateId(),COLLECT_TAX))return DENIED;
         var vault=bank(p,o.debtor());if(vault==null)return "Подойдите к действующему банку города-должника.";
+        if(o.delivery()==Delivery.CARAVAN){
+            // A player-operated vanilla chest minecart is the physical convoy. No cart is spawned.
+            var cart=p.serverLevel().getEntitiesOfClass(MinecartChest.class,new AABB(p.blockPosition()).inflate(5),
+                    c->c.isEmpty()&&!c.getPersistentData().hasUUID("KingdomTributeShipment")).stream()
+                    .min(Comparator.comparingDouble(c->c.distanceToSqr(p))).orElse(null);
+            if(cart==null)return "Подведите к банку пустую вагонетку с сундуком для обоза.";
+            if(!KingdomPhysicalCash.move(vault,cart,o.copper()))return "В казне недостаточно монет или нет места в обозе.";
+            if(!KingdomCivicsData.get(s).payTownObligation(o.debtor(),o.copper())){
+                if(!KingdomPhysicalCash.move(cart,vault,o.copper()))throw new IllegalStateException("Convoy compensation failed");
+                return "Недостаточно средств казны.";
+            }
+            cart.getPersistentData().putUUID("KingdomTributeShipment",id);
+            ops.put(new Shipment(id,p.getUUID(),o.debtor(),dest,cart.getUUID(),true,false));
+            return "Монеты загружены в обоз. Доставьте эту вагонетку к банку получателя.";
+        }
         if(!withdraw(p,o.debtor(),vault,o.copper()))return "Недостаточно реальных монет или места в кошельке.";
-        ops.put(new Shipment(id,p.getUUID(),o.debtor(),dest,true,false));return "Монеты получены в кошелёк. Доставьте их лично в банк получателя.";
+        ops.put(new Shipment(id,p.getUUID(),o.debtor(),dest,null,true,false));return "Монеты получены сборщиком. Доставьте их лично в банк получателя.";
     }
     static boolean withdraw(ServerPlayer p,UUID town,Container vault,long amount){
         var civics=KingdomCivicsData.get(p.getServer());
@@ -159,10 +176,19 @@ public final class KingdomStateGovernment {
         var s=p.getServer();var states=KingdomStateData.get(s);var ops=KingdomStateOperations.get(s);var o=states.obligation(id);var sh=ops.shipment(id);
         if(o==null||!open(o)||sh==null||!sh.dispatched()||sh.delivered()||!p.getUUID().equals(sh.carrier()))return DENIED;
         var vault=bank(p,sh.destination());if(vault==null)return "Подойдите к банку получателя.";
-        if(!KingdomPhysicalCash.deposit(p,vault,o.copper()))return "Недостаточно монет в кошельке или места в хранилище.";
+        MinecartChest cart=null;
+        if(sh.cart()!=null){
+            var entity=p.serverLevel().getEntity(sh.cart());
+            if(!(entity instanceof MinecartChest c)||c.distanceToSqr(p)>25||!c.getPersistentData().hasUUID("KingdomTributeShipment")||!id.equals(c.getPersistentData().getUUID("KingdomTributeShipment")))
+                return "Доставьте тот же обоз к банку получателя.";
+            cart=c;
+            if(!KingdomPhysicalCash.move(cart,vault,o.copper()))return "В обозе недостаточно монет или нет места в хранилище.";
+        }else if(!KingdomPhysicalCash.deposit(p,vault,o.copper()))return "Недостаточно монет в кошельке или места в хранилище.";
         if(!KingdomCivicsData.get(s).creditTownBankFunds(sh.destination(),o.copper())){
-            if(!KingdomPhysicalCash.withdraw(p,vault,o.copper()))throw new IllegalStateException("Delivery compensation failed");return DENIED;
+            boolean restored=cart==null?KingdomPhysicalCash.withdraw(p,vault,o.copper()):KingdomPhysicalCash.move(vault,cart,o.copper());
+            if(!restored)throw new IllegalStateException("Delivery compensation failed");return DENIED;
         }
-        states.closeObligation(id,ObligationStatus.PAID);ops.put(new Shipment(id,sh.carrier(),sh.source(),sh.destination(),true,true));return "Дань доставлена и зачислена в казну.";
+        if(cart!=null)cart.getPersistentData().remove("KingdomTributeShipment");
+        states.closeObligation(id,ObligationStatus.PAID);ops.put(new Shipment(id,sh.carrier(),sh.source(),sh.destination(),sh.cart(),true,true));return "Дань доставлена и зачислена в казну.";
     }
 }

@@ -306,6 +306,25 @@ mod tests {
     }
 
     #[test]
+    fn world_state_treaties_and_rate_are_authoritative() {
+        let mut state = EngineState::default();
+        let mut n = nation("nat-1", &["set-1"]);
+        n.world_authority = true;
+        n.capital = Some(SettlementId::external("set-1"));
+        n.tax_rate = 0.0;
+        n.diplomacy.insert(NationId::external("nat-2"),
+            Relation { kind: RelationKind::Alliance, since_tick: 0, trust: 0.0 });
+        state.nations.insert(NationId::external("nat-1"), n);
+        state.settlements.insert(SettlementId::external("set-1"), settlement("set-1", "nat-1"));
+        let mut ctx = context(1);
+        step(&mut state, &mut ctx);
+        let n = state.nations.get(&NationId::external("nat-1")).unwrap();
+        assert_eq!(n.tax_rate, 0.0);
+        assert_eq!(n.diplomacy.get(&NationId::external("nat-2")).unwrap().kind, RelationKind::Alliance);
+        assert_eq!(state.settlements.get(&SettlementId::external("set-1")).unwrap().tax_rate, 0.0);
+    }
+
+    #[test]
     fn a_war_raises_the_rate() {
         let mut state = EngineState::default();
         let mut peaceful = nation("nat-1", &["set-1"]);

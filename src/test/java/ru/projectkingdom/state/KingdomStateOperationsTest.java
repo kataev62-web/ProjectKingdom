@@ -25,7 +25,7 @@ class KingdomStateOperationsTest {
         d.put(new Regiment(regiment,army,"Первый",commander,100));
         d.put(new Soldier(unit,regiment,1,false,false));d.put(new Soldier(prisoner,regiment,1,false,false));
         d.put(new Treaty(agreement,state,enemy,WAR,NEUTRAL,100,town,Decision.PENDING,1));
-        d.put(new Shipment(agreement,commander,town,dest,true,false));
+        d.put(new Shipment(agreement,commander,town,dest,UUID.randomUUID(),true,false));
         d.put(new Invitation(UUID.randomUUID(),state,town,Decision.PENDING));
         d.put(new Supply(regiment,"minecraft:overworld",123));
         assertFalse(d.applyBattle(new Battle(battle,army,enemy,"Бой",List.of(unit),List.of(unit),null,3)));

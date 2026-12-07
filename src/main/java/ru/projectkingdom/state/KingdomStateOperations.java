@@ -12,7 +12,7 @@ public final class KingdomStateOperations extends SavedData {
                          KingdomStateData.Relation after, long reparations, UUID cession,
                          Decision decision, long time) {}
     public record Invitation(UUID id, UUID state, UUID town, Decision decision) {}
-    public record Shipment(UUID obligation, UUID carrier, UUID source, UUID destination, boolean dispatched, boolean delivered) {}
+    public record Shipment(UUID obligation, UUID carrier, UUID source, UUID destination, UUID cart, boolean dispatched, boolean delivered) {}
     public record Army(UUID id, UUID state, String name, UUID commander) {}
     public record Regiment(UUID id, UUID army, String name, UUID commander, long wage) {}
     public record Soldier(UUID player, UUID regiment, long paidAt, boolean prisoner, boolean lost) {}
@@ -89,7 +89,7 @@ public final class KingdomStateOperations extends SavedData {
     @Override public CompoundTag save(CompoundTag root){
         saveRows(root,"Treaties",treaties.values(),t->row("id",t.id(),"from",t.from(),"to",t.to(),"before",t.before(),"after",t.after(),"money",t.reparations(),"town",t.cession(),"decision",t.decision(),"time",t.time()));
         saveRows(root,"Invitations",invitations.values(),t->row("id",t.id(),"state",t.state(),"town",t.town(),"decision",t.decision()));
-        saveRows(root,"Shipments",shipments.values(),t->row("id",t.obligation(),"carrier",t.carrier(),"source",t.source(),"dest",t.destination(),"sent",t.dispatched(),"done",t.delivered()));
+        saveRows(root,"Shipments",shipments.values(),t->row("id",t.obligation(),"carrier",t.carrier(),"source",t.source(),"dest",t.destination(),"cart",t.cart(),"sent",t.dispatched(),"done",t.delivered()));
         saveRows(root,"Armies",armies.values(),t->row("id",t.id(),"state",t.state(),"name",t.name(),"commander",t.commander()));
         saveRows(root,"Regiments",regiments.values(),t->row("id",t.id(),"army",t.army(),"name",t.name(),"commander",t.commander(),"wage",t.wage()));
         saveRows(root,"Soldiers",soldiers.values(),t->row("id",t.player(),"regiment",t.regiment(),"paid",t.paidAt(),"prisoner",t.prisoner(),"lost",t.lost()));
@@ -101,7 +101,7 @@ public final class KingdomStateOperations extends SavedData {
         var d=new KingdomStateOperations();
         readRows(root,"Treaties",t->d.put(new Treaty(t.getUUID("id"),t.getUUID("from"),t.getUUID("to"),KingdomStateData.Relation.valueOf(t.getString("before")),KingdomStateData.Relation.valueOf(t.getString("after")),t.getLong("money"),nullable(t,"town"),Decision.valueOf(t.getString("decision")),t.getLong("time"))));
         readRows(root,"Invitations",t->d.put(new Invitation(t.getUUID("id"),t.getUUID("state"),t.getUUID("town"),Decision.valueOf(t.getString("decision")))));
-        readRows(root,"Shipments",t->d.put(new Shipment(t.getUUID("id"),t.getUUID("carrier"),t.getUUID("source"),t.getUUID("dest"),t.getBoolean("sent"),t.getBoolean("done"))));
+        readRows(root,"Shipments",t->d.put(new Shipment(t.getUUID("id"),t.getUUID("carrier"),t.getUUID("source"),t.getUUID("dest"),nullable(t,"cart"),t.getBoolean("sent"),t.getBoolean("done"))));
         readRows(root,"Armies",t->d.put(new Army(t.getUUID("id"),t.getUUID("state"),t.getString("name"),t.getUUID("commander"))));
         readRows(root,"Regiments",t->d.put(new Regiment(t.getUUID("id"),t.getUUID("army"),t.getString("name"),t.getUUID("commander"),t.getLong("wage"))));
         readRows(root,"Soldiers",t->d.put(new Soldier(t.getUUID("id"),t.getUUID("regiment"),t.getLong("paid"),t.getBoolean("prisoner"),t.getBoolean("lost"))));
