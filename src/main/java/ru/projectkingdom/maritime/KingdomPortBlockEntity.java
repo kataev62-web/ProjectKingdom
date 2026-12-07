@@ -233,7 +233,15 @@ public final class KingdomPortBlockEntity extends BlockEntity implements Contain
         tag.putInt("FarePerStack", farePerStack); tag.putInt("PortFee", portFee);
         tag.putBoolean("Public", publicPort); tag.putBoolean("Government", governmentPort);
         ContainerHelper.saveAllItems(tag, items);
-        ContainerHelper.saveAllItems(tag, cashbox, true);
+        net.minecraft.nbt.ListTag cash = new net.minecraft.nbt.ListTag();
+        for (int slot = 0; slot < cashbox.getContainerSize(); slot++) {
+            ItemStack stack = cashbox.getItem(slot);
+            if (!stack.isEmpty()) {
+                CompoundTag entry = new CompoundTag(); entry.putInt("Slot", slot); entry.put("Item", stack.save(new CompoundTag()));
+                cash.add(entry);
+            }
+        }
+        tag.put("PortCashbox", cash);
     }
     @Override public void load(CompoundTag tag) {
         super.load(tag);
@@ -245,6 +253,12 @@ public final class KingdomPortBlockEntity extends BlockEntity implements Contain
         portFee = Math.max(0, Math.min(100_000, tag.getInt("PortFee")));
         publicPort = tag.getBoolean("Public"); governmentPort = tag.getBoolean("Government");
         ContainerHelper.loadAllItems(tag, items);
-        ContainerHelper.loadAllItems(tag, cashbox, true);
+        net.minecraft.nbt.ListTag cash = tag.getList("PortCashbox", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int index = 0; index < cash.size(); index++) {
+            CompoundTag entry = cash.getCompound(index); int slot = entry.getInt("Slot");
+            if (slot < 0 || slot >= cashbox.getContainerSize() || !entry.contains("Item", net.minecraft.nbt.Tag.TAG_COMPOUND)) continue;
+            ItemStack stack = ItemStack.of(entry.getCompound("Item"));
+            if (cashbox.canPlaceItem(slot, stack)) cashbox.setItem(slot, stack);
+        }
     }
 }
