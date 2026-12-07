@@ -42,6 +42,8 @@ pub struct NpcObservation {
     pub safety: f32,
     pub location: Option<Location>,
     pub carried: ResourceVec,
+    /// Agreed daily rate of the contract of the resident, in copper.
+    pub wage_per_day: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

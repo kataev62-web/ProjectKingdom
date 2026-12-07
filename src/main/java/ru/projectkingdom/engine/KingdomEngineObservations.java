@@ -56,6 +56,9 @@ public final class KingdomEngineObservations {
         for (Observation observation : money(server)) {
             batch.addObservations(observation);
         }
+        for (Observation observation : purses(server)) {
+            batch.addObservations(observation);
+        }
         for (Observation observation : stocks(server)) {
             batch.addObservations(observation);
         }
@@ -99,7 +102,10 @@ public final class KingdomEngineObservations {
                     .setHunger(worker.hunger / 100.0f)
                     .setRest(worker.energy / 100.0f)
                     .setSocial(worker.morale / 100.0f)
-                    .setSafety(worker.safety / 100.0f);
+                    .setSafety(worker.safety / 100.0f)
+                    // The agreed daily rate of the contract, in copper: the engine
+                    // needs it to split the wage into the hours of the world.
+                    .setWagePerDay(Math.max(0, worker.dailyWage));
             if (worker.employer != null) {
                 builder.setEnterpriseId(worker.employer.toString());
             }
@@ -118,6 +124,37 @@ public final class KingdomEngineObservations {
                 }
             }
             observations.add(Observation.newBuilder().setNpc(builder).build());
+        }
+        return observations;
+    }
+
+    /**
+     * The purse of every resident: the coins that really lie in the personal
+     * bag of the resident. The account name is the one the engine uses for the
+     * ledger of the residents ({@code npc:<id>}), so the engine never plans a
+     * wage for money that does not exist.
+     */
+    private static List<Observation> purses(MinecraftServer server) {
+        List<Observation> observations = new ArrayList<>();
+        KingdomNpcData data = KingdomNpcData.get(server);
+        for (KingdomNpcData.Worker worker : data.all()) {
+            Entity entity = findEntity(server, worker.entityId);
+            if (!(entity instanceof Villager resident)) {
+                continue;
+            }
+            Container personal = KingdomResidentInventory.personal(resident);
+            if (personal == null) {
+                continue;
+            }
+            observations.add(Observation.newBuilder()
+                    .setMoney(ru.projectkingdom.engine.proto.MoneyObservation.newBuilder()
+                            .setAccountId("npc:" + worker.id)
+                            .setOwnerKind("resident")
+                            .setOwnerId(String.valueOf(worker.id))
+                            .setAmount(Math.max(0L, KingdomPhysicalCash.value(personal)))
+                            .setSealed(false)
+                            .build())
+                    .build());
         }
         return observations;
     }
@@ -162,7 +199,7 @@ public final class KingdomEngineObservations {
             }
             observations.add(Observation.newBuilder()
                     .setMoney(ru.projectkingdom.engine.proto.MoneyObservation.newBuilder()
-                            .setAccountId("enterprise:" + enterprise.id())
+                            .setAccountId("enterprise:" + enterprise.id() + ":cash")
                             .setOwnerKind("enterprise")
                             .setOwnerId(enterprise.id().toString())
                             .setAmount(value)
@@ -174,7 +211,7 @@ public final class KingdomEngineObservations {
         for (KingdomCivicsData.Town town : civics.towns()) {
             observations.add(Observation.newBuilder()
                     .setMoney(ru.projectkingdom.engine.proto.MoneyObservation.newBuilder()
-                            .setAccountId("settlement:" + town.id())
+                            .setAccountId("settlement:" + town.id() + ":treasury")
                             .setOwnerKind("settlement")
                             .setOwnerId(town.id().toString())
                             .setAmount(town.treasury())
@@ -185,7 +222,7 @@ public final class KingdomEngineObservations {
         for (KingdomCivicsData.Nation nation : civics.nations()) {
             observations.add(Observation.newBuilder()
                     .setMoney(ru.projectkingdom.engine.proto.MoneyObservation.newBuilder()
-                            .setAccountId("nation:" + nation.id())
+                            .setAccountId("nation:" + nation.id() + ":treasury")
                             .setOwnerKind("nation")
                             .setOwnerId(nation.id().toString())
                             .setAmount(nation.treasury())

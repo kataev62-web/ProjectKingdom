@@ -366,6 +366,7 @@ mod tests {
             safety: 1.0,
             location: None,
             carried: ResourceVec::new(),
+            wage_per_day: 0,
         }));
         let events = step(&mut state, &mut ctx);
 

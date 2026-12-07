@@ -96,6 +96,9 @@ pub fn step(state: &mut EngineState, ctx: &mut StepContext) -> Vec<EngineEvent> 
 fn collect_wages(state: &mut EngineState, ctx: &mut StepContext, events: &mut Vec<EngineEvent>) {
     let ticks_per_hour = ctx.ticks_per_hour.max(1);
     let tick = state.engine_tick;
+    // The wages follow the clock of the world, not the number of the requests
+    // that reached the engine: one game hour of work pays one hour of wage.
+    let clock = state.game_clock();
 
     // The runs of the tick are collected first: the state is borrowed
     // immutably while the model is read and mutably while it is written.
@@ -105,7 +108,7 @@ fn collect_wages(state: &mut EngineState, ctx: &mut StepContext, events: &mut Ve
         if enterprise.workers.is_empty() {
             continue;
         }
-        let ticks = tick.saturating_sub(enterprise.last_wage_tick);
+        let ticks = clock.saturating_sub(enterprise.last_wage_tick);
         let hours = ticks / ticks_per_hour;
         if hours == 0 {
             // The remainder of the hour stays in `last_wage_tick`.
@@ -262,7 +265,8 @@ fn accrued_wage(daily: Money, from_hour: u64, hours: u64) -> Money {
 /// Collects the daily tax of the settlements that belong to a nation.
 fn collect_taxes(state: &mut EngineState, ctx: &mut StepContext, events: &mut Vec<EngineEvent>) {
     let tick = state.engine_tick;
-    let day = tick / TICKS_PER_DAY;
+    // The tax of a day is collected once per game day, not once per request.
+    let day = state.game_clock() / TICKS_PER_DAY;
     let settlement_ids: Vec<SettlementId> = state.settlements.keys().cloned().collect();
     for settlement_id in settlement_ids {
         let Some(settlement) = state.settlements.get(&settlement_id) else { continue };
@@ -351,11 +355,19 @@ fn collect_taxes(state: &mut EngineState, ctx: &mut StepContext, events: &mut Ve
 }
 
 /// True when the treasury already paid its tax in the given day.
+///
+/// The proof of a tax carries the day of the game it belongs to.
 fn taxed_today(state: &EngineState, from_account: &str, day: u64) -> bool {
     state.ledger.entries.iter().any(|entry| {
-        entry.from == from_account
-            && entry.proof.starts_with("tax:")
-            && entry.tick / TICKS_PER_DAY == day
+        if entry.from != from_account || !entry.proof.starts_with("tax:") {
+            return false;
+        }
+        entry
+            .proof
+            .rsplit(':')
+            .next()
+            .map(|part| part == day.to_string())
+            .unwrap_or(false)
     })
 }
 
@@ -436,11 +448,12 @@ mod tests {
 
     use super::*;
 
-    fn context(tick: u64) -> StepContext {
+    fn context(game_time: i64) -> StepContext {
+        let clock = game_time.max(0) as u64;
         StepContext {
-            tick,
-            game_time: 0,
-            hour: ((tick / TICKS_PER_HOUR) % 24) as u8,
+            tick: clock,
+            game_time,
+            hour: ((clock / TICKS_PER_HOUR) % 24) as u8,
             ticks_per_hour: TICKS_PER_HOUR,
             focus_chunks: BTreeSet::new(),
             include_background: false,
@@ -508,8 +521,8 @@ mod tests {
             .ledger
             .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
 
-        state.engine_tick = TICKS_PER_HOUR;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
         let events = step(&mut state, &mut ctx);
 
         let plans = wage_plans(&ctx);
@@ -538,8 +551,8 @@ mod tests {
             .insert(EnterpriseId::external("ent-1".to_string()), enterprise);
         state.npcs.insert(NpcId::external("npc-1"), worker("npc-1", 24));
 
-        state.engine_tick = TICKS_PER_HOUR;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
         let events = step(&mut state, &mut ctx);
 
         assert!(wage_plans(&ctx).is_empty(), "no wage plan is expected");
@@ -565,8 +578,8 @@ mod tests {
             .ledger
             .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
 
-        state.engine_tick = TICKS_PER_HOUR;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
         step(&mut state, &mut ctx);
 
         let plans = wage_plans(&ctx);
@@ -601,16 +614,16 @@ mod tests {
             .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
 
         // Half an hour: nothing is paid yet.
-        state.engine_tick = TICKS_PER_HOUR / 2;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = (TICKS_PER_HOUR / 2) as i64;
+        let mut ctx = context(state.game_time);
         step(&mut state, &mut ctx);
         assert!(wage_plans(&ctx).is_empty());
         let enterprise = state.enterprises.get(&EnterpriseId::external("ent-1".to_string())).expect("enterprise");
         assert_eq!(enterprise.last_wage_tick, 0);
 
         // The rest of the hour completes it.
-        state.engine_tick = TICKS_PER_HOUR;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
         step(&mut state, &mut ctx);
         assert_eq!(wage_plans(&ctx).len(), 1);
         let enterprise = state.enterprises.get(&EnterpriseId::external("ent-1".to_string())).expect("enterprise");
@@ -631,8 +644,8 @@ mod tests {
             .ledger
             .credit(0, &settlement_treasury_account("set-1"), Money::from_copper(1000), crate::money::MoneyFlow::Production, "fixture");
 
-        state.engine_tick = 10;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = 10;
+        let mut ctx = context(state.game_time);
         let events = step(&mut state, &mut ctx);
 
         let plans = tax_plans(&ctx);
@@ -647,7 +660,7 @@ mod tests {
         assert_eq!(state.ledger.balance_of(&nation_treasury_account("nat-1")), Money::from_copper(50));
 
         // The tax of the same day is not collected twice.
-        let mut ctx = context(state.engine_tick);
+        let mut ctx = context(state.game_time);
         step(&mut state, &mut ctx);
         assert!(tax_plans(&ctx).is_empty());
     }
@@ -663,8 +676,8 @@ mod tests {
         settlement.nation = Some(NationId::external("nat-1"));
         state.settlements.insert(SettlementId::external("set-1".to_string()), settlement);
 
-        state.engine_tick = 10;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = 10;
+        let mut ctx = context(state.game_time);
         let events = step(&mut state, &mut ctx);
 
         assert!(tax_plans(&ctx).is_empty(), "no tax plan is expected");
@@ -688,8 +701,8 @@ mod tests {
             .enterprises
             .insert(EnterpriseId::external("ent-1".to_string()), enterprise);
 
-        state.engine_tick = 5;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = 5;
+        let mut ctx = context(state.game_time);
         let events = step(&mut state, &mut ctx);
 
         assert_eq!(state.market.supply.get("minecraft:iron_ore"), Some(&100));
@@ -722,8 +735,8 @@ mod tests {
             .ledger
             .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
 
-        state.engine_tick = TICKS_PER_HOUR;
-        let mut ctx = context(state.engine_tick);
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
         step(&mut state, &mut ctx);
 
         let nation = state.nations.get(&NationId::external("nat-1".to_string())).expect("nation");

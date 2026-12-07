@@ -45,14 +45,38 @@ fn npc_observation(id: &str, name: &str, job: &str) -> Observation {
         safety: 1.0,
         location: None,
         carried: ResourceVec::new(),
+        wage_per_day: 0,
     })
 }
 
-fn money_observation(account: &str, amount: i64) -> Observation {
+/// The account of a settlement treasury, as the mod reports it.
+fn treasury_observation(settlement: &str, amount: i64) -> Observation {
     Observation::Money(MoneyObservation {
-        account_id: account.to_string(),
+        account_id: format!("settlement:{}:treasury", settlement),
         owner_kind: "settlement".to_string(),
-        owner_id: account.to_string(),
+        owner_id: settlement.to_string(),
+        amount: Money::from_copper(amount),
+        sealed: false,
+    })
+}
+
+/// The account of the cash desk of an enterprise, as the mod reports it.
+fn cash_desk_observation(enterprise: &str, amount: i64) -> Observation {
+    Observation::Money(MoneyObservation {
+        account_id: format!("enterprise:{}:cash", enterprise),
+        owner_kind: "enterprise".to_string(),
+        owner_id: enterprise.to_string(),
+        amount: Money::from_copper(amount),
+        sealed: false,
+    })
+}
+
+/// The purse of a resident, as the mod reports it.
+fn purse_observation(npc: &str, amount: i64) -> Observation {
+    Observation::Money(MoneyObservation {
+        account_id: format!("npc:{}", npc),
+        owner_kind: "resident".to_string(),
+        owner_id: npc.to_string(),
         amount: Money::from_copper(amount),
         sealed: false,
     })
@@ -74,8 +98,8 @@ fn observations_build_the_model_and_keep_the_money_balanced() {
     let engine = engine();
     let ack = engine.submit_observations(
         vec![
-            npc_observation("7", "Шахтёр", "miner"),
-            money_observation("settlement:town", 500),
+            npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner"),
+            treasury_observation("town", 500),
             stock_observation("ent-1", "minecraft:iron_ore", 12),
         ],
         6000,
@@ -85,7 +109,9 @@ fn observations_build_the_model_and_keep_the_money_balanced() {
     assert_eq!(ack.rejected, 0);
     let snapshot = engine.snapshot(true);
     assert_eq!(snapshot.npc_count, 1);
-    assert_eq!(snapshot.enterprise_count, 0);
+    // The stock observation names the enterprise of the storage: the model
+    // knows the enterprise of the raw storage of the mine.
+    assert_eq!(snapshot.enterprise_count, 1);
     assert!(engine.ledger_is_balanced(), "the ledger must stay balanced");
     assert_eq!(snapshot.money_supply.copper(), 500, "the supply follows the observed coins");
 }
@@ -93,7 +119,7 @@ fn observations_build_the_model_and_keep_the_money_balanced() {
 #[test]
 fn duplicate_observations_are_ignored() {
     let engine = engine();
-    let observation = npc_observation("7", "Шахтёр", "miner");
+    let observation = npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner");
     engine.submit_observations(vec![observation.clone()], 0, BTreeSet::new());
     let ack: ObservationAck = engine.submit_observations(vec![observation], 0, BTreeSet::new());
     assert_eq!(ack.duplicates, 1);
@@ -104,7 +130,7 @@ fn duplicate_observations_are_ignored() {
 #[test]
 fn the_same_plan_is_never_issued_twice() {
     let engine = engine();
-    engine.submit_observations(vec![npc_observation("7", "Шахтёр", "miner")], 0, BTreeSet::new());
+    engine.submit_observations(vec![npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner")], 0, BTreeSet::new());
     let first = engine.plan_tick(1, false, BTreeSet::new());
     let second = engine.plan_tick(1, false, BTreeSet::new());
     assert!(second.plans.is_empty(), "the plan registry must drop the repeated plans");
@@ -119,14 +145,14 @@ fn the_same_plan_is_never_issued_twice() {
 fn an_acknowledged_payment_does_not_move_money_twice() {
     let engine = engine();
     engine.submit_observations(
-        vec![money_observation("enterprise:ent-1", 1000), money_observation("npc:7", 0)],
+        vec![cash_desk_observation("ent-1", 1000), purse_observation("7", 0)],
         0,
         BTreeSet::new(),
     );
     let plan = Plan::PayWage(kingdom_engine_core::plans::PayWagePlan {
         npc_id: "7".to_string(),
         enterprise_id: Some("ent-1".to_string()),
-        from_account: "enterprise:ent-1".to_string(),
+        from_account: "enterprise:ent-1:cash".to_string(),
         to_account: "npc:7".to_string(),
         amount: Money::from_copper(120),
         arrears: Money::ZERO,
@@ -140,7 +166,7 @@ fn an_acknowledged_payment_does_not_move_money_twice() {
         // The planning subsystem reserves the money when it issues the plan.
         state.ledger.transfer(
             1,
-            "enterprise:ent-1",
+            "enterprise:ent-1:cash",
             "npc:7",
             Money::from_copper(120),
             "wage:ent-1:7:1",
@@ -149,7 +175,7 @@ fn an_acknowledged_payment_does_not_move_money_twice() {
     });
     let balances = engine.with_state(|state| {
         (
-            state.ledger.balance_of("enterprise:ent-1").copper(),
+            state.ledger.balance_of("enterprise:ent-1:cash").copper(),
             state.ledger.balance_of("npc:7").copper(),
             state.ledger.supply.copper(),
         )
@@ -171,7 +197,7 @@ fn an_acknowledged_payment_does_not_move_money_twice() {
     assert!(result.accepted);
     let balances = engine.with_state(|state| {
         (
-            state.ledger.balance_of("enterprise:ent-1").copper(),
+            state.ledger.balance_of("enterprise:ent-1:cash").copper(),
             state.ledger.balance_of("npc:7").copper(),
             state.ledger.supply.copper(),
         )
@@ -186,14 +212,14 @@ fn an_acknowledged_payment_does_not_move_money_twice() {
 fn a_partially_paid_wage_is_corrected_by_the_acknowledgement() {
     let engine = engine();
     engine.submit_observations(
-        vec![money_observation("enterprise:ent-1", 1000), money_observation("npc:7", 0)],
+        vec![cash_desk_observation("ent-1", 1000), purse_observation("7", 0)],
         0,
         BTreeSet::new(),
     );
     let plan = Plan::PayWage(kingdom_engine_core::plans::PayWagePlan {
         npc_id: "7".to_string(),
         enterprise_id: Some("ent-1".to_string()),
-        from_account: "enterprise:ent-1".to_string(),
+        from_account: "enterprise:ent-1:cash".to_string(),
         to_account: "npc:7".to_string(),
         amount: Money::from_copper(120),
         arrears: Money::ZERO,
@@ -206,7 +232,7 @@ fn a_partially_paid_wage_is_corrected_by_the_acknowledgement() {
         state.plans.register(envelope);
         state
             .ledger
-            .transfer(1, "enterprise:ent-1", "npc:7", Money::from_copper(120), "wage:ent-1:7:1")
+            .transfer(1, "enterprise:ent-1:cash", "npc:7", Money::from_copper(120), "wage:ent-1:7:1")
             .expect("the reservation works");
     });
     engine.acknowledge_plan(PlanAck {
@@ -220,7 +246,7 @@ fn a_partially_paid_wage_is_corrected_by_the_acknowledgement() {
     });
     let balances = engine.with_state(|state| {
         (
-            state.ledger.balance_of("enterprise:ent-1").copper(),
+            state.ledger.balance_of("enterprise:ent-1:cash").copper(),
             state.ledger.balance_of("npc:7").copper(),
             state.ledger.supply.copper(),
         )
@@ -234,7 +260,7 @@ fn a_partially_paid_wage_is_corrected_by_the_acknowledgement() {
 #[test]
 fn the_same_plan_is_issued_again_in_a_later_tick() {
     let engine = engine();
-    engine.submit_observations(vec![npc_observation("7", "Шахтёр", "miner")], 0, BTreeSet::new());
+    engine.submit_observations(vec![npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner")], 0, BTreeSet::new());
     let first = engine.plan_tick(1, false, BTreeSet::new());
     let second = engine.plan_tick(1, false, BTreeSet::new());
     let first_keys: Vec<String> = first.plans.iter().map(|plan| plan.dedup_key.clone()).collect();
@@ -275,10 +301,10 @@ fn the_engine_survives_a_restart() {
         let engine = Engine::new(config.clone()).expect("engine starts");
         engine.submit_observations(
             vec![
-                npc_observation("7", "Шахтёр", "miner"),
+                npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner"),
                 Observation::Settlement(SettlementObservation {
                     settlement_id: "town-1".to_string(),
-                    name: "Авалон".to_string(),
+                    name: "РђРІР°Р»РѕРЅ".to_string(),
                     kind: "village".to_string(),
                     nation_id: None,
                     population: 1,
@@ -288,7 +314,7 @@ fn the_engine_survives_a_restart() {
                     founder_id: None,
                     mayor_id: None,
                 }),
-                money_observation("settlement:town-1", 250),
+                treasury_observation("town-1", 250),
             ],
             6000,
             BTreeSet::new(),
@@ -313,7 +339,7 @@ fn an_old_snapshot_is_migrated_forward() {
         "npcs": {
             "npc-00000001": {
                 "id": "npc-00000001",
-                "name": "Старый житель",
+                "name": "РЎС‚Р°СЂС‹Р№ Р¶РёС‚РµР»СЊ",
                 "gender": "male",
                 "age_years": 30,
                 "wage": 20,
@@ -336,7 +362,7 @@ fn an_old_snapshot_is_migrated_forward() {
 #[test]
 fn an_export_can_be_imported_again() {
     let engine = engine();
-    engine.submit_observations(vec![npc_observation("7", "Шахтёр", "miner")], 0, BTreeSet::new());
+    engine.submit_observations(vec![npc_observation("7", "РЁР°С…С‚С‘СЂ", "miner")], 0, BTreeSet::new());
     let (json, checksum) = engine.export_snapshot();
     assert_eq!(checksum.len(), 64);
     let outcome = engine.import_snapshot(&json, true);

@@ -45,8 +45,11 @@ public final class KingdomEngineIntegration {
                     new KingdomEngineGrpcTransport(config.host(), config.port(), config.requestTimeoutMillis());
             KingdomEngineMinecraftWorld world = new KingdomEngineMinecraftWorld(server);
             KingdomEngineExecutor executor = new KingdomEngineExecutor(world);
+            // The journal of the executed plans survives the restart of the
+            // server: a plan is never executed twice.
+            KingdomEnginePlanJournal journal = KingdomEnginePlanJournal.get(server);
             bridge = new KingdomEngineBridge(config, transport,
-                    tick -> KingdomEngineObservations.collect(server, tick), executor);
+                    tick -> KingdomEngineObservations.collect(server, tick), executor, journal);
             lastError = "";
         } catch (RuntimeException error) {
             bridge = null;

@@ -116,13 +116,19 @@ final class KingdomEngineBridgeTest {
         }
 
         @Override
-        public Map<String, Integer> deliverGoods(String fromStorage, String toStorage, Map<String, Integer> items) {
+        public Map<String, Integer> deliverGoods(String carrierId, String fromStorage, String toStorage,
+                                                 Map<String, Integer> items) {
             return new LinkedHashMap<>();
         }
 
         @Override
         public long cashDeskValue(String enterpriseId) {
             return 0L;
+        }
+
+        @Override
+        public boolean wageBookedByMod(String npcId) {
+            return false;
         }
 
         @Override
@@ -193,8 +199,11 @@ final class KingdomEngineBridgeTest {
         bridge.tick(10L);
         assertEquals(2, transport.planRequests.get(), "the plans are requested every interval");
         bridge.tick(11L);
-        assertEquals(1, transport.acknowledged.size(), "the plan must be confirmed to the engine");
+        assertEquals(2, transport.acknowledged.size(),
+                "the plan is confirmed and the repeated delivery is refused as already executed");
         assertTrue(transport.acknowledged.get(0).getApplied(), transport.acknowledged.get(0).getReason());
+        assertFalse(transport.acknowledged.get(1).getApplied(),
+                "the repeated delivery must not be executed a second time");
         assertEquals(1L, bridge.status().plansApplied());
     }
 

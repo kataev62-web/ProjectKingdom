@@ -18,9 +18,11 @@ import ru.projectkingdom.engine.proto.AssignWorkPlan;
 import ru.projectkingdom.enterprise.EnterpriseBindingRole;
 import ru.projectkingdom.npc.KingdomCurrency;
 import ru.projectkingdom.npc.KingdomEnterpriseData;
+import ru.projectkingdom.npc.KingdomEnterprisePayrollData;
 import ru.projectkingdom.npc.KingdomNpcData;
 import ru.projectkingdom.npc.KingdomPhysicalCash;
 import ru.projectkingdom.npc.KingdomResidentInventory;
+import ru.projectkingdom.npc.KingdomTerritories;
 
 /**
  * The physical world seen by the Kingdom Engine.
@@ -124,49 +126,91 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
     }
 
     @Override
-    public Map<String, Integer> deliverGoods(String fromStorage, String toStorage, Map<String, Integer> items) {
+    public Map<String, Integer> deliverGoods(String carrierId, String fromStorage, String toStorage,
+                                              Map<String, Integer> items) {
         Map<String, Integer> missing = new LinkedHashMap<>(items);
-        Container source = container(fromStorage);
-        Container target = container(toStorage);
+        KingdomNpcData.Worker worker = worker(carrierId);
+        Entity entity = worker == null ? null : entity(worker.entityId);
+        if (!(entity instanceof Villager resident) || !resident.isAlive()) {
+            return missing;
+        }
+        Storage source = storage(fromStorage);
+        Storage target = storage(toStorage);
         if (source == null || target == null) {
             return missing;
         }
+        // The carrier works in one dimension: the goods of another dimension are
+        // not his business.
+        String dimension = source.level().dimension().location().toString();
+        if (!dimension.equals(target.level().dimension().location().toString())
+                || !dimension.equals(worker.dimension)) {
+            return missing;
+        }
+        // The carrier must be employed: the enterprise owns the storages and the
+        // route between them.
+        if (worker.employer == null) {
+            return missing;
+        }
+        KingdomTerritories access = KingdomTerritories.get(server);
+        if (!access.usable(source.level(), source.pos(), worker.employer, "raw")
+                || !access.usable(target.level(), target.pos(), worker.employer, "finished")) {
+            return missing;
+        }
+        // The goods must really lie in the source storage.
+        Map<String, Integer> available = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : items.entrySet()) {
-            String resource = entry.getKey();
-            int wanted = entry.getValue();
-            if (wanted <= 0) {
-                missing.remove(resource);
+            if (entry.getValue() <= 0) {
+                missing.remove(entry.getKey());
                 continue;
             }
-            int moved = 0;
-            for (int slot = 0; slot < source.getContainerSize() && moved < wanted; slot++) {
-                ItemStack stack = source.getItem(slot);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                if (!id.equals(resource)) {
-                    continue;
-                }
-                int amount = Math.min(stack.getCount(), wanted - moved);
-                ItemStack part = stack.copyWithCount(amount);
-                int inserted = insert(target, part);
-                if (inserted <= 0) {
-                    break;
-                }
-                stack.shrink(inserted);
-                source.setItem(slot, stack);
-                moved += inserted;
+            available.put(entry.getKey(), count(source.container(), entry.getKey()));
+        }
+        boolean something = false;
+        for (Map.Entry<String, Integer> entry : available.entrySet()) {
+            if (entry.getValue() <= 0) {
+                continue;
             }
-            if (moved >= wanted) {
-                missing.remove(resource);
-            } else {
-                missing.put(resource, wanted - moved);
+            something = true;
+            missing.remove(entry.getKey());
+        }
+        if (!something) {
+            return missing;
+        }
+        // The carrier brings the goods himself: the mod binds the real route and
+        // the resident walks to the source, takes the goods and walks to the
+        // destination. Nothing is moved between the storages by the engine.
+        worker.hasSource = true;
+        worker.sourceX = source.pos().getX();
+        worker.sourceY = source.pos().getY();
+        worker.sourceZ = source.pos().getZ();
+        worker.hasDestination = true;
+        worker.destX = target.pos().getX();
+        worker.destY = target.pos().getY();
+        worker.destZ = target.pos().getZ();
+        worker.order = "haul";
+        KingdomNpcData.get(server).setDirty();
+        BlockPos pickup = source.pos();
+        if (source.level().hasChunkAt(pickup) && resident.level() == source.level()
+                && resident.distanceToSqr(pickup.getX() + 0.5, pickup.getY() + 0.5, pickup.getZ() + 0.5) > 6.25
+                && resident.getNavigation().isDone()) {
+            resident.getNavigation().moveTo(pickup.getX() + 0.5, pickup.getY(), pickup.getZ() + 0.5, 0.8);
+        }
+        return missing;
+    }
+
+    /** Counts the items of a resource that lie in a container. */
+    private static int count(Container container, String resource) {
+        int amount = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(resource)) {
+                amount += stack.getCount();
             }
         }
-        source.setChanged();
-        target.setChanged();
-        return missing;
+        return amount;
     }
 
     @Override
@@ -176,6 +220,23 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
             return 0L;
         }
         return Math.max(0L, KingdomPhysicalCash.value(till));
+    }
+
+    @Override
+    public boolean wageBookedByMod(String npcId) {
+        KingdomNpcData.Worker worker = worker(npcId);
+        if (worker == null || worker.employer == null) {
+            return false;
+        }
+        // The ledger of the mod owns the wage of the resident: the engine must
+        // not pay it a second time.
+        for (KingdomEnterprisePayrollData.Employment contract
+                : KingdomEnterprisePayrollData.get(server).all()) {
+            if (contract.active() && contract.worker().equals(worker.entityId) && contract.owed() > 0L) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -275,7 +336,12 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
         return null;
     }
 
-    private Container container(String storageId) {
+    /** A real container of the world together with its place. */
+    private record Storage(Container container, BlockPos pos, ServerLevel level) {
+    }
+
+    /** Resolves the storage of an identifier of the engine. */
+    private Storage storage(String storageId) {
         String[] parts = storageId.split("\\" + SEPARATOR);
         if (parts.length < 7) {
             return null;
@@ -293,7 +359,7 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
             return null;
         }
         if (level.getBlockEntity(pos) instanceof Container container) {
-            return container;
+            return new Storage(container, pos, level);
         }
         return null;
     }

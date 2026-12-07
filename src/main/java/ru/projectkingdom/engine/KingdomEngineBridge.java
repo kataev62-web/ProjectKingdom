@@ -34,15 +34,24 @@ public final class KingdomEngineBridge {
     /** Plans that were already executed: the same plan is never executed twice. */
     private final java.util.Set<String> processedPlans =
             java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+    /** Journal of the executed plans: it survives the restart of the server. */
+    private final KingdomEnginePlanJournal journal;
     private volatile long lastObservationTick = Long.MIN_VALUE / 2;
     private volatile long lastPlanTick = Long.MIN_VALUE / 2;
 
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
                                ObservationCollector collector, KingdomEngineExecutor executor) {
+        this(config, transport, collector, executor, null);
+    }
+
+    public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
+                               ObservationCollector collector, KingdomEngineExecutor executor,
+                               KingdomEnginePlanJournal journal) {
         this.config = config;
         this.transport = transport;
         this.collector = collector;
         this.executor = executor;
+        this.journal = journal;
     }
 
     public KingdomEngineStatus status() {
@@ -121,9 +130,17 @@ public final class KingdomEngineBridge {
             return;
         }
         for (ru.projectkingdom.engine.proto.Plan plan : batch.getPlansList()) {
-            if (!rememberPlan(plan.getPlanId())) {
+            if (alreadyExecuted(plan.getPlanId())) {
                 // The same plan was already executed: a repeated delivery must not
-                // repeat the operation in the world.
+                // repeat the operation in the world. The engine is told that the
+                // plan is known, so it does not plan it again.
+                transport.acknowledgePlan(PlanAck.newBuilder()
+                        .setPlanId(plan.getPlanId())
+                        .setDedupKey(plan.getDedupKey())
+                        .setApplied(false)
+                        .setEngineTick(plan.getIssuedTick())
+                        .setReason("the plan was already executed")
+                        .build());
                 continue;
             }
             PlanAck ack;
@@ -138,6 +155,7 @@ public final class KingdomEngineBridge {
                         .build();
             }
             if (ack.getApplied()) {
+                rememberPlan(plan.getPlanId());
                 status.countApplied();
             } else {
                 status.countRejected();
@@ -150,19 +168,34 @@ public final class KingdomEngineBridge {
         }
     }
 
-    /** Remembers a plan and reports whether it is new. */
-    private boolean rememberPlan(String planId) {
+    /** True when the plan was executed before, also before a restart of the server. */
+    private boolean alreadyExecuted(String planId) {
         if (planId == null || planId.isEmpty()) {
+            return false;
+        }
+        if (journal != null && journal.contains(planId)) {
             return true;
         }
         synchronized (processedPlans) {
-            boolean fresh = processedPlans.add(planId);
+            return processedPlans.contains(planId);
+        }
+    }
+
+    /** Remembers a plan that was really executed. */
+    private void rememberPlan(String planId) {
+        if (planId == null || planId.isEmpty()) {
+            return;
+        }
+        synchronized (processedPlans) {
+            processedPlans.add(planId);
             while (processedPlans.size() > 4096) {
                 java.util.Iterator<String> iterator = processedPlans.iterator();
                 iterator.next();
                 iterator.remove();
             }
-            return fresh;
+        }
+        if (journal != null) {
+            journal.remember(planId);
         }
     }
 

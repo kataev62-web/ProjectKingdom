@@ -93,6 +93,7 @@ pub fn observation_from_proto(observation: &pb::Observation) -> Option<Observati
             safety: npc.safety as f32,
             location: location_from_proto(&npc.location),
             carried: resource_vector(&npc.carried),
+            wage_per_day: npc.wage_per_day,
         }),
         pb::observation::Body::Stock(stock) => Observation::Stock(StockObservation {
             stock_id: stock.stock_id.clone(),
@@ -216,6 +217,7 @@ pub fn observation_to_proto(observation: &Observation) -> pb::Observation {
             safety: npc.safety as f64,
             location: location_to_proto(&npc.location),
             carried: resource_amounts(&npc.carried),
+            wage_per_day: npc.wage_per_day,
         }),
         Observation::Stock(stock) => pb::observation::Body::Stock(pb::StockObservation {
             stock_id: stock.stock_id.clone(),
@@ -721,6 +723,7 @@ pub fn sample_npc_observation(id: &str, name: &str) -> pb::Observation {
         safety: 1.0,
         location: None,
         carried: ResourceVec::new(),
+        wage_per_day: 0,
     }))
 }
 

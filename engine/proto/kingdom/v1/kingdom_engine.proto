@@ -102,6 +102,8 @@ message NpcObservation {
   double safety = 15;
   Location location = 16;
   repeated ResourceAmount carried = 17;
+  // Agreed daily rate of the contract of the resident, in copper.
+  int64 wage_per_day = 18;
 }
 
 message Location {

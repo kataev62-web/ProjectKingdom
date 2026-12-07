@@ -69,7 +69,8 @@ public final class KingdomEngineExecutor {
                 if (items.isEmpty()) {
                     return builder.setReason("nothing to deliver").build();
                 }
-                Map<String, Integer> missing = world.deliverGoods(body.getFromStorage(), body.getToStorage(), items);
+                Map<String, Integer> missing = world.deliverGoods(body.getNpcId(), body.getFromStorage(),
+                        body.getToStorage(), items);
                 long moved = 0L;
                 for (ResourceAmount amount : body.getResourcesList()) {
                     int missingAmount = missing.getOrDefault(amount.getResource(), 0);
@@ -78,7 +79,10 @@ public final class KingdomEngineExecutor {
                 if (moved <= 0L) {
                     return builder.setReason("the storages do not hold the goods").build();
                 }
-                return builder.setApplied(true).setReason("delivered").setActualAmount(moved).build();
+                // The goods are carried by the resident himself: he walks to the
+                // source, takes the goods and brings them to the destination.
+                return builder.setApplied(true).setReason("the carrier was sent for the goods")
+                        .setActualAmount(moved).build();
             }
             case PLAN_KIND_PAY_WAGE: {
                 PayWagePlan body = plan.getPayWage();
@@ -88,6 +92,11 @@ public final class KingdomEngineExecutor {
                 long amount = body.getAmount();
                 if (amount <= 0L) {
                     return builder.setReason("nothing to pay").build();
+                }
+                if (world.wageBookedByMod(body.getNpcId())) {
+                    // The wage is booked in the ledger of the mod: paying it here
+                    // would pay the same work twice.
+                    return builder.setReason("the wage is already booked in the ledger of the mod").build();
                 }
                 long available = world.cashDeskValue(body.getEnterpriseId());
                 if (available < amount) {

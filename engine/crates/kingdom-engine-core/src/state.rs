@@ -117,7 +117,16 @@ impl EngineState {
 
     /// Game hour (0..23) of the current Minecraft time.
     pub fn hour(&self) -> u8 {
-        ((self.game_time.rem_euclid(TICKS_PER_HOUR as i64)) as u8).min(23)
+        let hours = self.game_time.div_euclid(TICKS_PER_HOUR as i64);
+        (hours.rem_euclid(HOURS_PER_DAY as i64) as u8).min(23)
+    }
+
+    /// The game clock of the world in ticks, never negative.
+    ///
+    /// The wages and the taxes of the society follow this clock, not the number
+    /// of the requests that reached the engine.
+    pub fn game_clock(&self) -> u64 {
+        self.game_time.max(0) as u64
     }
 
     pub fn next_id(&mut self, prefix: &str) -> String {

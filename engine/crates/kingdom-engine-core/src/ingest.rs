@@ -30,6 +30,8 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
     match observation {
         Observation::Npc(observed) => {
             let id = NpcId::external(observed.npc_id.clone());
+            // The clock of the world is read before the state is borrowed.
+            let clock = state.game_clock();
             let entry = state.npcs.entry(id.clone()).or_insert_with(|| Npc::new(id.clone(), observed.name.clone()));
             entry.name = observed.name.clone();
             entry.gender = match observed.gender.to_ascii_lowercase().as_str() {
@@ -50,7 +52,27 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
             entry.needs.safety = observed.safety;
             entry.location = observed.location.clone();
             entry.carried = observed.carried.clone();
+            if observed.wage_per_day > 0 {
+                entry.wage_per_day = Money::from_copper(observed.wage_per_day);
+            }
             entry.last_seen_tick = state.engine_tick;
+            // A resident with a contract belongs to the enterprise of the
+            // observation: the enterprise is created on the way, so that the
+            // economy subsystem can pay the wage of its workers.
+            if let Some(enterprise_id) = &observed.enterprise_id {
+                let id = EnterpriseId::external(enterprise_id.clone());
+                let enterprise = state.enterprises.entry(id.clone()).or_insert_with(|| {
+                    let mut created =
+                        crate::domain::economy::Enterprise::new(id.clone(), enterprise_id.clone(), "enterprise");
+                    // The enterprise starts to accrue from the current game hour:
+                    // no retroactive wage for the hours before the first report.
+                    created.last_wage_tick = clock;
+                    created
+                });
+                if !enterprise.workers.contains(&entry.id) {
+                    enterprise.workers.push(entry.id.clone());
+                }
+            }
             if let Some(household_id) = &entry.household {
                 let household = state
                     .households
@@ -99,6 +121,19 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
                 if let Some(nation) = state.nations.get_mut(&NationId::external(observed.owner_id.clone())) {
                     nation.treasury = observed.amount;
                 }
+            }
+            if observed.owner_kind == "enterprise" {
+                // The cash desk of the enterprise is the same money as the
+                // ledger account: the observation keeps both in sync.
+                let id = EnterpriseId::external(observed.owner_id.clone());
+                let clock = state.game_clock();
+                let enterprise = state.enterprises.entry(id.clone()).or_insert_with(|| {
+                    let mut created =
+                        crate::domain::economy::Enterprise::new(id.clone(), observed.owner_id.clone(), "enterprise");
+                    created.last_wage_tick = clock;
+                    created
+                });
+                enterprise.cash_desk = observed.amount;
             }
             Ok(account)
         }
@@ -223,6 +258,8 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
 
 fn apply_stock(state: &mut EngineState, observed: &StockObservation) {
     let id = crate::ids::WarehouseId::external(observed.stock_id.clone());
+    // The clock of the world is read before the state is borrowed.
+    let clock = state.game_clock();
     let warehouse = state.warehouses.entry(id.clone()).or_insert_with(|| Warehouse {
         id: id.clone(),
         owner_kind: observed.owner_kind.clone(),
@@ -236,9 +273,16 @@ fn apply_stock(state: &mut EngineState, observed: &StockObservation) {
     warehouse.sealed = observed.sealed;
     state.logistics.warehouses.insert(id, warehouse.clone());
     if observed.owner_kind == "enterprise" {
-        if let Some(enterprise) = state.enterprises.get_mut(&EnterpriseId::external(observed.owner_id.clone())) {
-            enterprise.raw_storage = warehouse.id.clone();
-        }
+        // The enterprise of the storage may not be known yet: it is created
+        // here, so that the raw storage of a mine is known to the economy.
+        let enterprise_id = EnterpriseId::external(observed.owner_id.clone());
+        let enterprise = state.enterprises.entry(enterprise_id.clone()).or_insert_with(|| {
+            let mut created =
+                crate::domain::economy::Enterprise::new(enterprise_id.clone(), observed.owner_id.clone(), "enterprise");
+            created.last_wage_tick = clock;
+            created
+        });
+        enterprise.raw_storage = warehouse.id.clone();
     }
 }
 

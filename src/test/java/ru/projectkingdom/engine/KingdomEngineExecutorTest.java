@@ -27,6 +27,7 @@ final class KingdomEngineExecutorTest {
         final Map<String, Long> paid = new LinkedHashMap<>();
         final Map<String, Boolean> assigned = new LinkedHashMap<>();
         final Map<String, Integer> stocks = new LinkedHashMap<>();
+        final java.util.Set<String> booked = new java.util.LinkedHashSet<>();
 
         @Override
         public boolean residentExists(String npcId) {
@@ -55,7 +56,8 @@ final class KingdomEngineExecutorTest {
         }
 
         @Override
-        public Map<String, Integer> deliverGoods(String fromStorage, String toStorage, Map<String, Integer> items) {
+        public Map<String, Integer> deliverGoods(String carrierId, String fromStorage, String toStorage,
+                                                 Map<String, Integer> items) {
             Map<String, Integer> missing = new LinkedHashMap<>();
             for (Map.Entry<String, Integer> entry : items.entrySet()) {
                 int stored = stocks.getOrDefault(entry.getKey(), 0);
@@ -71,6 +73,11 @@ final class KingdomEngineExecutorTest {
         @Override
         public long cashDeskValue(String enterpriseId) {
             return cash.getOrDefault(enterpriseId, 0L);
+        }
+
+        @Override
+        public boolean wageBookedByMod(String npcId) {
+            return booked.contains(npcId);
         }
 
         @Override
@@ -181,6 +188,28 @@ final class KingdomEngineExecutorTest {
         assertEquals(30L, ack.getActualAmount());
         assertEquals(70L, world.cash.get("enterprise-1"));
         assertEquals(30L, world.paid.get("7"));
+    }
+
+    @Test void wagesAreNotPaidTwice() {
+        FakeWorld world = new FakeWorld();
+        world.alive.put("7", Boolean.TRUE);
+        world.cash.put("enterprise-1", 100L);
+        // The ledger of the mod already owes a wage to the resident.
+        world.booked.add("7");
+        KingdomEngineExecutor executor = new KingdomEngineExecutor(world);
+        Plan plan = Plan.newBuilder()
+                .setPlanId("plan-6")
+                .setKind(PlanKind.PLAN_KIND_PAY_WAGE)
+                .setPayWage(PayWagePlan.newBuilder()
+                        .setNpcId("7")
+                        .setEnterpriseId("enterprise-1")
+                        .setAmount(30L)
+                        .build())
+                .build();
+        PlanAck ack = executor.execute(plan);
+        assertFalse(ack.getApplied(), "the wage of the ledger must not be paid a second time");
+        assertTrue(ack.getReason().contains("ledger"), ack.getReason());
+        assertEquals(100L, world.cash.get("enterprise-1"), "no coins may leave the cash desk");
     }
 
     @Test void deliveriesReportWhatCouldNotBeMoved() {
