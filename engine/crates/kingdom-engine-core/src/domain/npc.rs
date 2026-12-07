@@ -174,6 +174,15 @@ pub struct Npc {
     pub carried: ResourceVec,
     /// Daily wage agreed with the enterprise.
     pub wage_per_day: Money,
+    /// Really observed work ticks of the resident (cumulative).
+    #[serde(default)]
+    pub worked_ticks: u64,
+    /// Work ticks that were already paid: the wage follows the real work only.
+    #[serde(default)]
+    pub paid_worked_ticks: u64,
+    /// The ledger of the mod owns the wage of this resident.
+    #[serde(default)]
+    pub wage_managed_by_mod: bool,
     /// Money the resident owns (bookkeeping over the physical coin pile).
     pub balance: Money,
     /// Unpaid salary carried over from earlier days.
@@ -204,6 +213,9 @@ impl Npc {
             location: None,
             carried: ResourceVec::new(),
             wage_per_day: Money::ZERO,
+            worked_ticks: 0,
+            paid_worked_ticks: 0,
+            wage_managed_by_mod: false,
             balance: Money::ZERO,
             arrears: Money::ZERO,
             current_task: None,

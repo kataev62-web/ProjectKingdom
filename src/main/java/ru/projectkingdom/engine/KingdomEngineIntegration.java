@@ -44,12 +44,15 @@ public final class KingdomEngineIntegration {
             KingdomEngineTransport transport =
                     new KingdomEngineGrpcTransport(config.host(), config.port(), config.requestTimeoutMillis());
             KingdomEngineMinecraftWorld world = new KingdomEngineMinecraftWorld(server);
-            KingdomEngineExecutor executor = new KingdomEngineExecutor(world);
             // The journal of the executed plans survives the restart of the
             // server: a plan is never executed twice.
             KingdomEnginePlanJournal journal = KingdomEnginePlanJournal.get(server);
+            // The deliveries that wait for the real handover of the goods also
+            // survive the restart: the goods stay on their way.
+            KingdomEngineDeliveryJournal deliveries = KingdomEngineDeliveryJournal.get(server);
+            KingdomEngineExecutor executor = new KingdomEngineExecutor(world, world, deliveries);
             bridge = new KingdomEngineBridge(config, transport,
-                    tick -> KingdomEngineObservations.collect(server, tick), executor, journal);
+                    tick -> KingdomEngineObservations.collect(server, tick), executor, journal, deliveries, world);
             lastError = "";
         } catch (RuntimeException error) {
             bridge = null;

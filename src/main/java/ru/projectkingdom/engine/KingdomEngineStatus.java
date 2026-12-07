@@ -9,6 +9,7 @@ public final class KingdomEngineStatus {
     private final AtomicLong plansReceived = new AtomicLong();
     private final AtomicLong plansApplied = new AtomicLong();
     private final AtomicLong plansRejected = new AtomicLong();
+    private final AtomicLong deliveriesPending = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
     private volatile boolean degraded = true;
     private volatile String lastError = "";
@@ -29,6 +30,11 @@ public final class KingdomEngineStatus {
 
     public long plansRejected() {
         return plansRejected.get();
+    }
+
+    /** The deliveries that wait for the real handover of the goods. */
+    public long deliveriesPending() {
+        return deliveriesPending.get();
     }
 
     public long failures() {
@@ -80,6 +86,11 @@ public final class KingdomEngineStatus {
 
     public void countRejected() {
         plansRejected.incrementAndGet();
+    }
+
+    /** Counts a delivery that waits for the carrier. */
+    public void countPendingDelivery() {
+        deliveriesPending.incrementAndGet();
     }
 
     @Override

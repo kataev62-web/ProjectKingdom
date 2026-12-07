@@ -136,6 +136,14 @@ pub fn step_by_id(id: &str) -> Option<StepFn> {
     })
 }
 
+/// Stable key of a delivery route.
+///
+/// The same route is never dispatched twice: while the goods are on their way
+/// the model keeps them in the source storage and waits for the real handover.
+pub fn delivery_route(carrier: &str, from: &str, to: &str) -> String {
+    format!("{}|{}|{}", carrier, from, to)
+}
+
 /// Runs the whole pipeline of one tick.
 pub fn run_pipeline(state: &mut EngineState, ctx: &mut StepContext) -> Vec<EngineEvent> {
     let mut produced = Vec::new();

@@ -368,6 +368,31 @@ pub struct LogisticsNode {
     pub has_port: bool,
 }
 
+/// A delivery that is on its way.
+///
+/// The goods leave the source only when the mod confirms the real handover of
+/// the carrier: until then the model keeps the goods in the source and the
+/// route is not planned a second time.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transit {
+    /// Identifier of the plan that started the delivery.
+    pub plan_id: String,
+    /// Stable key of the route: the same route is never dispatched twice.
+    pub route: String,
+    /// Resident that carries the goods.
+    pub carrier: String,
+    /// Storage the goods leave.
+    pub from: String,
+    /// Storage the goods arrive at.
+    pub to: String,
+    /// The goods of the delivery.
+    pub resources: ResourceVec,
+    /// Construction site that waits for the goods.
+    pub site_id: Option<String>,
+    /// Tick of the planning step that started the delivery.
+    pub opened_tick: u64,
+}
+
 /// The whole logistics network.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LogisticsState {
@@ -375,6 +400,9 @@ pub struct LogisticsState {
     pub nodes: BTreeMap<NodeId, LogisticsNode>,
     pub routes: BTreeMap<RouteId, Route>,
     pub shipments: BTreeMap<ShipmentId, Shipment>,
+    /// The deliveries that wait for the real handover of the goods.
+    #[serde(default)]
+    pub transit: BTreeMap<String, Transit>,
 }
 
 impl LogisticsState {

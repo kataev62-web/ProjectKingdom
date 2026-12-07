@@ -125,6 +125,10 @@ public final class KingdomNpcData extends SavedData {
         public boolean fatigueRestRequired = false;
         public int morale = 70;
         public int safety = 70;
+        /** Thirst 0..100: the real drinks of TFC lower it, the work in the heat raises it. */
+        public int thirst = 80;
+        /** The game day of the last drink, so the water is not drunk twice in a day. */
+        public long lastDrinkDay = -1;
         public String settlement = "wilderness";
         public String familyName = "";
         public long lastLifeDay;
@@ -230,6 +234,8 @@ public final class KingdomNpcData extends SavedData {
             w.fatigueRestRequired = t.getBoolean("FatigueRestRequired");
             w.morale = t.contains("Morale", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Morale")) : 70;
             w.safety = t.contains("Safety", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Safety")) : 70;
+            w.thirst = t.contains("Thirst", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Thirst")) : 80;
+            w.lastDrinkDay = t.contains("LastDrinkDay", Tag.TAG_LONG) ? t.getLong("LastDrinkDay") : -1;
             w.settlement = t.contains("Settlement", Tag.TAG_STRING) ? t.getString("Settlement") : "wilderness";
             w.familyName = t.contains("FamilyName", Tag.TAG_STRING) ? t.getString("FamilyName") : "";
             w.lastLifeDay = t.contains("LastLifeDay", Tag.TAG_LONG) ? t.getLong("LastLifeDay") : w.lastPaidDay;
@@ -320,6 +326,7 @@ public final class KingdomNpcData extends SavedData {
             t.putBoolean("HasLastSafe",hasLastSafe);
             if(hasLastSafe){t.putInt("LastSafeX",lastSafeX);t.putInt("LastSafeY",lastSafeY);t.putInt("LastSafeZ",lastSafeZ);}
             t.putInt("Hunger",hunger);t.putInt("Energy",energy);t.putInt("Morale",morale);t.putInt("Safety",safety);
+            t.putInt("Thirst",thirst);t.putLong("LastDrinkDay",lastDrinkDay);
             t.putBoolean("FatigueRestRequired",fatigueRestRequired);
             t.putInt("DietGrain",dietGrain);t.putInt("DietFruit",dietFruit);
             t.putInt("DietVegetables",dietVegetables);t.putInt("DietProtein",dietProtein);

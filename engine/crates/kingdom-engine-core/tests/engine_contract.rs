@@ -46,6 +46,8 @@ fn npc_observation(id: &str, name: &str, job: &str) -> Observation {
         location: None,
         carried: ResourceVec::new(),
         wage_per_day: 0,
+        worked_ticks: 0,
+        wage_managed_by_mod: false,
     })
 }
 

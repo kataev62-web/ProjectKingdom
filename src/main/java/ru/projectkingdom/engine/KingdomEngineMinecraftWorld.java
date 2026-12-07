@@ -14,15 +14,23 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
+import ru.projectkingdom.administration.AdministrativeBindingRole;
+import ru.projectkingdom.administration.KingdomAdministrationData;
 import ru.projectkingdom.engine.proto.AssignWorkPlan;
 import ru.projectkingdom.enterprise.EnterpriseBindingRole;
+import ru.projectkingdom.npc.KingdomCivicsData;
+import ru.projectkingdom.npc.KingdomConstructionData;
+import ru.projectkingdom.npc.KingdomConstructionWork;
 import ru.projectkingdom.npc.KingdomCurrency;
 import ru.projectkingdom.npc.KingdomEnterpriseData;
 import ru.projectkingdom.npc.KingdomEnterprisePayrollData;
+import ru.projectkingdom.npc.KingdomEnterpriseRawStores;
 import ru.projectkingdom.npc.KingdomNpcData;
 import ru.projectkingdom.npc.KingdomPhysicalCash;
 import ru.projectkingdom.npc.KingdomResidentInventory;
 import ru.projectkingdom.npc.KingdomTerritories;
+import ru.projectkingdom.trade.KingdomMarketData;
+import ru.projectkingdom.trade.KingdomMarketService;
 
 /**
  * The physical world seen by the Kingdom Engine.
@@ -30,7 +38,7 @@ import ru.projectkingdom.npc.KingdomTerritories;
  * <p>Every method performs a real operation in the Minecraft world or refuses it. The engine can
  * therefore never obtain resources, coins or work that does not exist.</p>
  */
-public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
+public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld, KingdomEngineOperations {
 
     private static final char SEPARATOR = '|';
 
@@ -286,6 +294,421 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld {
     @Override
     public long nowMillis() {
         return System.currentTimeMillis();
+    }
+
+    // ------------------------------------------------------------------
+    // The physical operations of the engine.
+    // ------------------------------------------------------------------
+
+    @Override
+    public int deliveredAmount(String toStorage, Map<String, Integer> expected, Map<String, Integer> baseline) {
+        Storage target = storage(toStorage);
+        if (target == null || expected == null || expected.isEmpty()) {
+            return 0;
+        }
+        int arrived = 0;
+        for (Map.Entry<String, Integer> entry : expected.entrySet()) {
+            int want = entry.getValue() == null ? 0 : entry.getValue();
+            if (want <= 0) {
+                continue;
+            }
+            int before = baseline == null ? 0 : baseline.getOrDefault(entry.getKey(), 0);
+            int now = count(target.container(), entry.getKey());
+            arrived += Math.min(want, Math.max(0, now - before));
+        }
+        return arrived;
+    }
+
+    @Override
+    public Map<String, Integer> storageContents(String storageId) {
+        Map<String, Integer> contents = new LinkedHashMap<>();
+        Storage target = storage(storageId);
+        if (target == null) {
+            return contents;
+        }
+        for (int slot = 0; slot < target.container().getContainerSize(); slot++) {
+            ItemStack stack = target.container().getItem(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            contents.merge(id, stack.getCount(), Integer::sum);
+        }
+        return contents;
+    }
+
+    @Override
+    public String carrierOf(String enterpriseId, String settlementId) {
+        UUID enterprise = parseUuid(enterpriseId);
+        for (KingdomNpcData.Worker worker : KingdomNpcData.get(server).all()) {
+            if (enterprise != null && enterprise.equals(worker.employer) && freeCarrier(worker)) {
+                return String.valueOf(worker.id);
+            }
+        }
+        for (KingdomNpcData.Worker worker : KingdomNpcData.get(server).all()) {
+            if (settlementId != null && settlementId.equals(worker.settlement) && freeCarrier(worker)) {
+                return String.valueOf(worker.id);
+            }
+        }
+        return "";
+    }
+
+    @Override
+    public long buyAtMarket(String enterpriseId, String settlementId, String resource, int quantity,
+                            long maxTotalPrice) {
+        if (resource == null || resource.isEmpty() || quantity <= 0) {
+            return 0L;
+        }
+        UUID enterprise = parseUuid(enterpriseId);
+        KingdomMarketData data = KingdomMarketData.get(server);
+        KingdomMarketData.Market market = marketOf(data, enterprise, settlementId);
+        if (market == null) {
+            return 0L;
+        }
+        ServerLevel level = level(market.dimension);
+        if (level == null) {
+            return 0L;
+        }
+        Container cashbox = KingdomMarketService.cashbox(level, market);
+        Container warehouse = KingdomMarketService.warehouse(level, market);
+        Container till = enterprise == null ? null : cashDesk(enterpriseId);
+        Container buyer = enterprise == null ? null : rawStorage(enterprise);
+        UUID actor = actorOf(enterprise, settlementId);
+        if (cashbox == null || warehouse == null || till == null || buyer == null || actor == null) {
+            return 0L;
+        }
+        long unit = market.priceCopper;
+        long total = unit * quantity;
+        if (unit <= 0L || total > maxTotalPrice) {
+            return 0L;
+        }
+        if (!KingdomMarketService.buyFromMarket(data, market, cashbox, warehouse, resource, quantity, unit,
+                containerPayment(till), buyer, actor, day())) {
+            return 0L;
+        }
+        return total;
+    }
+
+    @Override
+    public long sellAtMarket(String enterpriseId, String settlementId, String resource, int quantity,
+                             long minTotalPrice) {
+        if (resource == null || resource.isEmpty() || quantity <= 0) {
+            return 0L;
+        }
+        UUID enterprise = parseUuid(enterpriseId);
+        KingdomMarketData data = KingdomMarketData.get(server);
+        KingdomMarketData.Market market = marketOf(data, enterprise, settlementId);
+        if (market == null) {
+            return 0L;
+        }
+        ServerLevel level = level(market.dimension);
+        if (level == null) {
+            return 0L;
+        }
+        Container cashbox = KingdomMarketService.cashbox(level, market);
+        Container warehouse = KingdomMarketService.warehouse(level, market);
+        Container seller = enterprise == null ? null : rawStorage(enterprise);
+        Container till = enterprise == null ? null : cashDesk(enterpriseId);
+        UUID actor = actorOf(enterprise, settlementId);
+        if (cashbox == null || warehouse == null || seller == null || till == null || actor == null) {
+            return 0L;
+        }
+        long unit = market.priceCopper;
+        long total = unit * quantity;
+        if (unit <= 0L || total < minTotalPrice) {
+            return 0L;
+        }
+        if (!KingdomMarketService.sellToMarket(data, market, cashbox, warehouse, resource, quantity, unit, seller,
+                containerPayout(), actor, day())) {
+            return 0L;
+        }
+        return total;
+    }
+
+    @Override
+    public long collectSettlementTax(String settlementId, long amount) {
+        if (amount <= 0L) {
+            return 0L;
+        }
+        UUID town = parseUuid(settlementId);
+        if (town == null) {
+            return 0L;
+        }
+        KingdomCivicsData civics = KingdomCivicsData.get(server);
+        KingdomCivicsData.Town record = civics.townById(town);
+        if (record == null || record.nation() == null) {
+            return 0L;
+        }
+        Container from = KingdomPhysicalCash.townVault(server, town, AdministrativeBindingRole.TREASURY_VAULT);
+        Container to = KingdomPhysicalCash.townVault(server, record.nation(), AdministrativeBindingRole.TREASURY_VAULT);
+        if (from == null || to == null || !KingdomPhysicalCash.canMove(from, to, amount)) {
+            return 0L;
+        }
+        // The coins move first: the bookkeeping follows the real money.
+        if (!KingdomPhysicalCash.move(from, to, amount)) {
+            return 0L;
+        }
+        if (!civics.townPaysNation(record.mayor(), amount)) {
+            KingdomPhysicalCash.move(to, from, amount);
+            return 0L;
+        }
+        return amount;
+    }
+
+    @Override
+    public String deliverConstructionMaterials(String siteId, String enterpriseId, String carrierId,
+                                               Map<String, Integer> items) {
+        UUID site = parseUuid(siteId);
+        UUID enterprise = parseUuid(enterpriseId);
+        if (site == null || enterprise == null || items == null || items.isEmpty()) {
+            return "";
+        }
+        KingdomConstructionData data = KingdomConstructionData.get(server);
+        KingdomConstructionData.Project project = data.find(site);
+        if (project == null) {
+            return "";
+        }
+        KingdomConstructionData.Status status = project.status();
+        if (status != KingdomConstructionData.Status.WAITING_MATERIALS
+                && status != KingdomConstructionData.Status.BUILDING) {
+            return "";
+        }
+        ServerLevel level = level(project.dimension());
+        if (level == null) {
+            return "";
+        }
+        BlockPos depot = KingdomConstructionWork.depotPosition(level, data.marker(project), project.owner());
+        if (depot == null) {
+            return "";
+        }
+        KingdomEnterpriseRawStores.Source store = rawStore(enterprise);
+        if (store == null) {
+            return "";
+        }
+        boolean something = false;
+        for (Map.Entry<String, Integer> entry : items.entrySet()) {
+            if (entry.getValue() != null && entry.getValue() > 0 && count(store.inventory(), entry.getKey()) > 0) {
+                something = true;
+            }
+        }
+        if (!something) {
+            return "";
+        }
+        KingdomNpcData.Worker worker = worker(carrierId);
+        Entity entity = worker == null ? null : entity(worker.entityId);
+        if (!(entity instanceof Villager resident) || !resident.isAlive()) {
+            return "";
+        }
+        // The carrier walks to the storage, takes the goods and brings them to the depot.
+        worker.hasSource = true;
+        worker.sourceX = store.pos().getX();
+        worker.sourceY = store.pos().getY();
+        worker.sourceZ = store.pos().getZ();
+        worker.hasDestination = true;
+        worker.destX = depot.getX();
+        worker.destY = depot.getY();
+        worker.destZ = depot.getZ();
+        worker.order = "haul";
+        KingdomNpcData.get(server).setDirty();
+        if (level.hasChunkAt(store.pos()) && resident.level() == level
+                && resident.distanceToSqr(store.pos().getX() + 0.5, store.pos().getY() + 0.5,
+                        store.pos().getZ() + 0.5) > 6.25 && resident.getNavigation().isDone()) {
+            resident.getNavigation().moveTo(store.pos().getX() + 0.5, store.pos().getY(), store.pos().getZ() + 0.5, 0.8);
+        }
+        return depotStorageId(site.toString(), project.dimension(), depot);
+    }
+
+    /** The identifier of a depot: the engine uses it to confirm the delivery. */
+    public static String depotStorageId(String siteId, String dimension, BlockPos pos) {
+        List<String> parts = new ArrayList<>();
+        parts.add("site");
+        parts.add(siteId);
+        parts.add("raw");
+        parts.add(dimension);
+        parts.add(String.valueOf(pos.getX()));
+        parts.add(String.valueOf(pos.getY()));
+        parts.add(String.valueOf(pos.getZ()));
+        return String.join(String.valueOf(SEPARATOR), parts);
+    }
+
+    @Override
+    public long bankOperation(String bankId, String accountId, String action, long amount, String enterpriseId) {
+        if (amount <= 0L || action == null || action.isEmpty()) {
+            return 0L;
+        }
+        UUID town = parseUuid(bankId);
+        if (town == null) {
+            return 0L;
+        }
+        Container vault = KingdomPhysicalCash.townVault(server, town, AdministrativeBindingRole.BANK_VAULT);
+        Container till = cashDesk(enterpriseId);
+        if (vault == null || till == null) {
+            return 0L;
+        }
+        KingdomAdministrationData administration = KingdomAdministrationData.get(server);
+        switch (action) {
+            case "deposit_reserve":
+            case "repay_loan": {
+                if (!KingdomPhysicalCash.move(till, vault, amount)) {
+                    return 0L;
+                }
+                if (!administration.depositBankReserve(town, amount)) {
+                    KingdomPhysicalCash.move(vault, till, amount);
+                    return 0L;
+                }
+                return amount;
+            }
+            case "withdraw_reserve":
+            case "grant_loan": {
+                if (!KingdomPhysicalCash.move(vault, till, amount)) {
+                    return 0L;
+                }
+                if (!administration.withdrawBankReserve(town, amount)) {
+                    KingdomPhysicalCash.move(till, vault, amount);
+                    return 0L;
+                }
+                return amount;
+            }
+            default:
+                return 0L;
+        }
+    }
+
+    @Override
+    public boolean developEnterprise(String enterpriseId, String settlementId, String feature, long cost) {
+        UUID enterprise = parseUuid(enterpriseId);
+        UUID town = parseUuid(settlementId);
+        if (enterprise == null || town == null || feature == null || feature.isEmpty() || cost <= 0L) {
+            return false;
+        }
+        Container till = cashDesk(enterpriseId);
+        Container vault = KingdomPhysicalCash.townVault(server, town, AdministrativeBindingRole.TREASURY_VAULT);
+        if (till == null || vault == null) {
+            return false;
+        }
+        KingdomEngineDevelopmentJournal journal = KingdomEngineDevelopmentJournal.get(server);
+        if (journal.granted(enterpriseId, feature)) {
+            // The development was already paid: the price is never paid twice.
+            return false;
+        }
+        if (!KingdomPhysicalCash.move(till, vault, cost)) {
+            return false;
+        }
+        if (!KingdomCivicsData.get(server).depositVerifiedTax(town, cost)) {
+            KingdomPhysicalCash.move(vault, till, cost);
+            return false;
+        }
+        journal.grant(enterpriseId, feature, cost, day());
+        return true;
+    }
+
+    /** The market of an enterprise or of a settlement, null when there is none. */
+    private KingdomMarketData.Market marketOf(KingdomMarketData data, UUID enterprise, String settlementId) {
+        UUID settlement = parseUuid(settlementId);
+        for (KingdomMarketData.Market market : data.all()) {
+            if (enterprise != null && enterprise.equals(market.owner)) {
+                return market;
+            }
+        }
+        if (settlement != null) {
+            for (KingdomMarketData.Market market : data.all()) {
+                if (settlement.equals(market.owner)) {
+                    return market;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The actor of a trade: the owner of the enterprise or the mayor of the settlement. */
+    private UUID actorOf(UUID enterprise, String settlementId) {
+        if (enterprise != null) {
+            KingdomEnterpriseData.Enterprise firm = KingdomEnterpriseData.get(server).find(enterprise);
+            if (firm != null && firm.owner() != null) {
+                return firm.owner();
+            }
+        }
+        UUID settlement = parseUuid(settlementId);
+        if (settlement != null) {
+            KingdomCivicsData.Town town = KingdomCivicsData.get(server).townById(settlement);
+            if (town != null) {
+                return town.mayor();
+            }
+        }
+        return null;
+    }
+
+    /** The real money of a cash desk pays into the cashbox of a market. */
+    private static KingdomMarketService.Payment containerPayment(Container till) {
+        return new KingdomMarketService.Payment() {
+            @Override
+            public long available() {
+                return Math.max(0L, KingdomPhysicalCash.value(till));
+            }
+
+            @Override
+            public boolean pay(Container cashbox, long amount) {
+                return KingdomPhysicalCash.move(till, cashbox, amount);
+            }
+        };
+    }
+
+    /** The cashbox of a market pays the real money into the cash desk of the seller. */
+    private static KingdomMarketService.Payout containerPayout() {
+        return new KingdomMarketService.Payout() {
+            @Override
+            public long available(Container cashbox) {
+                return Math.max(0L, KingdomPhysicalCash.value(cashbox));
+            }
+
+            @Override
+            public boolean pay(Container cashbox, long amount, Container recipient) {
+                return KingdomPhysicalCash.move(cashbox, recipient, amount);
+            }
+        };
+    }
+
+    /** True when the resident may carry the goods of the engine. */
+    private boolean freeCarrier(KingdomNpcData.Worker worker) {
+        if (worker == null || worker.order == null) {
+            return false;
+        }
+        if ("haul".equals(worker.order) || "work".equals(worker.order)) {
+            return false;
+        }
+        Entity entity = entity(worker.entityId);
+        return entity instanceof Villager resident && resident.isAlive() && !resident.isRemoved();
+    }
+
+    /** The raw storage of an enterprise, null when it is not loaded. */
+    private Container rawStorage(UUID enterprise) {
+        KingdomEnterpriseRawStores.Source store = rawStore(enterprise);
+        return store == null ? null : store.inventory();
+    }
+
+    /** The loaded raw store of an enterprise, null when it is not loaded. */
+    private KingdomEnterpriseRawStores.Source rawStore(UUID enterprise) {
+        if (enterprise == null) {
+            return null;
+        }
+        KingdomEnterpriseData data = KingdomEnterpriseData.get(server);
+        KingdomEnterpriseData.StorageBinding binding = data.storageBinding(enterprise, EnterpriseBindingRole.RAW_STORAGE);
+        if (binding == null) {
+            return null;
+        }
+        ServerLevel level = level(binding.dimension());
+        if (level == null) {
+            return null;
+        }
+        for (KingdomEnterpriseRawStores.Source source : KingdomEnterpriseRawStores.loaded(level, enterprise)) {
+            return source;
+        }
+        return null;
+    }
+
+    /** The game day of the world. */
+    private long day() {
+        return Math.max(0L, server.overworld().getDayTime() / 24000L);
     }
 
     private int insert(Container target, ItemStack stack) {

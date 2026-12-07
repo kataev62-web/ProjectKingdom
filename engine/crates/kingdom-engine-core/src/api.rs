@@ -11,7 +11,8 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::ChunkKey;
+use crate::domain::economy::Warehouse;
+use crate::ids::{ChunkKey, EnterpriseId, NpcId, WarehouseId};
 use crate::ingest::{apply_observation, fingerprint};
 use crate::ledger::LedgerError;
 use crate::money::Money;
@@ -20,7 +21,7 @@ use crate::perf::{BackgroundJob, JobPayload, Scheduler};
 use crate::plans::{PlanAck, PlanEnvelope};
 use crate::state::{EngineState, SCHEMA_VERSION, TICKS_PER_HOUR};
 use crate::storage::{migrations, EngineStorage, FileStorage, JournalRecord, MemoryStorage, StorageError};
-use crate::systems::{run_pipeline, EngineEvent, StepContext};
+use crate::systems::{delivery_route, run_pipeline, EngineEvent, StepContext};
 
 /// Configuration of the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -245,6 +246,14 @@ impl Engine {
         let mut accepted = Vec::new();
         for envelope in ctx.plans.drain(..) {
             if state.plans.register(envelope.clone()) {
+                // The delivery that is on its way remembers the plan: the
+                // handover of the goods is confirmed by this plan.
+                if let crate::plans::Plan::DeliverGoods(plan) = &envelope.body {
+                    let route = delivery_route(&plan.npc_id, &plan.from_storage, &plan.to_storage);
+                    if let Some(transit) = state.logistics.transit.get_mut(&route) {
+                        transit.plan_id = envelope.plan_id.as_str().to_string();
+                    }
+                }
                 state.metrics.plans_issued += 1;
                 accepted.push(envelope);
             } else {
@@ -304,6 +313,7 @@ impl Engine {
             self.apply_acknowledgement(&mut state, &ack);
         } else {
             state.metrics.plans_rejected += 1;
+            self.release_plan(&mut state, &ack);
         }
         PlanAckResult { accepted: true, duplicate: false, engine_tick: state.engine_tick }
     }
@@ -315,6 +325,12 @@ impl Engine {
     /// real amount, so a rejected or partially executed plan cannot move money
     /// twice and the supply of money never changes.
     fn apply_acknowledgement(&self, state: &mut EngineState, ack: &PlanAck) {
+        // A delivery is confirmed by the real handover of the goods: the goods
+        // leave the source only now.
+        if let Some(route) = transit_route(state, &ack.plan_id) {
+            apply_delivery(state, &route);
+            return;
+        }
         let Some(envelope) = state.plans.issued.get(&ack.plan_id).cloned() else { return };
         let proof = if ack.dedup_key.is_empty() { ack.plan_id.clone() } else { ack.dedup_key.clone() };
         let (planned, from_account, to_account) = match &envelope.body {
@@ -359,6 +375,37 @@ impl Engine {
                 .is_err()
             {
                 state.ledger.note_violation();
+            }
+        }
+    }
+
+    /// Releases the money and the goods of a plan that the mod refused.
+    ///
+    /// A refused plan changes nothing in the world: the reserved money returns
+    /// to the enterprise and the goods stay in the source storage.
+    fn release_plan(&self, state: &mut EngineState, ack: &PlanAck) {
+        if let Some(route) = transit_route(state, &ack.plan_id) {
+            // The goods never left the source: the route is free again.
+            state.logistics.transit.remove(&route);
+            return;
+        }
+        let Some(envelope) = state.plans.issued.get(&ack.plan_id).cloned() else { return };
+        let crate::plans::Plan::PayWage(plan) = &envelope.body else { return };
+        let proof = if ack.dedup_key.is_empty() { ack.plan_id.clone() } else { ack.dedup_key.clone() };
+        // The wage was not paid: the reserved money returns to the enterprise.
+        if state
+            .ledger
+            .transfer(state.engine_tick, &plan.to_account, &plan.from_account, plan.amount, &proof)
+            .is_err()
+        {
+            state.ledger.note_violation();
+        }
+        if let Some(npc) = state.npcs.get_mut(&NpcId::external(plan.npc_id.clone())) {
+            npc.arrears = npc.arrears + plan.amount;
+        }
+        if let Some(enterprise_id) = &plan.enterprise_id {
+            if let Some(enterprise) = state.enterprises.get_mut(&EnterpriseId::external(enterprise_id.clone())) {
+                enterprise.cash_desk = enterprise.cash_desk + plan.amount;
             }
         }
     }
@@ -680,4 +727,42 @@ pub fn entity_map(state: &EngineState) -> BTreeMap<String, EntitySummary> {
         );
     }
     map
+}
+
+/// The route of the delivery that waits for the confirmation of the plan.
+fn transit_route(state: &EngineState, plan_id: &str) -> Option<String> {
+    state
+        .logistics
+        .transit
+        .iter()
+        .find(|(_, transit)| transit.plan_id == plan_id)
+        .map(|(route, _)| route.clone())
+}
+
+/// Moves the goods of a confirmed delivery: they leave the source and reach
+/// the destination of the route.
+fn apply_delivery(state: &mut EngineState, route: &str) {
+    let Some(transit) = state.logistics.transit.remove(route) else { return };
+    let from = WarehouseId::external(transit.from.clone());
+    let to = WarehouseId::external(transit.to.clone());
+    if let Some(source) = warehouse_mut(state, &from) {
+        source.contents.remove(&transit.resources);
+    }
+    if let Some(destination) = warehouse_mut(state, &to) {
+        destination.contents.add(&transit.resources);
+    }
+    if let Some(site_id) = &transit.site_id {
+        if let Some(site) = state.constructions.get_mut(site_id) {
+            site.delivered.add(&transit.resources);
+        }
+    }
+}
+
+/// Mutable counterpart of the storage lookup of the model.
+fn warehouse_mut<'a>(state: &'a mut EngineState, id: &WarehouseId) -> Option<&'a mut Warehouse> {
+    if state.warehouses.contains_key(id) {
+        state.warehouses.get_mut(id)
+    } else {
+        state.logistics.warehouses.get_mut(id)
+    }
 }

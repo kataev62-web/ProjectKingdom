@@ -104,6 +104,11 @@ message NpcObservation {
   repeated ResourceAmount carried = 17;
   // Agreed daily rate of the contract of the resident, in copper.
   int64 wage_per_day = 18;
+  // Observed work ticks of the resident: the wage follows the real work.
+  int64 worked_ticks = 19;
+  // The ledger of the mod owns the wage of this resident: the engine must not
+  // pay it a second time.
+  bool wage_managed_by_mod = 20;
 }
 
 message Location {

@@ -44,6 +44,12 @@ pub struct NpcObservation {
     pub carried: ResourceVec,
     /// Agreed daily rate of the contract of the resident, in copper.
     pub wage_per_day: i64,
+    /// Really observed work ticks of the resident: the wage follows the work.
+    #[serde(default)]
+    pub worked_ticks: u64,
+    /// The ledger of the mod owns the wage of this resident.
+    #[serde(default)]
+    pub wage_managed_by_mod: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

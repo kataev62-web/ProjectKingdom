@@ -36,8 +36,15 @@ public final class KingdomEngineBridge {
             java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
     /** Journal of the executed plans: it survives the restart of the server. */
     private final KingdomEnginePlanJournal journal;
+    /** The deliveries that wait for the real handover of the goods. */
+    private final KingdomEngineDeliveryJournal deliveries;
+    /** The physical operations that confirm the deliveries of the engine. */
+    private final KingdomEngineOperations operations;
     private volatile long lastObservationTick = Long.MIN_VALUE / 2;
     private volatile long lastPlanTick = Long.MIN_VALUE / 2;
+
+    /** A delivery that waits longer than this is given up: ten minutes of game time. */
+    private static final long DELIVERY_TIMEOUT_TICKS = 12_000L;
 
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
                                ObservationCollector collector, KingdomEngineExecutor executor) {
@@ -47,11 +54,20 @@ public final class KingdomEngineBridge {
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
                                ObservationCollector collector, KingdomEngineExecutor executor,
                                KingdomEnginePlanJournal journal) {
+        this(config, transport, collector, executor, journal, null, null);
+    }
+
+    public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
+                               ObservationCollector collector, KingdomEngineExecutor executor,
+                               KingdomEnginePlanJournal journal, KingdomEngineDeliveryJournal deliveries,
+                               KingdomEngineOperations operations) {
         this.config = config;
         this.transport = transport;
         this.collector = collector;
         this.executor = executor;
         this.journal = journal;
+        this.deliveries = deliveries;
+        this.operations = operations;
     }
 
     public KingdomEngineStatus status() {
@@ -64,6 +80,7 @@ public final class KingdomEngineBridge {
             return;
         }
         applyReceivedPlans(serverTick);
+        confirmDeliveries(serverTick);
         readObservationResult(serverTick);
         if (serverTick - lastObservationTick >= config.observeIntervalTicks()) {
             lastObservationTick = serverTick;
@@ -145,7 +162,7 @@ public final class KingdomEngineBridge {
             }
             PlanAck ack;
             try {
-                ack = executor.execute(plan);
+                ack = executor.execute(plan, serverTick);
             } catch (RuntimeException error) {
                 ack = PlanAck.newBuilder()
                         .setPlanId(plan.getPlanId())
@@ -153,6 +170,12 @@ public final class KingdomEngineBridge {
                         .setApplied(false)
                         .setReason("execution failed: " + error)
                         .build();
+            }
+            if (deliveries != null && deliveries.byPlan(plan.getPlanId()) != null) {
+                // The goods are on their way: the engine is told about the
+                // delivery when the carrier really hands the goods over.
+                status.countPendingDelivery();
+                continue;
             }
             if (ack.getApplied()) {
                 rememberPlan(plan.getPlanId());
@@ -166,6 +189,54 @@ public final class KingdomEngineBridge {
                 }
             });
         }
+    }
+
+    /**
+     * Confirms the deliveries whose goods really reached the destination.
+     *
+     * <p>The engine plans a delivery as one step, but the goods travel with the carrier: the
+     * plan is confirmed only when the goods lie in the destination. A delivery that waits too
+     * long is given up and reported to the engine as a refusal.</p>
+     */
+    private void confirmDeliveries(long serverTick) {
+        if (deliveries == null || operations == null) {
+            return;
+        }
+        for (KingdomEngineDeliveryJournal.Delivery delivery : deliveries.all()) {
+            int expected = delivery.expected();
+            int arrived = operations.deliveredAmount(delivery.toStorage(), delivery.resources(),
+                    delivery.baseline());
+            if (expected > 0 && arrived >= expected) {
+                deliveries.close(delivery.planId());
+                rememberPlan(delivery.planId());
+                status.countApplied();
+                acknowledge(delivery.planId(), "", true, arrived, "the goods were handed over", serverTick);
+                continue;
+            }
+            if (serverTick - delivery.openedTick() > DELIVERY_TIMEOUT_TICKS) {
+                deliveries.close(delivery.planId());
+                status.countRejected();
+                acknowledge(delivery.planId(), "", false, arrived,
+                        "the carrier did not hand the goods over", serverTick);
+            }
+        }
+    }
+
+    /** Sends the answer of the mod to the engine. */
+    private void acknowledge(String planId, String dedupKey, boolean applied, long amount, String reason,
+                             long serverTick) {
+        transport.acknowledgePlan(PlanAck.newBuilder()
+                .setPlanId(planId)
+                .setDedupKey(dedupKey)
+                .setApplied(applied)
+                .setActualAmount(amount)
+                .setReason(reason)
+                .setEngineTick(serverTick)
+                .build()).whenComplete((result, error) -> {
+                    if (error != null) {
+                        status.recordFailure("acknowledge failed: " + error, serverTick);
+                    }
+                });
     }
 
     /** True when the plan was executed before, also before a restart of the server. */

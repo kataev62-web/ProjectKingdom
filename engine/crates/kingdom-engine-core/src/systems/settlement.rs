@@ -18,13 +18,13 @@ use std::collections::BTreeSet;
 
 use crate::domain::economy::Warehouse;
 use crate::domain::npc::{NpcStatus, ProfessionKind};
-use crate::domain::world::{ConstructionSite, Settlement, SettlementKind};
+use crate::domain::world::{ConstructionSite, Settlement, SettlementKind, Transit};
 use crate::ids::{NpcId, SettlementId, WarehouseId};
 use crate::money::Money;
 use crate::plans::{ConstructionPlan, DeliverGoodsPlan, DevelopmentPlan, Plan};
 use crate::resources::ResourceVec;
 use crate::state::EngineState;
-use crate::systems::{EngineEvent, StepContext, SubsystemInfo};
+use crate::systems::{delivery_route, EngineEvent, StepContext, SubsystemInfo};
 
 /// Static description of the subsystem.
 pub const INFO: SubsystemInfo = SubsystemInfo {
@@ -174,6 +174,12 @@ fn plan_construction(state: &mut EngineState, ctx: &mut StepContext) -> Vec<Engi
                 if !available.is_empty() {
                     if let Some(carrier) = pick_carrier(state, settlement_id) {
                         let destination = site_storage(state, site, &storage_id);
+                        // The route is never dispatched twice: the goods wait for
+                        // the real handover of the carrier.
+                        let route = delivery_route(carrier.as_str(), storage_id.as_str(), destination.as_str());
+                        if state.logistics.transit.contains_key(&route) {
+                            continue;
+                        }
                         ctx.push_plan(Plan::DeliverGoods(DeliverGoodsPlan {
                             npc_id: carrier.as_str().to_string(),
                             from_storage: storage_id.as_str().to_string(),
@@ -181,12 +187,19 @@ fn plan_construction(state: &mut EngineState, ctx: &mut StepContext) -> Vec<Engi
                             resources: available.clone(),
                             priority: DELIVERY_PRIORITY,
                         }));
-                        if let Some(storage) = warehouse_mut(state, &storage_id) {
-                            storage.contents.remove(&available);
-                        }
-                        if let Some(site) = state.constructions.get_mut(&site_id) {
-                            site.delivered.add(&available);
-                        }
+                        // The goods leave the storage only when the carrier really
+                        // hands them over.
+                        let transit = Transit {
+                            plan_id: String::new(),
+                            route: route.clone(),
+                            carrier: carrier.as_str().to_string(),
+                            from: storage_id.as_str().to_string(),
+                            to: destination.as_str().to_string(),
+                            resources: available.clone(),
+                            site_id: Some(site_id.clone()),
+                            opened_tick: ctx.tick,
+                        };
+                        state.logistics.transit.insert(route, transit);
                     }
                 }
             }
@@ -464,10 +477,12 @@ mod tests {
         assert_eq!(construction[0].enterprise_id.as_deref(), Some("ent-1"));
         assert!(events.iter().any(|event| event.kind == "settlement_construction"));
 
+        // The goods stay in the storage until the carrier hands them over.
         let storage = state.warehouses.get(&WarehouseId::external("wh-1")).expect("storage");
-        assert_eq!(storage.contents.get("minecraft:stone"), 0);
+        assert_eq!(storage.contents.get("minecraft:stone"), 30);
         let site = state.constructions.get("site-1").expect("site");
-        assert_eq!(site.delivered.get("minecraft:stone"), 30);
+        assert_eq!(site.delivered.get("minecraft:stone"), 0);
+        assert_eq!(state.logistics.transit.len(), 1, "the route waits for the handover");
     }
 
     #[test]

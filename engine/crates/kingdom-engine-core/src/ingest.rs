@@ -55,6 +55,10 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
             if observed.wage_per_day > 0 {
                 entry.wage_per_day = Money::from_copper(observed.wage_per_day);
             }
+            // The observed work ticks are the base of the wage: the engine pays
+            // only for the work that really happened.
+            entry.worked_ticks = observed.worked_ticks;
+            entry.wage_managed_by_mod = observed.wage_managed_by_mod;
             entry.last_seen_tick = state.engine_tick;
             // A resident with a contract belongs to the enterprise of the
             // observation: the enterprise is created on the way, so that the

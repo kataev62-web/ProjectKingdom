@@ -79,8 +79,10 @@ struct WageRun {
     arrears: Money,
     /// First hour of the run inside the 24 hour cycle.
     from_hour: u64,
-    /// Number of the elapsed hours.
+    /// Number of the hours of real work that are paid.
     hours: u64,
+    /// Work ticks that are booked by this run.
+    worked_ticks: u64,
 }
 
 /// Runs one planning step of the subsystem.
@@ -120,13 +122,26 @@ fn collect_wages(state: &mut EngineState, ctx: &mut StepContext, events: &mut Ve
             if npc.wage_per_day.copper() <= 0 {
                 continue;
             }
+            if npc.wage_managed_by_mod {
+                // The ledger of the mod owns this wage: the engine must never pay
+                // the same work a second time.
+                continue;
+            }
+            // The wage follows the really observed work of the resident: the
+            // hours of the wall clock without work pay nothing.
+            let worked = npc.worked_ticks.saturating_sub(npc.paid_worked_ticks);
+            let worked_hours = worked / ticks_per_hour;
+            if worked_hours == 0 {
+                continue;
+            }
             runs.push(WageRun {
                 enterprise: enterprise_id.as_str().to_string(),
                 worker: worker.as_str().to_string(),
                 daily: npc.wage_per_day,
                 arrears: npc.arrears,
                 from_hour,
-                hours,
+                hours: worked_hours,
+                worked_ticks: worked_hours * ticks_per_hour,
             });
         }
         elapsed.push((enterprise_id.clone(), hours));
@@ -159,6 +174,8 @@ fn collect_wages(state: &mut EngineState, ctx: &mut StepContext, events: &mut Ve
                 let unpaid = owed - amount;
                 if let Some(npc) = state.npcs.get_mut(&NpcId::external(run.worker.clone())) {
                     npc.arrears = unpaid;
+                    // The work of this run is booked: it is never paid twice.
+                    npc.paid_worked_ticks += run.worked_ticks;
                 }
                 if let Some(enterprise) =
                     state.enterprises.get_mut(&EnterpriseId::external(run.enterprise.clone()))
@@ -218,6 +235,8 @@ fn unpaid_wage(state: &mut EngineState, run: &WageRun, owed: Money, events: &mut
     let tick = state.engine_tick;
     if let Some(npc) = state.npcs.get_mut(&NpcId::external(run.worker.clone())) {
         npc.arrears = owed;
+        // The work is booked as a debt: it is never paid twice.
+        npc.paid_worked_ticks += run.worked_ticks;
     }
     let account = enterprise_cash_account(&run.enterprise);
     let available = state.ledger.balance_of(&account);
@@ -474,6 +493,8 @@ mod tests {
         let mut npc = Npc::new(NpcId::external(id.to_string()), id);
         npc.status = NpcStatus::Working;
         npc.wage_per_day = Money::from_copper(daily);
+        // The resident really worked one hour: the wage follows the work.
+        npc.worked_ticks = TICKS_PER_HOUR;
         npc
     }
 
@@ -591,8 +612,80 @@ mod tests {
     }
 
     #[test]
-    fn a_full_day_pays_exactly_the_daily_rate() {
-        let daily = Money::from_copper(30);
+    fn a_resident_without_work_earns_no_wage() {
+        let mut state = EngineState::default();
+        let mut enterprise = enterprise("ent-1", "mine");
+        enterprise.workers.push(NpcId::external("npc-1"));
+        state
+            .enterprises
+            .insert(EnterpriseId::external("ent-1".to_string()), enterprise);
+        let mut npc = worker("npc-1", 24);
+        // The resident did not work: the clock alone pays nothing.
+        npc.worked_ticks = 0;
+        state.npcs.insert(NpcId::external("npc-1"), npc);
+        let _ = state
+            .ledger
+            .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
+
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
+        step(&mut state, &mut ctx);
+
+        assert!(wage_plans(&ctx).is_empty(), "an idle resident earns nothing");
+        assert_eq!(state.ledger.balance_of(&resident_account("npc-1")), Money::ZERO);
+    }
+
+    #[test]
+    fn the_wage_follows_the_observed_work() {
+        let mut state = EngineState::default();
+        let mut enterprise = enterprise("ent-1", "mine");
+        enterprise.workers.push(NpcId::external("npc-1"));
+        state
+            .enterprises
+            .insert(EnterpriseId::external("ent-1".to_string()), enterprise);
+        let mut npc = worker("npc-1", 24);
+        // Three hours of real work in a long shift.
+        npc.worked_ticks = 3 * TICKS_PER_HOUR;
+        state.npcs.insert(NpcId::external("npc-1"), npc);
+        let _ = state
+            .ledger
+            .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
+
+        state.game_time = (10 * TICKS_PER_HOUR) as i64;
+        let mut ctx = context(state.game_time);
+        step(&mut state, &mut ctx);
+
+        let plans = wage_plans(&ctx);
+        assert_eq!(plans.len(), 1, "one wage plan is expected");
+        // Three hours of the daily rate of 24 copper.
+        assert_eq!(plans[0].amount, Money::from_copper(3));
+    }
+
+    #[test]
+    fn the_wage_of_a_resident_of_the_ledger_of_the_mod_is_not_paid_twice() {
+        let mut state = EngineState::default();
+        let mut enterprise = enterprise("ent-1", "mine");
+        enterprise.workers.push(NpcId::external("npc-1"));
+        state
+            .enterprises
+            .insert(EnterpriseId::external("ent-1".to_string()), enterprise);
+        let mut npc = worker("npc-1", 24);
+        npc.wage_managed_by_mod = true;
+        state.npcs.insert(NpcId::external("npc-1"), npc);
+        let _ = state
+            .ledger
+            .credit(0, &enterprise_cash_account("ent-1"), Money::from_copper(100), crate::money::MoneyFlow::Production, "fixture");
+
+        state.game_time = TICKS_PER_HOUR as i64;
+        let mut ctx = context(state.game_time);
+        step(&mut state, &mut ctx);
+
+        assert!(wage_plans(&ctx).is_empty(), "the ledger of the mod owns this wage");
+        assert_eq!(state.ledger.balance_of(&resident_account("npc-1")), Money::ZERO);
+    }
+
+    #[test]
+    fn a_full_day_pays_exactly_the_daily_rate() {        let daily = Money::from_copper(30);
         let mut total = Money::ZERO;
         for hour in 0..24u64 {
             total = total + accrued_wage(daily, hour, 1);

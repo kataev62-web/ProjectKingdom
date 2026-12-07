@@ -21,12 +21,12 @@
 
 use crate::domain::economy::{Enterprise, Warehouse, Workplace};
 use crate::domain::npc::{NpcStatus, ProfessionKind};
-use crate::domain::world::ConstructionSite;
+use crate::domain::world::{ConstructionSite, Transit};
 use crate::ids::{EnterpriseId, NpcId, SettlementId, WarehouseId, WorkplaceId};
 use crate::plans::{DeliverGoodsPlan, DevelopmentPlan, Plan};
 use crate::resources::ResourceVec;
 use crate::state::EngineState;
-use crate::systems::{EngineEvent, StepContext, SubsystemInfo};
+use crate::systems::{delivery_route, EngineEvent, StepContext, SubsystemInfo};
 
 /// Static description of the subsystem.
 pub const INFO: SubsystemInfo = SubsystemInfo {
@@ -234,6 +234,12 @@ fn plan_deliveries(state: &mut EngineState, ctx: &mut StepContext, enterprise_id
             continue;
         }
         let Some(carrier) = pick_carrier(state, enterprise, settlement_id.as_ref()) else { continue };
+        // The route is never dispatched twice: the goods of a delivery that is
+        // still on its way stay in the source storage.
+        let route = delivery_route(carrier.as_str(), source_id.as_str(), destination_id.as_str());
+        if state.logistics.transit.contains_key(&route) {
+            continue;
+        }
         ctx.push_plan(Plan::DeliverGoods(DeliverGoodsPlan {
             npc_id: carrier.as_str().to_string(),
             from_storage: source_id.as_str().to_string(),
@@ -241,13 +247,19 @@ fn plan_deliveries(state: &mut EngineState, ctx: &mut StepContext, enterprise_id
             resources: movable.clone(),
             priority: DELIVERY_PRIORITY,
         }));
-        // The goods leave the storage and are on their way to the site.
-        if let Some(source) = warehouse_mut(state, &source_id) {
-            source.contents.remove(&movable);
-        }
-        if let Some(site) = state.constructions.get_mut(&site_id) {
-            site.delivered.add(&movable);
-        }
+        // The goods leave the storage only when the carrier really hands them
+        // over: until then the model keeps them in the source.
+        let transit = Transit {
+            plan_id: String::new(),
+            route: route.clone(),
+            carrier: carrier.as_str().to_string(),
+            from: source_id.as_str().to_string(),
+            to: destination_id.as_str().to_string(),
+            resources: movable.clone(),
+            site_id: Some(site_id.clone()),
+            opened_tick: ctx.tick,
+        };
+        state.logistics.transit.insert(route, transit);
         events.push(
             EngineEvent::new(
                 ctx.tick,
@@ -549,11 +561,17 @@ mod tests {
         assert_eq!(plans[0].resources.get("minecraft:stone"), 10);
         assert_eq!(plans[0].from_storage, "wh-raw");
         assert_eq!(plans[0].npc_id, "npc-1");
-        // The goods left the storage and reached the site.
+        // The goods stay in the storage until the carrier hands them over.
         let warehouse = state.warehouses.get(&WarehouseId::external("wh-raw")).expect("storage");
-        assert_eq!(warehouse.contents.get("minecraft:stone"), 0);
+        assert_eq!(warehouse.contents.get("minecraft:stone"), 10);
+        assert_eq!(state.logistics.transit.len(), 1, "the route waits for the handover");
         let site = state.constructions.get("site-1").expect("site");
-        assert_eq!(site.delivered.get("minecraft:stone"), 10);
+        assert_eq!(site.delivered.get("minecraft:stone"), 0);
+
+        // The same route is never planned a second time.
+        let mut again = context(2);
+        step(&mut state, &mut again);
+        assert!(deliveries(&again).is_empty(), "the route is not dispatched twice");
 
         // Without the goods no delivery is planned.
         let mut empty = EngineState::default();

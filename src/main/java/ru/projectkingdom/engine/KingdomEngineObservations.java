@@ -22,9 +22,12 @@ import ru.projectkingdom.engine.proto.ObservationBatch;
 import ru.projectkingdom.engine.proto.ResourceAmount;
 import ru.projectkingdom.npc.KingdomCivicsData;
 import ru.projectkingdom.npc.KingdomEnterpriseData;
+import ru.projectkingdom.npc.KingdomEnterprisePayrollData;
 import ru.projectkingdom.npc.KingdomEnterpriseRawStores;
 import ru.projectkingdom.npc.KingdomNpcData;
+import ru.projectkingdom.npc.KingdomPayrollData;
 import ru.projectkingdom.npc.KingdomPhysicalCash;
+import ru.projectkingdom.npc.KingdomResidentAttendance;
 import ru.projectkingdom.npc.KingdomResidentInventory;
 import ru.projectkingdom.enterprise.EnterpriseBindingRole;
 
@@ -105,7 +108,12 @@ public final class KingdomEngineObservations {
                     .setSafety(worker.safety / 100.0f)
                     // The agreed daily rate of the contract, in copper: the engine
                     // needs it to split the wage into the hours of the world.
-                    .setWagePerDay(Math.max(0, worker.dailyWage));
+                    .setWagePerDay(Math.max(0, worker.dailyWage))
+                    // The really observed work ticks: the wage follows the work.
+                    .setWorkedTicks(Math.max(0L, KingdomResidentAttendance.get(server).ticks(worker.entityId)))
+                    // The ledger of the mod owns the wage of this resident: the
+                    // engine must not pay the same work a second time.
+                    .setWageManagedByMod(wageManagedByMod(server, worker));
             if (worker.employer != null) {
                 builder.setEnterpriseId(worker.employer.toString());
             }
@@ -336,6 +344,28 @@ public final class KingdomEngineObservations {
                     .build());
         }
         return observations;
+    }
+
+    /**
+     * True when the ledger of the mod already pays the wage of the resident.
+     *
+     * <p>The payroll of the mod books the wage of every employed resident from the really
+     * observed work ticks. The engine must leave this wage alone: two books of the same work
+     * would pay the resident twice.</p>
+     */
+    private static boolean wageManagedByMod(MinecraftServer server, KingdomNpcData.Worker worker) {
+        for (KingdomEnterprisePayrollData.Employment contract
+                : KingdomEnterprisePayrollData.get(server).all()) {
+            if (contract.active() && contract.worker().equals(worker.entityId)) {
+                return true;
+            }
+        }
+        for (KingdomPayrollData.Contract contract : KingdomPayrollData.get(server).all()) {
+            if (contract.worker().equals(worker.entityId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Entity findEntity(MinecraftServer server, UUID id) {
