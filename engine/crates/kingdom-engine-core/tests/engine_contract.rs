@@ -62,6 +62,17 @@ fn treasury_observation(settlement: &str, amount: i64) -> Observation {
     })
 }
 
+/// A resident that really worked for the enterprise: the wage follows the work.
+fn working_npc_observation(id: &str, name: &str, job: &str, worked_ticks: u64) -> Observation {
+    let mut observation = npc_observation(id, name, job);
+    if let Observation::Npc(npc) = &mut observation {
+        npc.enterprise_id = Some("ent-1".to_string());
+        npc.wage_per_day = 120;
+        npc.worked_ticks = worked_ticks;
+    }
+    observation
+}
+
 /// The account of the cash desk of an enterprise, as the mod reports it.
 fn cash_desk_observation(enterprise: &str, amount: i64) -> Observation {
     Observation::Money(MoneyObservation {
@@ -396,4 +407,115 @@ fn the_engine_reports_a_degraded_state_without_observations() {
     let health = engine.health();
     assert!(health.degraded, "without observations the engine must report that it is degraded");
     assert!(!health.healthy);
+}
+
+#[test]
+fn the_goods_leave_the_source_only_after_the_real_handover() {
+    let engine = engine();
+    // The goods really lie in the raw storage of the enterprise.
+    engine.submit_observations(
+        vec![stock_observation("wh-raw", "minecraft:stone", 10)],
+        0,
+        BTreeSet::new(),
+    );
+    let plan = Plan::DeliverGoods(kingdom_engine_core::plans::DeliverGoodsPlan {
+        npc_id: "7".to_string(),
+        from_storage: "wh-raw".to_string(),
+        to_storage: "wh-site".to_string(),
+        resources: ResourceVec::single("minecraft:stone", 10),
+        priority: 0,
+    });
+    let envelope = kingdom_engine_core::plans::PlanEnvelope::new(1, 100, plan);
+    let plan_id = envelope.plan_id.as_str().to_string();
+    let dedup_key = envelope.dedup_key.clone();
+    engine.with_state(|state| {
+        state.plans.register(envelope);
+        state.logistics.transit.insert(
+            "7|wh-raw|wh-site".to_string(),
+            kingdom_engine_core::domain::world::Transit {
+                plan_id: plan_id.clone(),
+                route: "7|wh-raw|wh-site".to_string(),
+                carrier: "7".to_string(),
+                from: "wh-raw".to_string(),
+                to: "wh-site".to_string(),
+                resources: ResourceVec::single("minecraft:stone", 10),
+                site_id: None,
+                opened_tick: 1,
+            },
+        );
+    });
+    // Before the handover the goods stay in the source.
+    let before = engine.with_state(|state| {
+        state
+            .warehouses
+            .get(&kingdom_engine_core::ids::WarehouseId::external("wh-raw"))
+            .map(|warehouse| warehouse.contents.get("minecraft:stone"))
+    });
+    assert_eq!(before, Some(10), "the goods do not leave the source before the handover");
+
+    engine.acknowledge_plan(PlanAck {
+        plan_id,
+        dedup_key,
+        applied: true,
+        reason: "the goods were handed over".to_string(),
+        actual_amount: Money::from_copper(0),
+        resources: Vec::new(),
+        engine_tick: 1,
+    });
+    let after = engine.with_state(|state| {
+        state
+            .warehouses
+            .get(&kingdom_engine_core::ids::WarehouseId::external("wh-raw"))
+            .map(|warehouse| warehouse.contents.get("minecraft:stone"))
+    });
+    assert_eq!(after, Some(0), "the goods leave the source with the handover");
+}
+
+#[test]
+fn the_operations_survive_the_restart_of_the_engine() {
+    let dir = std::env::temp_dir().join(format!("kingdom-engine-operations-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let config = EngineConfig {
+        data_dir: dir.clone(),
+        workers: 1,
+        plan_ttl_ticks: 1000,
+        autosave_ticks: 1000,
+        seed: 42,
+        ephemeral: false,
+    };
+    {
+        let engine = Engine::new(config.clone()).expect("engine starts");
+        engine.submit_observations(
+            vec![
+                working_npc_observation("7", "Шахтёр", "miner", 0),
+                cash_desk_observation("ent-1", 500),
+                purse_observation("7", 120),
+            ],
+            1000,
+            BTreeSet::new(),
+        );
+        let first = engine.plan_tick(1, true, BTreeSet::new());
+        assert!(first.plans.is_empty(), "the first hour pays nothing yet");
+        // The resident really worked one hour: the wage follows the work.
+        engine.submit_observations(
+            vec![working_npc_observation("7", "Шахтёр", "miner", 1000)],
+            2000,
+            BTreeSet::new(),
+        );
+        let outcome = engine.plan_tick(1, true, BTreeSet::new());
+        assert!(!outcome.plans.is_empty(), "the engine plans the wage of the worker");
+        engine.save().expect("the state is saved");
+    }
+    // The engine starts again with the same data directory.
+    let engine = Engine::new(config).expect("engine starts");
+    let balances = engine.with_state(|state| {
+        (
+            state.ledger.balance_of("enterprise:ent-1:cash"),
+            state.ledger.balance_of("npc:7"),
+        )
+    });
+    assert_eq!(balances.0, Money::from_copper(495), "the paid wage is not paid twice");
+    assert_eq!(balances.1, Money::from_copper(125));
+    assert!(engine.ledger_is_balanced());
+    let _ = std::fs::remove_dir_all(&dir);
 }
