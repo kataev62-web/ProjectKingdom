@@ -4,6 +4,7 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import ru.projectkingdom.npc.KingdomNpcData;
+import ru.projectkingdom.npc.KingdomProfessionPolicy;
 import ru.projectkingdom.network.KingdomNetwork;
 import ru.projectkingdom.network.KingdomMcaEmploymentPacket;
 import net.minecraftforge.network.PacketDistributor;
@@ -15,7 +16,10 @@ public final class KingdomMcaEmployment {
     private KingdomMcaEmployment() {}
     private static final String EMPLOYED = "KingdomEmployment";
     public static void synchronize(Villager resident, KingdomNpcData.Worker worker) {
-        synchronize(resident, worker.employer != null && !"free".equals(worker.job), profession(worker.job));
+        // The temporary self-defence of a resident is not a trade: the profession
+        // of the resident survives it and is shown unchanged.
+        String job = KingdomProfessionPolicy.afterTemporaryDefense(worker.job);
+        synchronize(resident, worker.employer != null && !"free".equals(worker.job), profession(job));
     }
     /** Resolve a real title only: a miner must never be displayed as a mason. */
     public static VillagerProfession profession(String job) {

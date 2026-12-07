@@ -56,8 +56,10 @@ public final class KingdomEnterpriseManagerBehavior {
             if (cash.status() != EnterpriseAccessService.Status.BOUND_AVAILABLE) continue;
             long funded = Math.min(firms.find(vacancy.enterprise()).cash(), KingdomPhysicalCash.value(cash.container()));
             if (!canHire(used, mandate.workers(), committed, mandate.offeredDailyWage(), mandate.dailyPayrollLimit(), funded)) continue;
+            // The mandate hire is autonomous: the trade of the resident is never
+            // rewritten here and a resident of another trade is refused.
             if (KingdomLivingWorldService.hire(server, mandate.manager(), vacancy.enterprise(), candidate.entityId,
-                    mandate.offeredDailyWage()).accepted()) return true;
+                    mandate.offeredDailyWage(), false).accepted()) return true;
         }
         return false;
     }

@@ -35,6 +35,15 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         return limit>0 && contracts.stream().filter(c->c.enterprise().equals(firm)&&c.active()
             && !c.worker().equals(worker)).count()<limit;
     }
+    /** A resident works for one enterprise at a time. */
+    static boolean employedElsewhere(Collection<Employment> contracts,UUID firm,UUID worker) {
+        return contracts.stream().anyMatch(c->c.worker().equals(worker)&&c.active()
+            && !c.enterprise().equals(firm));
+    }
+    /** The city pays the worker already: the enterprise must not pay it a second time. */
+    static boolean paidByCityToo(Collection<KingdomPayrollData.Contract> cityContracts,UUID worker) {
+        return cityContracts.stream().anyMatch(c->c.worker().equals(worker));
+    }
     public boolean hire(MinecraftServer server,UUID owner,UUID enterprise,UUID worker,long rate){
         var businesses=KingdomEnterpriseData.get(server);
         var firm=businesses.find(enterprise);
@@ -43,6 +52,11 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         // The level of the enterprise limits the number of workplaces (§18).
         int limit=KingdomEnterpriseTierData.get(server).limitsOf(enterprise).workplaces();
         if(!hasCapacity(entries.values(),enterprise,worker,limit))return false;
+        // A resident works for one enterprise at a time: an active contract of
+        // another firm is never replaced by a new one.
+        if(employedElsewhere(entries.values(),enterprise,worker))return false;
+        // The city and the enterprise never pay the same worker twice.
+        if(paidByCityToo(KingdomPayrollData.get(server).all(),worker))return false;
         long day=Math.max(0,server.overworld().getDayTime()/24000L);
         Employment old=entries.get(key(enterprise,worker));
         if(old!=null && old.active()){

@@ -66,6 +66,7 @@ public final class KingdomNpcMod {
         KingdomConstructionRegistry.register();
         KingdomAdministrationRegistry.register();
         KingdomSettlementRegistry.register();
+        ru.projectkingdom.trade.KingdomMarketRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
         ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomNetwork.register();

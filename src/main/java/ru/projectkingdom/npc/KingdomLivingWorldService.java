@@ -33,9 +33,25 @@ public final class KingdomLivingWorldService {
     /** New explicit hourly contracts retain the existing daily-rate SavedData representation. */
     public static Result hireHourly(MinecraftServer server,UUID actor,UUID enterprise,UUID resident,long hourlyRate) {
         if(hourlyRate<1 || hourlyRate>416)return new Result(false,"INVALID_HOURLY_RATE");
-        return hire(server,actor,enterprise,resident,hourlyRate*24);
+        return hire(server,actor,enterprise,resident,hourlyRate*24,true);
     }
+    /**
+     * An explicit hire of the owner: the profession of the resident may change.
+     *
+     * <p>The profession of the resident is the real one of the workplace and the
+     * career of the resident keeps every step of it.
+     */
     public static Result hire(MinecraftServer server,UUID actor,UUID enterprise,UUID resident,long dailyRate) {
+        return hire(server,actor,enterprise,resident,dailyRate,true);
+    }
+    /**
+     * Hires a resident.
+     *
+     * @param explicitOwner whether the owner acts explicitly. A mandate hire of
+     *        an appointed manager is autonomous: the profession of the resident
+     *        is never rewritten, and a resident with another trade is refused.
+     */
+    public static Result hire(MinecraftServer server,UUID actor,UUID enterprise,UUID resident,long dailyRate,boolean explicitOwner) {
         if(server==null || !server.isSameThread()) return new Result(false,"SERVER_THREAD_REQUIRED");
         if(actor==null || enterprise==null || resident==null || dailyRate<1 || dailyRate>10000)
             return new Result(false,"INVALID_REQUEST");
@@ -68,8 +84,12 @@ public final class KingdomLivingWorldService {
                 && job.equals(worker.job) && prior.dailyCopper()==dailyRate,"EXISTING_CONTRACT");
         if(worker.employer!=null || payroll.all().stream().anyMatch(c->resident.equals(c.worker()) && c.active()))
             return new Result(false,"ALREADY_EMPLOYED");
+        // The profession of a resident is never rewritten by an autonomous hire:
+        // a miner stays a miner and is not turned into a builder.
+        if(!explicitOwner && KingdomProfessionPolicy.conflicts(worker.job,job))
+            return new Result(false,KingdomProfessionPolicy.MISMATCH);
         String oldJob=worker.job;
-        worker.job=job; // Payroll records the real inferred profession in career history.
+        worker.job=KingdomProfessionPolicy.resolveJob(worker.job,job,explicitOwner); // Payroll records the real inferred profession in career history.
         try {
             if(!payroll.hire(server,actor,enterprise,resident,dailyRate)) {
                 worker.job=oldJob;
