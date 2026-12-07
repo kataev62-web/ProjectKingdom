@@ -190,7 +190,8 @@ public final class KingdomStateService {
         if (states.stateById(stateId) == null) return fail(Result.NO_STATE);
         if (law == null || value == null) return fail(Result.INVALID_VALUE);
         if (!KingdomGovernanceRights.mayState(actor.getServer(), actor.getUUID(), stateId,
-                KingdomGovernanceRights.Permission.SET_LAWS)) return fail(Result.NOT_AUTHORIZED);
+                law == KingdomStateLaws.Law.TAXATION ? KingdomGovernanceRights.Permission.SET_TAXES
+                        : KingdomGovernanceRights.Permission.SET_LAWS)) return fail(Result.NOT_AUTHORIZED);
         if (!states.setLaw(stateId, law, value, System.currentTimeMillis()))
             return fail(Result.INVALID_VALUE);
         return new Outcome(Result.OK, stateId, "Закон «" + law.title() + "» изменён.");

@@ -733,7 +733,7 @@ public final class KingdomMainMenu extends ChestMenu {
                         :"Повысить статус поселения можно в ратуше при достаточной территории, постройках и населении.");
                     draw();
                 }
-                if(slot==11){var n=db.foundNation(viewer.getUUID(),"Королевство_"+viewer.getScoreboardName());say(n==null?"Нацию может основать мэр независимого города":"Основана нация: "+n.name());draw();}
+                if(slot==11){ru.projectkingdom.state.KingdomStateMenu.open(viewer);break;}
                 if(slot==12){openMaps(viewer);break;}
                 if(slot==13){var plot=db.plot(viewer.serverLevel(),pos);if(plot==null){say("Сначала закрепи участок в разделе Территории");break;}
                     var zones=KingdomCivicsData.Zone.values();var next=zones[(plot.zone().ordinal()+1)%zones.length];

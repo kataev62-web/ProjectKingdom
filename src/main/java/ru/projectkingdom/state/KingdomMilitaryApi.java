@@ -87,7 +87,7 @@ public final class KingdomMilitaryApi {
         if(!KingdomStateGovernment.ready(p)||order==null)return NO;
         var s=p.getServer();var d=KingdomStateOperations.get(s);var r=d.regiment(regiment);var a=r==null?null:d.army(r.army());
         if(a==null||!canCommand(p,a,r))return NO;
-        return KingdomArmyData.get(s).order(r.id(),r.commander(),order)?"Приказ записан.":NO;
+        return KingdomArmyData.get(s).orderRegistered(r.id(),r.commander(),order)?"Приказ записан.":NO;
     }
     /** Bind only a real barrel on a military plot controlled by the settlement. */
     public static String bindSupply(ServerPlayer p,UUID regiment,BlockPos pos){

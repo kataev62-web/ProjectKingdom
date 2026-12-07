@@ -53,6 +53,8 @@ public final class KingdomStatePanel {
     }
     static String stateName(KingdomStateData d,UUID id){var state=d.stateById(id);return state==null?"—":state.name();}
     static String cityName(KingdomCivicsData d,UUID id){var city=d.townById(id);return city==null?"—":city.name();}
+    static String date(long millis){return java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm 'UTC'")
+            .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.ofEpochMilli(millis));}
     static String decision(Decision d){return switch(d){case PENDING->"Ожидает ответа";case ACCEPTED->"Принято";case REJECTED->"Отклонено";};}
     static List<Row> rows(ServerPlayer p,Tab tab,UUID state){
         var s=p.getServer();var d=KingdomStateData.get(s);var ops=KingdomStateOperations.get(s);var civics=KingdomCivicsData.get(s);var rows=new ArrayList<Row>();
@@ -95,7 +97,7 @@ public final class KingdomStatePanel {
                         rows.add(new Row(t.id(),stateName(d,t.from())+" → "+stateName(d,t.to()),KingdomStateGovernment.relationTitle(t.after())+" | "+decision(t.decision())+" | "+t.reparations()+" мед. | "+cityName(civics,t.cession())));
                     }
                     for(var b:ops.battles()){
-                        var a=ops.army(b.army());if(a!=null&&(Objects.equals(state,a.state())||Objects.equals(state,b.enemy())))rows.add(new Row(b.id(),"Сражение: "+b.description(),"Потери: "+b.losses().size()+" | Пленные: "+b.prisoners().size()+" | "+cityName(civics,b.occupiedTown())));
+                        var a=ops.army(b.army());if(a!=null&&(Objects.equals(state,a.state())||Objects.equals(state,b.enemy())))rows.add(new Row(b.id(),"Сражение: "+b.description(),"Потери: "+b.losses().size()+" | Пленные: "+b.prisoners().size()+" | "+cityName(civics,b.occupiedTown())+" | "+date(b.time())));
                     }
                 }
             }
