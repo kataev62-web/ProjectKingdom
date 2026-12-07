@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.HashSet;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -44,6 +45,8 @@ public final class KingdomAdministrationData extends SavedData {
     private final Map<UUID,ExpansionDebit> expansionDebits=new LinkedHashMap<>();
     private final Map<UUID,LinkedHashMap<UUID,JusticeCase>> justiceCases=new LinkedHashMap<>();
     private final Map<UUID,LinkedHashMap<UUID,PrisonRecord>> prisonRecords=new LinkedHashMap<>();
+    private final Set<UUID> pendingIntake=new HashSet<>();
+    private final Set<UUID> managedSentences=new HashSet<>();
     private final Map<UUID,LinkedHashMap<UUID,GuardRecord>> guardRecords=new LinkedHashMap<>();
     private final Map<UUID,LinkedHashMap<UUID,WarrantEntry>> warrants=new LinkedHashMap<>();
     private int dataVersion=DATA_VERSION;
@@ -291,22 +294,88 @@ public final class KingdomAdministrationData extends SavedData {
     }
     public boolean decideCase(UUID townId,UUID actor,UUID mayor,Set<MunicipalRole> actorRoles,UUID caseId,String decision,long fineCopper){
         if(!AdministrativePermissionService.mayManage(actor,founder(townId),mayor,actorRoles,AdministrativeKind.COURT))return false;
-        LinkedHashMap<UUID,JusticeCase> values=justiceCases.get(townId);JusticeCase prior=values==null?null:values.get(caseId);if(prior==null)return false;
-        try{JusticeCase assigned=prior.judge()==null?prior.assignJudge(actor):prior;if(!actor.equals(assigned.judge()))return false;values.put(caseId,assigned.decide(decision,fineCopper));setDirty();return true;}
+        LinkedHashMap<UUID,JusticeCase> values=justiceCases.get(townId);JusticeCase prior=values==null?null:values.get(caseId);if(prior==null||prior.status()==JusticeCase.Status.DECIDED||prior.status()==JusticeCase.Status.CLOSED)return false;
+        try{JusticeCase assigned=prior.judge()==null?prior.assignJudge(actor):prior;if(!actor.equals(assigned.judge())||actor.equals(prior.defendant())||actor.equals(prior.complainant()))return false;values.put(caseId,assigned.decide(decision,fineCopper));setDirty();return true;}
         catch(IllegalArgumentException ex){return false;}
+    }
+    /** Register a server-observed attempt, not a verdict. Repeated inputs are coalesced. */
+    public JusticeCase observeCrime(UUID townId,UUID victim,UUID suspect,String summary,long now){
+        if(townId==null||victim==null||suspect==null||victim.equals(suspect)||!JusticeCase.valid(summary,96)||now<0)return null;
+        var cases=justiceCases.computeIfAbsent(townId,unused->new LinkedHashMap<>());
+        for(var item:cases.values())if(item.status()==JusticeCase.Status.OPEN&&item.defendant().equals(suspect)
+                &&item.complainant().equals(victim)&&item.summary().equals(summary)&&now>=item.createdAt()
+                &&now-item.createdAt()<1200)return item;
+        var c=new JusticeCase(UUID.randomUUID(),townId,victim,suspect,null,JusticeCase.Status.OPEN,summary,"",0,now);
+        cases.put(c.id(),c);setDirty();return c;
+    }
+    public JusticeCase justiceCase(UUID townId,UUID caseId){
+        Map<UUID,JusticeCase> values=justiceCases.get(townId);return values==null?null:values.get(caseId);
+    }
+    public boolean assignCaseJudge(UUID townId,UUID actor,UUID mayor,Set<MunicipalRole> actorRoles,UUID caseId,UUID judge){
+        if(!AdministrativePermissionService.mayManage(actor,founder(townId),mayor,actorRoles,AdministrativeKind.COURT)
+                ||!AdministrativePermissionService.mayManage(judge,founder(townId),mayor,roles(townId,judge),AdministrativeKind.COURT))return false;
+        var prior=justiceCase(townId,caseId);
+        if(prior==null||prior.status()!=JusticeCase.Status.OPEN||judge.equals(prior.defendant())||judge.equals(prior.complainant()))return false;
+        justiceCases.get(townId).put(caseId,prior.assignJudge(judge));setDirty();return true;
+    }
+    /** Called after an exact physical cash transaction, on the server thread. */
+    public boolean settleJusticeFine(UUID townId,UUID caseId,UUID payer,long amount){
+        var prior=justiceCase(townId,caseId);
+        if(prior==null||prior.status()!=JusticeCase.Status.DECIDED||!prior.defendant().equals(payer)
+                ||amount<=0||prior.fineCopper()!=amount)return false;
+        justiceCases.get(townId).put(caseId,prior.settleFine());setDirty();return true;
+    }
+    public boolean hasSentence(UUID townId,UUID caseId){
+        var records=prisonRecords.get(townId);
+        return records!=null&&records.values().stream().anyMatch(r->caseId.equals(r.caseId()));
+    }
+    public List<PrisonRecord> activePrisoners(){
+        return prisonRecords.values().stream().flatMap(m->m.values().stream()).filter(PrisonRecord::active).toList();
+    }
+    public boolean managedSentence(PrisonRecord record){return managedSentences.contains(record.id());}
+    public boolean awaitsIntake(PrisonRecord record){return pendingIntake.contains(record.id());}
+    public PrisonRecord admit(PrisonRecord record,long now){
+        var map=prisonRecords.get(record.townId());
+        if(map==null||!record.equals(map.get(record.id()))||!record.active()||!managedSentence(record)||now<0||now>Long.MAX_VALUE-(record.sentenceEnd()-record.sentenceStart())||!pendingIntake.remove(record.id()))return null;
+        var admitted=new PrisonRecord(record.id(),record.townId(),record.prisoner(),record.caseId(),record.cellDimension(),record.cellPos(),
+                now,now+(record.sentenceEnd()-record.sentenceStart()),record.reason(),true);
+        map.put(record.id(),admitted);
+        var entries=warrants.get(record.townId());
+        if(entries!=null){var warrant=entries.get(record.prisoner());if(warrant!=null&&record.caseId().equals(warrant.caseId()))entries.remove(record.prisoner());}
+        setDirty();return admitted;
+    }
+    public WarrantEntry wanted(UUID townId,UUID target){
+        var entries=warrants.get(townId);return entries==null?null:entries.get(target);
+    }
+    public void expireSentence(PrisonRecord record,long now){
+        var map=prisonRecords.get(record.townId());
+        if(map!=null&&record.equals(map.get(record.id()))&&record.active()&&!awaitsIntake(record)&&now>=record.sentenceEnd()){
+            map.put(record.id(),record.release());setDirty();
+        }
     }
     public List<JusticeCase> justiceCases(UUID townId,int page,int pageSize){return page(justiceCases.get(townId),page,pageSize);}
     public boolean sentence(UUID townId,UUID actor,UUID mayor,Set<MunicipalRole> actorRoles,UUID prisoner,UUID caseId,
                             String dimension,long cellPos,long start,long end,String reason){
-        if(!AdministrativePermissionService.mayManage(actor,founder(townId),mayor,actorRoles,AdministrativeKind.PRISON)
+        if(!AdministrativePermissionService.mayManage(actor,founder(townId),mayor,actorRoles,AdministrativeKind.COURT)
+                ||caseId==null||hasSentence(townId,caseId)||justiceCase(townId,caseId)==null
+                ||justiceCase(townId,caseId).status()!=JusticeCase.Status.DECIDED
+                ||!actor.equals(justiceCase(townId,caseId).judge())
+                ||(wanted(townId,prisoner)!=null&&!caseId.equals(wanted(townId,prisoner).caseId()))
+                ||!prisoner.equals(justiceCase(townId,caseId).defendant())
+                ||activePrisoners().stream().anyMatch(r->r.prisoner().equals(prisoner)||r.cellDimension().equals(dimension)&&r.cellPos()==cellPos)
                 ||containerBindings(townId,AdministrativeBindingRole.PRISON_CELL).stream().noneMatch(c->c.dimension().equals(dimension)&&c.packedPos()==cellPos))return false;
         PrisonRecord value;try{value=new PrisonRecord(UUID.randomUUID(),townId,prisoner,caseId,dimension,cellPos,start,end,reason,true);}catch(IllegalArgumentException ex){return false;}
-        prisonRecords.computeIfAbsent(townId,unused->new LinkedHashMap<>()).put(value.id(),value);setDirty();return true;
+        prisonRecords.computeIfAbsent(townId,unused->new LinkedHashMap<>()).put(value.id(),value);
+        pendingIntake.add(value.id());managedSentences.add(value.id());
+        warrants.computeIfAbsent(townId,unused->new LinkedHashMap<>()).put(prisoner,new WarrantEntry(prisoner,caseId,reason,start));
+        setDirty();return true;
     }
     public boolean releasePrisoner(UUID townId,UUID actor,UUID mayor,Set<MunicipalRole> actorRoles,UUID recordId){
         if(!AdministrativePermissionService.mayManage(actor,founder(townId),mayor,actorRoles,AdministrativeKind.PRISON))return false;
         LinkedHashMap<UUID,PrisonRecord> values=prisonRecords.get(townId);PrisonRecord prior=values==null?null:values.get(recordId);if(prior==null||!prior.active())return false;
-        values.put(recordId,prior.release());setDirty();return true;
+        values.put(recordId,prior.release());pendingIntake.remove(recordId);
+        var entries=warrants.get(townId);if(entries!=null){var warrant=entries.get(prior.prisoner());if(warrant!=null&&java.util.Objects.equals(prior.caseId(),warrant.caseId()))entries.remove(prior.prisoner());}
+        setDirty();return true;
     }
     public List<PrisonRecord> prisonRecords(UUID townId,int page,int pageSize){return page(prisonRecords.get(townId),page,pageSize);}
     public boolean registerGuard(UUID townId,UUID actor,UUID mayor,Set<MunicipalRole> actorRoles,GuardRecord value){
@@ -407,7 +476,7 @@ public final class KingdomAdministrationData extends SavedData {
             CompoundTag row=prisoners.getCompound(i);if(!row.hasUUID("Id")||!row.hasUUID("Town")||!row.hasUUID("Prisoner"))continue;
             try{PrisonRecord value=new PrisonRecord(row.getUUID("Id"),row.getUUID("Town"),row.getUUID("Prisoner"),row.hasUUID("Case")?row.getUUID("Case"):null,
                     row.getString("Dimension"),row.getLong("Cell"),row.getLong("Start"),row.getLong("End"),row.getString("Reason"),row.getBoolean("Active"));
-                data.prisonRecords.computeIfAbsent(value.townId(),unused->new LinkedHashMap<>()).putIfAbsent(value.id(),value);}catch(IllegalArgumentException ignored){}
+                data.prisonRecords.computeIfAbsent(value.townId(),unused->new LinkedHashMap<>()).putIfAbsent(value.id(),value);if(row.getBoolean("ManagedSentence"))data.managedSentences.add(value.id());if(value.active()&&row.getBoolean("PendingIntake"))data.pendingIntake.add(value.id());}catch(IllegalArgumentException ignored){}
         }
         ListTag guards=root.getList("GuardRecords",Tag.TAG_COMPOUND);for(int i=0;i<guards.size();i++){
             CompoundTag row=guards.getCompound(i);if(!row.hasUUID("Id")||!row.hasUUID("Town")||!row.hasUUID("Guard"))continue;
@@ -464,7 +533,7 @@ public final class KingdomAdministrationData extends SavedData {
         ListTag prisoners=new ListTag();for(var town:prisonRecords.entrySet())for(PrisonRecord value:town.getValue().values()){
             CompoundTag row=new CompoundTag();row.putUUID("Id",value.id());row.putUUID("Town",value.townId());row.putUUID("Prisoner",value.prisoner());if(value.caseId()!=null)row.putUUID("Case",value.caseId());
             row.putString("Dimension",value.cellDimension());row.putLong("Cell",value.cellPos());row.putLong("Start",value.sentenceStart());row.putLong("End",value.sentenceEnd());
-            row.putString("Reason",value.reason());row.putBoolean("Active",value.active());prisoners.add(row);
+            row.putString("Reason",value.reason());row.putBoolean("Active",value.active());row.putBoolean("PendingIntake",awaitsIntake(value));row.putBoolean("ManagedSentence",managedSentence(value));prisoners.add(row);
         }root.put("PrisonRecords",prisoners);
         ListTag guards=new ListTag();for(var town:guardRecords.entrySet())for(GuardRecord value:town.getValue().values()){
             CompoundTag row=new CompoundTag();row.putUUID("Id",value.id());row.putUUID("Town",value.townId());row.putUUID("Guard",value.guardId());row.putString("Name",value.name());
