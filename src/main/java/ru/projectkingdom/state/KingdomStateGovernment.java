@@ -189,6 +189,12 @@ public final class KingdomStateGovernment {
             if(!restored)throw new IllegalStateException("Delivery compensation failed");return DENIED;
         }
         if(cart!=null)cart.getPersistentData().remove("KingdomTributeShipment");
-        states.closeObligation(id,ObligationStatus.PAID);ops.put(new Shipment(id,sh.carrier(),sh.source(),sh.destination(),sh.cart(),true,true));return "Дань доставлена и зачислена в казну.";
+        states.closeObligation(id,ObligationStatus.PAID);ops.put(new Shipment(id,sh.carrier(),sh.source(),sh.destination(),sh.cart(),true,true));
+        if(o.kind()==ObligationKind.TRIBUTE){
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(p,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRIBUTE_RECEIVED);
+            var city=KingdomCivicsData.get(s).townById(o.debtor());if(city!=null)
+                ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(s,city.mayor(),ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRIBUTE_RECEIVED);
+        }
+        return "Дань доставлена и зачислена в казну.";
     }
 }

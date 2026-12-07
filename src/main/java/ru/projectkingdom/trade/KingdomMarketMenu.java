@@ -183,7 +183,11 @@ public final class KingdomMarketMenu extends ChestMenu {
             boolean bought = KingdomMarketService.buyFromMarket(data, market, cashbox, warehouse, itemId, 1,
                     market.priceCopper, KingdomMarketService.playerPayment(viewer), viewer.getInventory(),
                     viewer.getUUID(), day(level));
-            if (bought) message("Куплено: " + name(itemId) + " за " + market.priceCopper + " медных.");
+            if (bought) {
+                var item=BuiltInRegistries.ITEM.get(new ResourceLocation(itemId));
+                ru.projectkingdom.quest.AvalonQuestHooks.purchase(viewer,new ItemStack(item));
+                message("Куплено: " + name(itemId) + " за " + market.priceCopper + " медных.");
+            }
             else message("Покупка не состоялась: не хватает монет, места или товара.");
         } finally {
             processing = false;
@@ -211,8 +215,10 @@ public final class KingdomMarketMenu extends ChestMenu {
         try {
             boolean sold = KingdomMarketService.sellToMarket(data, market, cashbox, warehouse, itemId, amount,
                     market.priceCopper, icons, KingdomMarketService.playerPayout(viewer), viewer.getUUID(), day(level));
-            if (sold) message("Продано: " + name(itemId) + " x" + amount + " за " + (market.priceCopper * amount)
-                    + " медных.");
+            if (sold) {
+                ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(viewer,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRADE_SETTLED);
+                message("Продано: " + name(itemId) + " x" + amount + " за " + (market.priceCopper * amount) + " медных.");
+            }
             else message("Продажа не состоялась: в кассе не хватает монет или склад полон.");
         } finally {
             processing = false;

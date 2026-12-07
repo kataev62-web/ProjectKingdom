@@ -104,7 +104,9 @@ public final class KingdomHospitalityMenu extends ChestMenu {
             icon(3,Items.COPPER_INGOT,"Цена за весь срок; оплата монетами прямо в кассу предприятия.");
         if(kind==EnterpriseKind.TAVERN){
             var arrivals=ru.projectkingdom.settlement.KingdomTavernImmigration.inspect(viewer.getServer(),enterprise);
-            icon(6,Items.VILLAGER_SPAWN_EGG,"Переселенцы без профессии: "+arrivals.residents()+"/"+arrivals.places()+" | "+arrivals.message());
+            if(enterprise.equals(ru.projectkingdom.quest.AvalonStartData.get(viewer.getServer()).tavern()))
+                icon(6,Items.WRITABLE_BOOK,"Авалон — регистрация, еда, ночлег и вакансии");
+            else icon(6,Items.VILLAGER_SPAWN_EGG,"Переселенцы без профессии: "+arrivals.residents()+"/"+arrivals.places()+" | "+arrivals.message());
             icon(7,Items.RED_BED,"Кровати под крышей: "+arrivals.beds()+" | 1 место = 1 житель");
             icon(8,Items.BREAD,"Свежие порции в таверне: "+arrivals.meals()+" | минимум 2 для приглашения");
         }
@@ -141,6 +143,7 @@ public final class KingdomHospitalityMenu extends ChestMenu {
         UUID tapped=slots.get(slot);
         if(tapped!=null){selected=tapped;render();return;}
         var rentals=KingdomRentalsData.get(viewer.getServer());
+        if(slot==6&&enterprise.equals(ru.projectkingdom.quest.AvalonStartData.get(viewer.getServer()).tavern())){ru.projectkingdom.quest.AvalonStartMenu.open(viewer);return;}
         if(slot==21){page=Math.max(0,page-1);selected=null;render();return;}
         if(slot==22){page++;selected=null;render();return;}
         if(slot==3&&kind==EnterpriseKind.TAVERN&&manager()){

@@ -138,9 +138,13 @@ public final class KingdomPayrollData extends SavedData {
             long amount=Math.min(10000L,c.owedCopper());
             if(amount<1)continue;
             KingdomCivicsData civics=KingdomCivicsData.get(server);
-            if(!civics.payTownObligation(c.town(),amount))continue;
-            if(!KingdomCurrency.credit(worker,amount)){
-                if(!civics.refundTown(c.town(),amount))throw new IllegalStateException("City wage rollback failed");
+            if(!c.town().equals(KingdomMainMenu.nearbyAdministrativeTown(worker,ru.projectkingdom.administration.AdministrativeKind.BANK)))continue;
+            var vault=KingdomPhysicalCash.townVault(worker,c.town(),ru.projectkingdom.administration.AdministrativeBindingRole.BANK_VAULT);
+            var admin=ru.projectkingdom.administration.KingdomAdministrationData.get(server);
+            if(vault==null||KingdomBankData.freePhysicalCopper(KingdomPhysicalCash.value(vault),admin.bankReserve(c.town()),admin.treasuryReserve(c.town()),admin.heldExpansionProceeds(c.town()))<0
+                    ||!KingdomPhysicalCash.withdraw(worker,vault,amount))continue;
+            if(!civics.payTownObligation(c.town(),amount)){
+                if(!KingdomPhysicalCash.deposit(worker,vault,amount))throw new IllegalStateException("City wage rollback failed");
                 continue;
             }
             Contract updated=new Contract(c.town(),id,c.dailyCopper(),c.lastPaidDay(),c.owedCopper()-amount);

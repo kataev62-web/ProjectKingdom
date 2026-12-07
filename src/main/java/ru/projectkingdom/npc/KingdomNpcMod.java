@@ -73,6 +73,7 @@ public final class KingdomNpcMod {
         KingdomNetwork.register();
         new KingdomFemaleOutfitSync();
         MinecraftForge.EVENT_BUS.register(new KingdomBookGuardian());
+        MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.quest.AvalonStartService());
         // The peace rules of the city territory: no hostile spawns and no
         // attacks on players and peaceful residents inside a city.
         MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.state.KingdomTerritoryEvents());
@@ -422,6 +423,7 @@ public final class KingdomNpcMod {
         KingdomExpansionCommands.register(event);
         ru.projectkingdom.state.KingdomStateCommands.register(event);
         ru.projectkingdom.life.KingdomLifeCommands.register(event.getDispatcher());
+        ru.projectkingdom.quest.AvalonStartCommands.register(event.getDispatcher());
         registerCommands(event.getDispatcher());
     }
 

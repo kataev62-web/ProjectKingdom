@@ -44,8 +44,10 @@ public final class KingdomSupplyOrders extends SavedData {
         }
     }
     private final Map<UUID, Order> orders = new LinkedHashMap<>();
+    private transient MinecraftServer server;
     public static KingdomSupplyOrders get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(KingdomSupplyOrders::load, KingdomSupplyOrders::new, KEY);
+        var data=server.overworld().getDataStorage().computeIfAbsent(KingdomSupplyOrders::load, KingdomSupplyOrders::new, KEY);
+        data.server=server;return data;
     }
     public Collection<Order> all() { return Collections.unmodifiableCollection(orders.values()); }
     public Order find(UUID id) { return orders.get(id); }
@@ -242,7 +244,14 @@ public final class KingdomSupplyOrders extends SavedData {
         Order o=orders.get(id);
         if(o==null || o.pendingKind!=kind || o.pendingQuantity!=quantity
                 || !Objects.equals(o.pendingCourier,courier))return false;
-        clearPending(o);setDirty();return true;
+        boolean completed=kind==TransferKind.DELIVERY&&o.state==State.DELIVERED&&o.delivered==o.count&&o.pendingDeliveredBefore<o.delivered;
+        clearPending(o);setDirty();
+        if(completed&&server!=null&&o.mode==Mode.COURIER&&o.goodsPaid&&o.deliveryPaid){
+            for(UUID player:new UUID[]{o.buyer,o.courier})if(player!=null)
+                ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.CARGO_DELIVERED);
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,o.buyer,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRADE_SETTLED);
+        }
+        return true;
     }
     /** Safe only if no physical inventory mutation occurred. */
     public boolean abortTransfer(UUID id, UUID courier, TransferKind kind, int quantity) {

@@ -8,9 +8,8 @@ public final class AvalonQuestProgress {
     public enum Status { LOCKED, AVAILABLE, COMPLETED }
     public record Entry(Quest quest, Status status, String reward) {}
     private static final Set<String> EVENTS = new HashSet<>();
-    // Army and transport are not released in wave 1. Preserve existing verified facts,
-    // but do not advertise unimplemented activities as available.
-    private static final Set<String> DEFERRED = Set.of("cargo", "port", "military", "patrol");
+    // Sea delivery is only available with a verified physical route.
+    private static final Set<String> DEFERRED = Set.of();
     private static final Set<String> CONTRACTS = Set.of("cargo","port","patrol","smith","pottery","bread","mine","farm","herd","wood");
     static { for (Quest q : ALL) EVENTS.add(q.event()); }
     private final Set<String> facts = new HashSet<>();
