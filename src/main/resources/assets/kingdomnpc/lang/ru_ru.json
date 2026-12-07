@@ -68,5 +68,7 @@
   "entity.minecraft.villager.kingdomnpc.baker": "Пекарь",
   "entity.minecraft.villager.kingdomnpc.potter": "Гончар",
   "entity.minecraft.villager.kingdomnpc.weaver": "Ткач",
-  "entity.minecraft.villager.kingdomnpc.tanner": "Кожевник"
+  "entity.minecraft.villager.kingdomnpc.tanner": "Кожевник",
+  "block.kingdomnpc.port": "Порт Королевства",
+  "item.kingdomnpc.port": "Порт Королевства"
 }

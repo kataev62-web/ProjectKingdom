@@ -17,6 +17,7 @@ public enum EnterpriseKind {
     COURIER("courier", "Курьерская служба", "Курьерская служба", true),
     HOTEL("hotel", "Гостиница", "Гостиница", true),
     TAVERN("tavern", "Таверна", "Таверна", true),
+    PORT("port", "Торговый порт", "Порт", false),
     LEGACY("legacy", "Старое предприятие", "Предприятие", false);
 
     private final String id;
