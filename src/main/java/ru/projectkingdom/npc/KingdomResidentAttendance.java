@@ -14,6 +14,11 @@ public final class KingdomResidentAttendance extends SavedData {
             KingdomResidentAttendance::new,"kingdom_resident_attendance_v1");
     }
     public long ticks(UUID id){return totals.getOrDefault(id,0L);}
+    /** Work completion from a server-verified one-shot profession task. */
+    public void recordCompletedWork(UUID id,long workTicks){
+        if(id==null||workTicks<=0)return;
+        long total=ticks(id);totals.put(id,total>Long.MAX_VALUE-workTicks?Long.MAX_VALUE:total+workTicks);setDirty();
+    }
     public void forget(UUID id){observations.remove(id);}
     public void observe(UUID id,long tick,boolean working) {
         Long previous=working?observations.put(id,tick):observations.remove(id);

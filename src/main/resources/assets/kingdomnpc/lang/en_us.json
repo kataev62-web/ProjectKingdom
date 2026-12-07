@@ -17,5 +17,12 @@
   "screen.kingdomnpc.land.debt": "Arrears: %s copper",
   "screen.kingdomnpc.land.reservation_unavailable": "Lease reservation unavailable. Land is not sold.",
   "screen.kingdomnpc.land.reserve": "Reserve lease",
-  "screen.kingdomnpc.land.lease_selected": "Pay for selected plot"
+  "screen.kingdomnpc.land.lease_selected": "Pay for selected plot",
+  "block.kingdomnpc.clinic": "Clinic",
+  "block.kingdomnpc.temple": "Temple",
+  "block.kingdomnpc.military_hospital": "Military Hospital",
+  "item.kingdomnpc.clinic": "Clinic",
+  "item.kingdomnpc.temple": "Temple",
+  "item.kingdomnpc.military_hospital": "Military Hospital",
+  "item.kingdomnpc.bandage": "Bandage"
 }

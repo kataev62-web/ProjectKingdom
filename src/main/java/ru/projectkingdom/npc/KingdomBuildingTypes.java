@@ -10,7 +10,10 @@ public final class KingdomBuildingTypes {
         HOUSE("Жилой дом", 9, 11, 1, "minecraft:crafting_table"),
         WAREHOUSE("Склад", 13, 15, 1, "minecraft:barrel"),
         SMITHY("Кузница", 11, 13, 1, "minecraft:smithing_table"),
-        TAVERN("Таверна", 13, 15, 2, "minecraft:brewing_stand");
+        TAVERN("Таверна", 13, 15, 2, "minecraft:brewing_stand"),
+        CLINIC("Лечебница", 11, 13, 1, "minecraft:brewing_stand"),
+        TEMPLE("Храм", 13, 15, 2, "minecraft:bell"),
+        MILITARY_HOSPITAL("Военный госпиталь", 13, 15, 1, "minecraft:campfire");
         public final String title, station;
         public final int width, length, floors;
         Type(String title,int width,int length,int floors,String station){this.title=title;this.width=width;this.length=length;this.floors=floors;this.station=station;}

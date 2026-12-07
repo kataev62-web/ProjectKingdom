@@ -77,6 +77,41 @@ public final class KingdomBankData extends SavedData {
     /** Legacy receipts are preserved here for an administrator, but never withdrawable. */
     private final Map<UUID,Long> legacyAccounts=new LinkedHashMap<>();
     public long legacyBalance(UUID owner){return legacyAccounts.getOrDefault(owner,0L);}
+
+    /** Moves only already-recorded legacy claims; it never creates or withdraws physical coins. */
+    public boolean inheritLegacyAccounts(UUID deceased, UUID heir) {
+        if (!canInheritLegacyAccounts(deceased, heir)) return false;
+        try {
+            long pending = accounts.getOrDefault(deceased, 0L);
+            long archived = legacyAccounts.getOrDefault(deceased, 0L);
+            long heirPending = accounts.getOrDefault(heir, 0L);
+            long heirArchived = legacyAccounts.getOrDefault(heir, 0L);
+            long nextPending = Math.addExact(heirPending, pending);
+            long nextArchived = Math.addExact(heirArchived, archived);
+            UUID oldHome = accountHomes.get(deceased), heirHome = accountHomes.get(heir);
+            if (oldHome != null && heirHome != null && !oldHome.equals(heirHome)) return false;
+            accounts.remove(deceased); legacyAccounts.remove(deceased); accountHomes.remove(deceased);
+            if (nextPending > 0) accounts.put(heir, nextPending);
+            if (nextArchived > 0) legacyAccounts.put(heir, nextArchived);
+            if (oldHome != null) accountHomes.putIfAbsent(heir, oldHome);
+            setDirty();
+            return true;
+        } catch (ArithmeticException overflow) {
+            return false;
+        }
+    }
+    public boolean canInheritLegacyAccounts(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        UUID oldHome = accountHomes.get(deceased), heirHome = accountHomes.get(heir);
+        if (oldHome != null && heirHome != null && !oldHome.equals(heirHome)) return false;
+        try {
+            Math.addExact(accounts.getOrDefault(heir, 0L), accounts.getOrDefault(deceased, 0L));
+            Math.addExact(legacyAccounts.getOrDefault(heir, 0L), legacyAccounts.getOrDefault(deceased, 0L));
+            return true;
+        } catch (ArithmeticException overflow) {
+            return false;
+        }
+    }
     private final Map<UUID,Long> auditConfirmations=new LinkedHashMap<>();
     public enum ReconcileStatus { CONFIRM_REQUIRED, DONE, NOT_AUTHORIZED, NOT_IN_BANK,
         NO_VAULT, VAULT_NOT_EMPTY, NOTHING_TO_ARCHIVE, TOO_MANY_ENTRIES }
