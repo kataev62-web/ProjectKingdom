@@ -66,6 +66,7 @@ public final class KingdomNpcMod {
         KingdomConstructionRegistry.register();
         KingdomAdministrationRegistry.register();
         KingdomSettlementRegistry.register();
+        ru.projectkingdom.maritime.KingdomPortRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
         ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomNetwork.register();
@@ -77,6 +78,7 @@ public final class KingdomNpcMod {
         // A sign in a plot opens the land desk of that plot.
         MinecraftForge.EVENT_BUS.register(new KingdomLandSignHandler());
         MinecraftForge.EVENT_BUS.register(this);
+        MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.maritime.KingdomMaritimeEvents());
     }
 
     /** Register rooms even if another mod's block-use handler canceled the click.

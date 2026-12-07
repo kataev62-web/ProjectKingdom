@@ -17,5 +17,7 @@
   "screen.kingdomnpc.land.debt": "Arrears: %s copper",
   "screen.kingdomnpc.land.reservation_unavailable": "Lease reservation unavailable. Land is not sold.",
   "screen.kingdomnpc.land.reserve": "Reserve lease",
-  "screen.kingdomnpc.land.lease_selected": "Pay for selected plot"
+  "screen.kingdomnpc.land.lease_selected": "Pay for selected plot",
+  "block.kingdomnpc.port": "Kingdom Port",
+  "item.kingdomnpc.port": "Kingdom Port"
 }
