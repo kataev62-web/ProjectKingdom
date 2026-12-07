@@ -7,6 +7,7 @@ import java.util.function.ToLongFunction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /** Server-thread exchange of actual stacks. The caller proves distinct backing inventories.
@@ -65,9 +66,20 @@ final class ResidentPhysicalPurchase {
                 nextPurse, nextSeller, nextBag);
     }
 
+    /**
+     * The wage of a resident from the till of the enterprise.
+     *
+     * <p>The till pays the exact amount and keeps the change: a till that holds
+     * only big coins breaks one of them into small coins for the wage. The
+     * total value of the world never changes and the real coins keep their
+     * marks.
+     *
+     * @param coins the real coin items in the order gold, silver, copper.
+     */
     static Plan cashWage(List<ItemStack> purse, Container cashbox, long amount,
-            ToLongFunction<ItemStack> value) {
+            ToLongFunction<ItemStack> value, Item[] coins) {
         if (amount < 1 || amount > 10_000 || purse.size() > 36) return null;
+        if (coins == null || coins.length < 3) return null;
         var beforePurse = copy(purse);
         for (var stack : beforePurse) if (!stack.isEmpty() && value.applyAsLong(stack) <= 0) return null;
         var beforeCash = snapshot(cashbox);
@@ -79,29 +91,90 @@ final class ResidentPhysicalPurchase {
         long[] available = new long[3];
         for (var stack : nextCash) for (int k=0;k<3;k++)
             if (!stack.isEmpty() && value.applyAsLong(stack)==denominations[k]) available[k]+=stack.getCount();
-        long[] selection=null;
-        for (long gold=Math.min(available[0],amount/10_000);gold>=0;gold--) {
-            long rest=amount-gold*10_000;
-            long silver=Math.min(available[1],rest/100), copper=rest-silver*100;
-            if(copper<=available[2]) {selection=new long[]{gold,silver,copper};break;}
-        }
-        if(selection==null)return null;
-        for(int k=0;k<3;k++) {
-            long need=selection[k];
-            for(int i=0;i<nextCash.size()&&need>0;i++) {
-                var stack=nextCash.get(i);
-                if(stack.isEmpty()||value.applyAsLong(stack)!=denominations[k]
-                        ||!cashbox.canTakeItem(capacity,i,stack))continue;
-                int n=(int)Math.min(need,stack.getCount());
-                var moved=stack.copy();moved.setCount(n);
-                if(!insert(capacity,nextPurse,moved))return null;
-                stack.shrink(n);need-=n;
+        // What the resident receives: the biggest coins of the till that fit.
+        long rest=amount;
+        long gold=Math.min(available[0],rest/denominations[0]);rest-=gold*denominations[0];
+        long silver=Math.min(available[1],rest/denominations[1]);rest-=silver*denominations[1];
+        long copper=Math.min(available[2],rest);rest-=copper;
+        // The rest is paid in small coins: the till breaks one bigger coin and
+        // keeps the change of the broken coin.
+        long brokenSilver=0,brokenGold=0,change=0;
+        if(rest>0) {
+            brokenSilver=Math.min(available[1]-silver,(rest+denominations[1]-1)/denominations[1]);
+            if(brokenSilver>0) change=brokenSilver*denominations[1]-rest;
+            else {
+                brokenGold=Math.min(available[0]-gold,(rest+denominations[0]-1)/denominations[0]);
+                if(brokenGold<=0)return null;
+                change=brokenGold*denominations[0]-rest;
             }
-            if(need!=0)return null;
+        }
+        // The whole coins of the wage move as they are: their marks stay with them.
+        for(int k=0;k<3;k++) {
+            long count=k==0?gold:k==1?silver:copper;
+            if(count<=0)continue;
+            var taken=takeCoins(nextCash,cashbox,capacity,k,count,value,denominations);
+            if(taken==null)return null;
+            for(var stack:taken)if(!insert(capacity,nextPurse,stack))return null;
+        }
+        // The broken coin of the till pays the rest in small coins.
+        if(rest>0) {
+            var broken=brokenSilver>0
+                ?takeCoins(nextCash,cashbox,capacity,1,brokenSilver,value,denominations)
+                :takeCoins(nextCash,cashbox,capacity,0,brokenGold,value,denominations);
+            if(broken==null||broken.isEmpty())return null;
+            var mark=broken.get(0).getTag();
+            if(!insertAmount(capacity,nextPurse,rest,coins,mark))return null;
+            if(!insertAmount(cashbox,nextCash,change,coins,mark))return null;
         }
         nextPurse.removeIf(ItemStack::isEmpty);
         var unused=new net.minecraft.world.SimpleContainer(0);
         return new Plan(purse,cashbox,unused,beforePurse,beforeCash,List.of(),nextPurse,nextCash,List.of());
+    }
+
+    /**
+     * Removes the real coins of one denomination from a till.
+     *
+     * @return the actual stacks that leave the till, null when the till does
+     *         not hold enough coins of this denomination.
+     */
+    private static List<ItemStack> takeCoins(List<ItemStack> till, Container cashbox, Container capacity,
+            int kind, long count, ToLongFunction<ItemStack> value, long[] denominations) {
+        List<ItemStack> taken=new ArrayList<>();
+        for(int i=0;i<till.size()&&count>0;i++) {
+            var stack=till.get(i);
+            if(stack.isEmpty()||value.applyAsLong(stack)!=denominations[kind])continue;
+            if(!cashbox.canTakeItem(capacity,i,stack))return null;
+            int n=(int)Math.min(count,stack.getCount());
+            var moved=stack.copy();moved.setCount(n);
+            taken.add(moved);
+            stack.shrink(n);count-=n;
+        }
+        return count==0?taken:null;
+    }
+
+    /**
+     * Puts an amount of copper units into a list of slots as real coins.
+     *
+     * <p>The biggest coins come first, so that the change of a till needs as
+     * few slots as possible.
+     */
+    private static boolean insertAmount(Container target,List<ItemStack> slots,long amount,
+            Item[] coins,CompoundTag mark) {
+        if(amount<=0)return true;
+        long gold=amount/10_000,rest=amount%10_000;
+        long silver=rest/100,copper=rest%100;
+        if(gold>0&&!insert(target,slots,coinStack(coins[0],gold,mark)))return false;
+        if(silver>0&&!insert(target,slots,coinStack(coins[1],silver,mark)))return false;
+        if(copper>0&&!insert(target,slots,coinStack(coins[2],copper,mark)))return false;
+        return true;
+    }
+
+    /** A real coin stack that keeps the marks of the coin it comes from. */
+    private static ItemStack coinStack(Item coin,long count,CompoundTag mark) {
+        var stack=new ItemStack(coin);
+        stack.setCount((int)Math.max(1,Math.min(count,Integer.MAX_VALUE)));
+        if(mark!=null)stack.setTag(mark.copy());
+        return stack;
     }
 
     record WagePlan(Plan plan, long paid) {}

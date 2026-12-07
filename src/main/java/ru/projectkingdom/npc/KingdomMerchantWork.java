@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
 import ru.projectkingdom.trade.KingdomMarketData;
 import ru.projectkingdom.trade.KingdomMarketService;
 
@@ -27,7 +28,7 @@ public final class KingdomMerchantWork {
         if (destination == null) return false;
         // 1: the goods that were bought reach the real warehouse of the employer.
         // The tools of the merchant stay with him and never block his work.
-        if (KingdomProfessionWork.hasDeliverable(w.fieldInventory)) {
+        if (KingdomProfessionWork.hasDeliverable(w)) {
             BlockPos dest = new BlockPos(w.destX, w.destY, w.destZ);
             BlockPos stand = KingdomProfessionWork.approach(level, dest);
             if (npc.distanceToSqr(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5) > REACH * REACH) {
@@ -49,7 +50,13 @@ public final class KingdomMerchantWork {
         // 3: a listed good is bought with the real coins of the wage purse.
         String item = affordable(level, w, market);
         if (item == null) return false;
-        return KingdomMarketService.buyForNpc(level.getServer(), level, npc, w, market, item, LOT);
+        boolean bought = KingdomMarketService.buyForNpc(level.getServer(), level, npc, w, market, item, LOT);
+        if (bought) {
+            // The goods of the market are the cargo of the merchant: only they
+            // reach the finished warehouse of his employer.
+            KingdomProfessionWork.markCargo(w, item, LOT);
+        }
+        return bought;
     }
 
     /** The nearest real market of the own dimension. */

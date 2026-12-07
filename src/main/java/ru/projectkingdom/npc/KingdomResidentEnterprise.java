@@ -285,7 +285,7 @@ public final class KingdomResidentEnterprise {
     /** Returns the coins of a failed payment to the resident. */
     public static void refund(KingdomNpcData.Worker worker, Container from, long amount) {
         if (worker == null || from == null || amount < 1 || amount > MAX_RESIDENT_RENT) return;
-        var plan = ResidentPhysicalPurchase.cashWage(worker.wagePurse, from, amount, KingdomCurrency::value);
+        var plan = ResidentPhysicalPurchase.cashWage(worker.wagePurse, from, amount, KingdomCurrency::value, KingdomCurrency.coins());
         if (plan == null) return;
         try { plan.commit(); } catch (RuntimeException uncertain) { /* the coins stay where they are */ }
     }

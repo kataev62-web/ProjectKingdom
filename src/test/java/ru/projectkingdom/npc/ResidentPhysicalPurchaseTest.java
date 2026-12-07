@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,6 +24,8 @@ class ResidentPhysicalPurchaseTest {
         if (stack.is(Items.COPPER_INGOT)) return 1;
         return 0;
     }
+    // The coins of the test are built after the bootstrap of the game.
+    private static Item[] coins(){ return new Item[]{Items.GOLD_NUGGET,Items.IRON_NUGGET,Items.COPPER_INGOT}; }
     private static List<ItemStack> purse(ItemStack... stacks) { return new ArrayList<>(List.of(stacks)); }
     private static SimpleContainer stock(int count) {
         var container = new SimpleContainer(4); container.setItem(0,new ItemStack(Items.WHEAT,count)); return container;
@@ -101,15 +104,63 @@ class ResidentPhysicalPurchaseTest {
         var coins=new ItemStack(Items.COPPER_INGOT,64);coins.getOrCreateTag().putString("origin","company");
         cash.setItem(0,coins);cash.setItem(1,new ItemStack(Items.COPPER_INGOT,36));
         var purse=purse();
-        var plan=ResidentPhysicalPurchase.cashWage(purse,cash,100,ResidentPhysicalPurchaseTest::value);
+        var plan=ResidentPhysicalPurchase.cashWage(purse,cash,100,ResidentPhysicalPurchaseTest::value,coins());
         assertNotNull(plan);assertTrue(plan.commit());assertTrue(cash.isEmpty());
         assertEquals(2,purse.size());assertEquals(64,purse.get(0).getCount());
         assertEquals("company",purse.get(0).getTag().getString("origin"));
         assertTrue(purse.stream().allMatch(s -> s.is(Items.COPPER_INGOT)));
         cash.setItem(0,new ItemStack(Items.GOLD_NUGGET));
-        assertNull(ResidentPhysicalPurchase.cashWage(purse,cash,100,ResidentPhysicalPurchaseTest::value));
-        assertEquals(1,cash.getItem(0).getCount());
+        // The till breaks the gold coin and keeps the change: the wage is paid
+        // with real coins and the value of the till does not grow.
+        var broken=ResidentPhysicalPurchase.cashWage(purse,cash,100,ResidentPhysicalPurchaseTest::value,coins());
+        assertNotNull(broken);assertTrue(broken.commit());
+        assertEquals(9900,cashValue(cash));
+        assertEquals(200,purseValue(purse));
     }
+    @Test void tillWithOnlyBigCoinsPaysSmallWageAndKeepsTheChange() {
+        var cash=new SimpleContainer(8);
+        for(int slot=0;slot<5;slot++)cash.setItem(slot,new ItemStack(Items.IRON_NUGGET));
+        var purse=purse(new ItemStack(Items.COPPER_INGOT,12));
+        var plan=ResidentPhysicalPurchase.cashWage(purse,cash,6,ResidentPhysicalPurchaseTest::value,coins());
+        assertNotNull(plan);assertTrue(plan.commit());
+        // The till breaks one silver coin: the resident gets six copper, the
+        // till keeps four silver and ninety four copper.
+        assertEquals(494,cashValue(cash));
+        assertEquals(18,purseValue(purse));
+        assertTrue(purse.stream().allMatch(s -> s.is(Items.COPPER_INGOT)));
+        long silver=0,copper=0;
+        for(int slot=0;slot<cash.getContainerSize();slot++){
+            var stack=cash.getItem(slot);
+            if(stack.isEmpty())continue;
+            if(stack.is(Items.IRON_NUGGET))silver+=stack.getCount();
+            if(stack.is(Items.COPPER_INGOT))copper+=stack.getCount();
+        }
+        assertEquals(4,silver);assertEquals(94,copper);
+    }
+    @Test void tillWithoutEnoughMoneyLeavesEverythingUntouched() {
+        var cash=new SimpleContainer(2);cash.setItem(0,new ItemStack(Items.IRON_NUGGET));
+        var purse=purse(new ItemStack(Items.COPPER_INGOT,12));
+        assertNull(ResidentPhysicalPurchase.cashWage(purse,cash,250,ResidentPhysicalPurchaseTest::value,coins()));
+        assertEquals(1,cash.getItem(0).getCount());assertEquals(12,purse.get(0).getCount());
+    }
+    private static long cashValue(SimpleContainer container) {
+        long sum=0;
+        for(int slot=0;slot<container.getContainerSize();slot++){
+            var stack=container.getItem(slot);
+            if(stack.isEmpty())continue;
+            sum+=value(stack)*stack.getCount();
+        }
+        return sum;
+    }
+    private static long purseValue(List<ItemStack> purse) {
+        long sum=0;
+        for(var stack:purse){
+            if(stack==null||stack.isEmpty())continue;
+            sum+=value(stack)*stack.getCount();
+        }
+        return sum;
+    }
+
     @Test void rejectedDeathDropsRemainOwnedAndAcceptedDropsCannotRepeat() {
         var owned=purse(new ItemStack(Items.WHEAT,3),new ItemStack(Items.COPPER_INGOT,5));
         var accepted=new ArrayList<ItemStack>();

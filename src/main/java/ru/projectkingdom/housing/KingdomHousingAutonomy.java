@@ -61,9 +61,13 @@ public final class KingdomHousingAutonomy {
     /** A resident without a home looks for a place of his own. */
     private static void act(MinecraftServer server, ServerLevel level, Villager npc,
                             KingdomNpcData.Worker worker) {
-        if (worker.ageYears < 18 || worker.hasHome) return;
+        if (worker.ageYears < 18) return;
         if (worker.settlement == null || worker.settlement.isEmpty()) return;
         if ("wilderness".equals(worker.settlement)) return;
+        // A resident with a home of his own is left alone. A resident of the
+        // tavern keeps looking for a permanent place: the bed of the tavern is
+        // only a temporary home.
+        if (worker.hasHome && !worker.homeIsTemporary) return;
         UUID town = town(worker.settlement);
         if (town == null) return;
 
@@ -75,6 +79,9 @@ public final class KingdomHousingAutonomy {
             if (slot >= 0) {
                 var outcome = KingdomHousingService.settle(server, level, home, slot, npc, worker);
                 if (outcome.ok()) {
+                    // The place of his own is a permanent home now.
+                    worker.homeIsTemporary = false;
+                    KingdomNpcData.get(server).setDirty();
                     notify(server, level, npc, worker, outcome.message());
                     return;
                 }
@@ -82,9 +89,11 @@ public final class KingdomHousingAutonomy {
         }
 
         // No place in a house: the tavern of the settlement takes the resident in.
+        if (worker.hasHome) return;
         var bed = KingdomTavernImmigration.freeTavernBed(server, town, worker.entityId);
         if (bed == null) return;
         worker.hasHome = true;
+        worker.homeIsTemporary = true;
         worker.homeX = bed.getX();
         worker.homeY = bed.getY();
         worker.homeZ = bed.getZ();

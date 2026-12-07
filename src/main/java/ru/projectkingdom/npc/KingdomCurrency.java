@@ -42,6 +42,10 @@ public final class KingdomCurrency {
         return 0;
     }
 
+    /** The real coin items in the order gold, silver, copper. */
+    public static Item[] coins() {
+        return new Item[]{ GOLD.get(), SILVER.get(), COPPER.get() };
+    }
     public static Item coin(MoneyDenomination denomination) {
         return switch (denomination) {
             case COPPER -> COPPER.get();

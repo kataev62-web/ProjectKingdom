@@ -105,6 +105,8 @@ public final class KingdomNpcData extends SavedData {
         public long lastWorkedDay;
         public int homeX, homeY, homeZ;
         public boolean hasHome = false;
+    // The bed of the tavern is a temporary home: the resident keeps looking.
+    public boolean homeIsTemporary = false;
         /** Last actual observed position inside the legally owned city, not an invented home. */
         public boolean hasLastSafe=false;
         public int lastSafeX,lastSafeY,lastSafeZ;
@@ -129,6 +131,7 @@ public final class KingdomNpcData extends SavedData {
         public int thirst = 80;
         /** The game day of the last drink, so the water is not drunk twice in a day. */
         public long lastDrinkDay = -1;
+        public long lastRiteDay = -1;
         public String settlement = "wilderness";
         public String familyName = "";
         public long lastLifeDay;
@@ -228,6 +231,7 @@ public final class KingdomNpcData extends SavedData {
             w.dietDairy=t.contains("DietDairy",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietDairy")):50;
             w.lastMealTick=t.contains("LastMealTick",Tag.TAG_LONG)?t.getLong("LastMealTick"):-1;
             w.lastMealDay=t.contains("LastMealDay",Tag.TAG_LONG)?t.getLong("LastMealDay"):-1;
+    w.lastRiteDay=t.contains("LastRiteDay",Tag.TAG_LONG)?t.getLong("LastRiteDay"):-1;
             w.rationsEnabled=t.getBoolean("RationsEnabled");
             w.butcherDelivery=t.getBoolean("ButcherDelivery");
             w.energy = t.contains("Energy", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Energy")) : 80;
@@ -308,6 +312,7 @@ public final class KingdomNpcData extends SavedData {
                 w.lastSafeZ=t.getInt("LastSafeZ");
             }
             w.hasHome = t.getBoolean("HasHome");
+    w.homeIsTemporary = t.getBoolean("HomeIsTemporary");
             if (w.hasHome) { w.homeX=t.getInt("HomeX"); w.homeY=t.getInt("HomeY"); w.homeZ=t.getInt("HomeZ"); }
             return w;
         }
@@ -322,7 +327,7 @@ public final class KingdomNpcData extends SavedData {
             t.putBoolean("Paused", contractPaused);
             t.putString("Order", order); t.putLong("WorkUnits", workUnits);
             t.putLong("Produced", produced); t.putLong("LastWorked", lastWorkedDay);
-            t.putInt("SkillXp", skillXp); t.putBoolean("HasHome", hasHome);
+            t.putInt("SkillXp", skillXp); t.putBoolean("HasHome", hasHome); t.putBoolean("HomeIsTemporary", homeIsTemporary);
             t.putBoolean("HasLastSafe",hasLastSafe);
             if(hasLastSafe){t.putInt("LastSafeX",lastSafeX);t.putInt("LastSafeY",lastSafeY);t.putInt("LastSafeZ",lastSafeZ);}
             t.putInt("Hunger",hunger);t.putInt("Energy",energy);t.putInt("Morale",morale);t.putInt("Safety",safety);
@@ -330,7 +335,7 @@ public final class KingdomNpcData extends SavedData {
             t.putBoolean("FatigueRestRequired",fatigueRestRequired);
             t.putInt("DietGrain",dietGrain);t.putInt("DietFruit",dietFruit);
             t.putInt("DietVegetables",dietVegetables);t.putInt("DietProtein",dietProtein);
-            t.putInt("DietDairy",dietDairy);t.putLong("LastMealDay",lastMealDay);t.putLong("LastMealTick",lastMealTick);
+            t.putInt("DietDairy",dietDairy);t.putLong("LastRiteDay",lastRiteDay);t.putLong("LastMealDay",lastMealDay);t.putLong("LastMealTick",lastMealTick);
             t.putBoolean("RationsEnabled",rationsEnabled);
             t.putBoolean("ButcherDelivery",butcherDelivery);
             t.putString("Settlement",settlement);t.putString("FamilyName",familyName);

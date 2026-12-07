@@ -32,7 +32,7 @@ class KingdomNpcDutyTest {
         assertTrue(KingdomNpcDuty.hasPhysicalExecutor("guard"));
         for (String job : new String[]{"priest", "medic"}) {
             assertEquals(KingdomNpcDuty.Kind.SERVICE, KingdomNpcDuty.kind(job));
-            assertFalse(KingdomNpcDuty.hasPhysicalExecutor(job));
+            assertTrue(KingdomNpcDuty.hasPhysicalExecutor(job));
         }
     }
 

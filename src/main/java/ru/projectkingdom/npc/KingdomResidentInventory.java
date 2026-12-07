@@ -327,6 +327,78 @@ public final class KingdomResidentInventory {
         return NpcFieldWork.residentFood(stack);
     }
 
+    /**
+     * Whether the item is a weapon of the resident.
+     *
+     * <p>A weapon belongs to the resident himself: it is never a product of an
+     * enterprise and it never lies on the storage of an employer.
+     */
+    /** The names of the weapons of the mods in the identifier of the item. */
+    private static final java.util.List<String> WEAPON_WORDS = java.util.List.of(
+            "sword", "axe", "javelin", "spear", "mace", "bow", "crossbow", "dagger", "club", "halberd");
+
+    public static boolean isWeapon(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.getItem() instanceof net.minecraft.world.item.SwordItem
+                || stack.getItem() instanceof net.minecraft.world.item.AxeItem
+                || stack.getItem() instanceof net.minecraft.world.item.BowItem
+                || stack.getItem() instanceof net.minecraft.world.item.CrossbowItem
+                || stack.getItem() instanceof net.minecraft.world.item.TridentItem) return true;
+        try {
+            if (stack.is(net.minecraft.tags.ItemTags.SWORDS)) return true;
+        } catch (RuntimeException unknown) {
+            // A build without the tag of the swords still knows its weapon classes.
+        }
+        // The weapons of TFC and of the other mods are named after their kind.
+        String id = itemId(stack);
+        for (String word : WEAPON_WORDS) if (id.contains(word)) return true;
+        return false;
+    }
+
+    /**
+     * Whether the item is clothing or armour of the resident.
+     *
+     * <p>The clothes of a resident are worn by him: they are never a product
+     * of an enterprise and they never lie on the storage of an employer.
+     */
+    public static boolean isClothing(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.getItem() instanceof net.minecraft.world.item.ArmorItem) return true;
+        try {
+            return stack.getItem() instanceof net.minecraft.world.item.HorseArmorItem;
+        } catch (RuntimeException unknown) {
+            return false;
+        }
+    }
+
+    /** The utensils of the private life of the resident. */
+    private static final java.util.Set<String> UTENSILS = java.util.Set.of(
+            "minecraft:bucket", "minecraft:water_bucket", "minecraft:milk_bucket",
+            "minecraft:lava_bucket", "minecraft:shears", "minecraft:fishing_rod",
+            "minecraft:flint_and_steel", "minecraft:brush", "minecraft:compass",
+            "minecraft:clock", "minecraft:lead", "minecraft:name_tag", "minecraft:saddle");
+
+    /** Whether the item is a personal utensil of the resident. */
+    public static boolean isUtensil(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return UTENSILS.contains(itemId(stack));
+    }
+
+    /**
+     * Whether the item belongs to the resident himself and never to the
+     * enterprise that employs him.
+     *
+     * <p>Food, drink, money, weapons, clothes and the personal tools of the
+     * resident stay with the resident. Everything else may be the goods of an
+     * enterprise.
+     */
+    public static boolean isPersonalBelonging(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (isPersonalSupply(stack)) return true;
+        if (isWeapon(stack) || isClothing(stack) || isUtensil(stack)) return true;
+        return isTool(stack);
+    }
+
     /** Whether the item is a working tool of the resident. */
     public static boolean isWorkTool(ItemStack stack) {
         return isTool(stack);

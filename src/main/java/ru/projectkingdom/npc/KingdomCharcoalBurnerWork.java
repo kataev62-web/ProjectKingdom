@@ -75,6 +75,8 @@ public final class KingdomCharcoalBurnerWork {
         if (carried == null) {
             ItemStack taken = takeLog(raw);
             if (taken.isEmpty()) return false;
+            // The real charcoal is the cargo of the enterprise.
+            KingdomProfessionWork.markCargo(w, taken);
             NpcFieldWork.put(w, taken);
             return true;
         }

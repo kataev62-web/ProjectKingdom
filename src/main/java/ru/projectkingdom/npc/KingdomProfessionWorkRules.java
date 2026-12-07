@@ -45,7 +45,7 @@ public final class KingdomProfessionWorkRules {
             case "farmer", "breeder", "miner", "geologist", "lumberjack", "builder", "courier",
                  "smith", "baker", "cook", "butcher", "potter", "carpenter", "mason", "weaver", "tanner",
                  "hunter", "fisher", "charcoal_burner", "smelter", "merchant", "warehouse",
-                 "innkeeper", "guard" -> true;
+                 "innkeeper", "guard", "medic", "priest" -> true;
             default -> false;
         };
     }

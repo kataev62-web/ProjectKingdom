@@ -1,5 +1,7 @@
 package ru.projectkingdom.npc;
 
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +37,8 @@ public final class KingdomProfessionWork {
             case "warehouse" -> KingdomWarehouseWork.tick(level, npc, w);
             case "innkeeper" -> KingdomInnkeeperWork.tick(level, npc, w);
             case "guard" -> KingdomGuardWork.tick(level, npc, w);
+            case "medic" -> KingdomMedicWork.tick(level, npc, w);
+            case "priest" -> KingdomPriestWork.tick(level, npc, w);
             default -> false;
         };
     }
@@ -96,24 +100,55 @@ public final class KingdomProfessionWork {
     /**
      * Puts the real carried goods into the real finished warehouse.
      *
+     * <p>Only the goods of the enterprise reach the storage of the employer:
+     * the personal belongings of the resident — his food, his drink, his
+     * money, his weapons, his clothes and his own tools — stay with him, and
+     * so do the things that MCA gave to his villager.
+     *
      * @param keep the items that stay in the bag of the resident, may be null.
      * @return true when at least one real item changed its place.
      */
     static boolean deliver(ServerLevel level, Villager npc, KingdomNpcData.Worker w,
                            Container finished, java.util.function.Predicate<ItemStack> keep) {
-        if (finished == null || w == null || w.fieldInventory.isEmpty()) return false;
-        boolean moved = false;
-        for (int index = 0; index < w.fieldInventory.size(); ) {
-            ItemStack stack = w.fieldInventory.get(index);
-            if (stack.isEmpty() || (keep != null && keep.test(stack))) { index++; continue; }
-            int inserted = KingdomResidentInventory.insertCount(finished, stack);
-            if (inserted <= 0) { index++; continue; }
-            moved = true;
-            if (stack.isEmpty()) w.fieldInventory.remove(index); else index++;
-        }
+        if (finished == null || w == null) return false;
+        boolean moved = deliverTo(finished, w, keep);
         if (moved) {
             finished.setChanged();
             KingdomNpcData.get(level.getServer()).setDirty();
+        }
+        return moved;
+    }
+
+    /**
+     * The real goods of the enterprise really move into the real storage.
+     *
+     * <p>Only the goods that the enterprise itself handed over move: the
+     * personal belongings of the resident and the things that MCA gave to his
+     * villager stay in his bag.
+     *
+     * @return true when at least one real item changed its place.
+     */
+    static boolean deliverTo(Container finished, KingdomNpcData.Worker w,
+                              java.util.function.Predicate<ItemStack> keep) {
+        if (finished == null || w == null || w.fieldInventory.isEmpty()) return false;
+        List<Cargo> cargo = cargo(w);
+        if (cargo.isEmpty()) return false;
+        boolean moved = false;
+        for (int index = 0; index < w.fieldInventory.size(); ) {
+            ItemStack stack = w.fieldInventory.get(index);
+            if (stack == null || stack.isEmpty()) { index++; continue; }
+            // The private life of the resident is never the cargo of the
+            // enterprise, so it never reaches the storage of the employer.
+            if (keep != null && keep.test(stack)) { index++; continue; }
+            int allowed = cargoAmount(cargo, stack);
+            if (allowed <= 0) { index++; continue; }
+            ItemStack part = stack.copyWithCount(Math.min(allowed, stack.getCount()));
+            int inserted = KingdomResidentInventory.insertCount(finished, part);
+            if (inserted <= 0) { index++; continue; }
+            consumeCargo(cargo, stack, inserted);
+            stack.shrink(inserted);
+            moved = true;
+            if (stack.isEmpty()) w.fieldInventory.remove(index); else index++;
         }
         return moved;
     }
@@ -126,20 +161,116 @@ public final class KingdomProfessionWork {
     }
 
     /**
-     * Whether the bag of the resident carries goods of the enterprise.
+     * The goods of the enterprise that the resident really carries.
      *
-     * <p>The tools of the resident stay with him: a bag that holds only a bow
-     * or a sword is not a cargo, and a professional must not stand still
-     * because of his own tools.
+     * <p>The working view of a resident holds his own belongings and the goods
+     * of his employer at the same time: MCA gives its villagers ladders,
+     * planks and seeds of their own. Only the goods that the enterprise
+     * itself handed over are the cargo of the enterprise, and only they reach
+     * the storage of the employer.
+     *
+     * <p>The record is transient: a restart of the server leaves the goods
+     * with the resident, and no item is ever lost or duplicated.
      */
-    static boolean hasDeliverable(java.util.List<ItemStack> bag) {
-        if (bag == null) return false;
-        for (ItemStack stack : bag) {
-            if (stack != null && !stack.isEmpty() && !tool(stack)) return true;
+    /** One real good of the enterprise that the resident carries. */
+    private record Cargo(String itemId, int count) {}
+
+    private static final Map<UUID, List<Cargo>> CARGO = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Marks the goods of the enterprise that the resident carries in his bag.
+     *
+     * <p>The personal belongings of the resident are never cargo: they stay
+     * with him and they never reach the storage of an employer.
+     */
+    public static void markCargo(KingdomNpcData.Worker w, ItemStack stack) {
+        if (w == null || stack == null || stack.isEmpty()) return;
+        markCargo(w, KingdomResidentInventory.itemId(stack), stack.getCount());
+    }
+
+    /**
+     * Marks the goods of the enterprise that the resident carries in his bag.
+     *
+     * <p>The good is named by its real identifier: nothing is created and the
+     * count is the count of the goods that really left the enterprise.
+     */
+    public static void markCargo(KingdomNpcData.Worker w, String itemId, int count) {
+        if (w == null || itemId == null || itemId.isBlank() || count <= 0) return;
+        CARGO.computeIfAbsent(w.entityId, id -> new java.util.ArrayList<>()).add(new Cargo(itemId, count));
+    }
+
+    /** Forgets the goods of the enterprise of the resident. */
+    public static void clearCargo(KingdomNpcData.Worker w) {
+        if (w == null) return;
+        CARGO.remove(w.entityId);
+    }
+
+    /** The goods of the enterprise that the resident still carries. */
+    static List<Cargo> cargo(KingdomNpcData.Worker w) {
+        if (w == null) return List.of();
+        List<Cargo> cargo = CARGO.get(w.entityId);
+        return cargo == null ? List.of() : cargo;
+    }
+
+    /**
+     * Whether the enterprise of the resident really owns this item in his bag.
+     *
+     * <p>The belongings that MCA gave to the villager are not the goods of the
+     * enterprise: they stay with the resident and they never reach the storage
+     * of his employer.
+     */
+    public static boolean isCargo(KingdomNpcData.Worker w, ItemStack stack) {
+        if (w == null || stack == null || stack.isEmpty()) return false;
+        if (KingdomResidentInventory.isPersonalBelonging(stack)) return false;
+        return cargoAmount(cargo(w), stack) > 0;
+    }
+    /** The amount of one item that the enterprise of the resident really owns. */
+    private static int cargoAmount(List<Cargo> cargo, ItemStack stack) {
+        String id = KingdomResidentInventory.itemId(stack);
+        int total = 0;
+        for (Cargo held : cargo) {
+            if (held == null) continue;
+            if (!held.itemId().equals(id)) continue;
+            total += held.count();
+        }
+        return total;
+    }
+
+    /** The goods of the enterprise that really left the bag of the resident. */
+    private static void consumeCargo(List<Cargo> cargo, ItemStack stack, int amount) {
+        String id = KingdomResidentInventory.itemId(stack);
+        int left = amount;
+        for (int index = 0; index < cargo.size() && left > 0; index++) {
+            Cargo held = cargo.get(index);
+            if (held == null) continue;
+            if (!held.itemId().equals(id)) continue;
+            int take = Math.min(left, held.count());
+            if (held.count() - take <= 0) cargo.remove(index--);
+            else cargo.set(index, new Cargo(held.itemId(), held.count() - take));
+            left -= take;
+        }
+    }
+
+    /**
+     * Whether the bag of the resident carries the goods of his enterprise.
+     *
+     * <p>The tools of the resident stay with him and never block his work,
+     * and a bag that holds only a bow or a sword is not a cargo.
+     */
+    static boolean hasDeliverable(KingdomNpcData.Worker w) {
+        if (w == null) return false;
+        List<Cargo> cargo = cargo(w);
+        if (cargo.isEmpty()) return false;
+        for (Cargo held : cargo) {
+            if (held == null) continue;
+            for (ItemStack stack : w.fieldInventory) {
+                if (stack == null || stack.isEmpty()) continue;
+                if (!held.itemId().equals(KingdomResidentInventory.itemId(stack))) continue;
+                return true;
+            }
         }
         return false;
     }
-
     /**
      * A real place next to the target where the resident can stand.
      *
@@ -219,6 +350,8 @@ public final class KingdomProfessionWork {
             var entity = iterator.next();
             ItemStack stack = entity.getItem();
             if (stack.isEmpty() || !NpcFieldWork.canFit(worker, java.util.List.of(stack))) continue;
+            // The real catch of the hunt is the cargo of the enterprise.
+            markCargo(worker, stack);
             NpcFieldWork.put(worker, stack.copy());
             worker.fieldHarvested += stack.getCount();
             iterator.remove(); // This exact real drop moved, it was not copied.

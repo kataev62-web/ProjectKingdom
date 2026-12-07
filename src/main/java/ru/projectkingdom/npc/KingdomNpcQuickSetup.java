@@ -39,6 +39,9 @@ public final class KingdomNpcQuickSetup {
             case "merchant","warehouse" -> kind==EnterpriseKind.COURIER;
             case "innkeeper" -> kind==EnterpriseKind.TAVERN;
             case "guard" -> kind==EnterpriseKind.HOTEL;
+            // The sick and the wounded rest at the hotel, the community gathers at the tavern.
+            case "medic" -> kind==EnterpriseKind.HOTEL;
+            case "priest" -> kind==EnterpriseKind.TAVERN;
             default -> false;
         };
     }

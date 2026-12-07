@@ -621,7 +621,7 @@ public final class KingdomEnterpriseData extends SavedData {
                 ||npc.distanceToSqr(cash.position().getX()+0.5,
                     cash.position().getY()+0.5,cash.position().getZ()+0.5)>9)return false;
         if(KingdomPhysicalCash.value(cash.container())<firm.cash())return false;
-        var payment=ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value);
+        var payment=ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value,KingdomCurrency.coins());
         if(payment==null)return false;
         try {if(!payment.commit())return false;}
         catch(RuntimeException uncertain){

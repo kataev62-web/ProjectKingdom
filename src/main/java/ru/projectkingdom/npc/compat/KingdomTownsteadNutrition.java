@@ -10,7 +10,7 @@ import ru.projectkingdom.npc.KingdomMcaAdapter;
 /** Live Townstead 0.8 needs are authoritative: 0 empty, 100 satiated. */
 public final class KingdomTownsteadNutrition {
     private KingdomTownsteadNutrition() {}
-    private record Access(Method get, Method needs, Method hunger, Method food, Method ate) {}
+    private record Access(Method get, Method needs, Method hunger, Method food, Method ate, Method setHunger) {}
     private static final ClassValue<Access> ACCESS = new ClassValue<>() {
         @Override protected Access computeValue(Class<?> type) {
             try {
@@ -21,7 +21,8 @@ public final class KingdomTownsteadNutrition {
                 Method needs = get.getReturnType().getMethod("needs");
                 Class<?> n = needs.getReturnType();
                 return new Access(get, needs, n.getMethod("hunger"),
-                        n.getMethod("applyFood", FoodProperties.class), n.getMethod("setLastAteTime", long.class));
+                        n.getMethod("applyFood", FoodProperties.class), n.getMethod("setLastAteTime", long.class),
+                        n.getMethod("setHunger", int.class));
             } catch (ReflectiveOperationException | LinkageError error) { return null; }
         }
     };
@@ -38,6 +39,20 @@ public final class KingdomTownsteadNutrition {
         if (a == null) return OptionalInt.empty();
         try { return OptionalInt.of((Integer) a.hunger().invoke(needs(resident, a))); }
         catch (ReflectiveOperationException | RuntimeException | LinkageError error) { return OptionalInt.empty(); }
+    }
+    /**
+     * Sets the real hunger of a resident: the authoritative Townstead need.
+     *
+     * <p>The operator uses it to put a resident into the path of hunger; the
+     * Kingdom never invents a belly of its own.
+     */
+    public static boolean setHunger(Villager resident, int hunger) {
+        Access a = access(resident);
+        if (a == null) return false;
+        try {
+            a.setHunger().invoke(needs(resident, a), Math.max(0, Math.min(100, hunger)));
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) { return false; }
     }
     /** Call exactly once for a real consumed food item, before consuming it on success. */
     public static boolean applyMeal(Villager resident, FoodProperties food, long gameTime) {

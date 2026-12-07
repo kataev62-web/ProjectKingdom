@@ -31,10 +31,15 @@ final class KingdomEnterprisePayrollArrearsTest {
         assertTrue(mod.contains("level.hasChunkAt(dest)"));
         assertTrue(mod.contains("firm.cash()<=0"));
         String enterprise=source("KingdomEnterpriseData.java");
-        assertTrue(enterprise.contains("ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value)"));
+        assertTrue(enterprise.contains("ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value,KingdomCurrency.coins())"));
         assertTrue(enterprise.contains("cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE"));
         assertTrue(enterprise.contains("npc.distanceToSqr(cash.position()"));
         assertTrue(enterprise.contains("if(!payment.commit())return false"));
+        // The till breaks a bigger coin and keeps the change: the wage never
+        // invents value, it only changes the denominations of the real coins.
+        String purchase=source("ResidentPhysicalPurchase.java");
+        assertTrue(purchase.contains("The broken coin of the till pays the rest in small coins."));
+        assertTrue(purchase.contains("brokenSilver*denominations[1]-rest"));
         assertFalse(source("KingdomEnterprisePayrollData.java").contains("coinsWithExisting("),
                 "salary must move actual source denominations rather than reconstruct coins from value");
     }

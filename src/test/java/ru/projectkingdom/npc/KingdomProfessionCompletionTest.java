@@ -56,12 +56,13 @@ final class KingdomProfessionCompletionTest {
         }
     }
 
-    @Test void theOldTradesKeepTheirExecutorsAndTheHealersWaitForTheirStage() {
+    @Test void theOldTradesAndTheCareOfTheSettlementKeepTheirExecutors() {
         assertTrue(KingdomProfessionWorkRules.executable("miner"));
         assertTrue(KingdomProfessionWorkRules.executable("lumberjack"));
         assertTrue(KingdomProfessionWorkRules.executable("farmer"));
-        assertFalse(KingdomProfessionWorkRules.executable("medic"));
-        assertFalse(KingdomProfessionWorkRules.executable("priest"));
+        // The physician and the priest of the settlement work in the game.
+        assertTrue(KingdomProfessionWorkRules.executable("medic"));
+        assertTrue(KingdomProfessionWorkRules.executable("priest"));
         assertFalse(KingdomProfessionWorkRules.executable("farrier"));
         assertFalse(KingdomProfessionWorkRules.executable(null));
     }

@@ -50,6 +50,9 @@ public final class NpcFieldWork {
     }
     static void put(KingdomNpcData.Worker w, ItemStack item) {
         if(item.isEmpty())return;
+        // The goods that the Kingdom itself hands over are the cargo of the
+        // enterprise; the personal belongings of the resident never are.
+        if(!KingdomResidentInventory.isPersonalBelonging(item))KingdomProfessionWork.markCargo(w,item);
         ItemStack remaining=item.copy();
         for(ItemStack stack:w.fieldInventory)if(ItemStack.isSameItemSameTags(stack,remaining)){
             int add=Math.min(stack.getMaxStackSize()-stack.getCount(),remaining.getCount());
@@ -155,6 +158,9 @@ public final class NpcFieldWork {
             // The finished warehouse is for saleable production, not resident
             // rations. Leave vanilla and TFC food (including spoiled TFC food,
             // whose capability is still present) in the resident's own bag.
+            if(!KingdomProfessionWork.isCargo(w,s)){
+                inv++;continue; // The belongings of the resident are not the goods of the enterprise.
+            }
             if(residentFood(s)){
                 inv++;continue;
             }

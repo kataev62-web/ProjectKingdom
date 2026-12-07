@@ -95,6 +95,7 @@ public final class KingdomAdminOperations {
         root.then(npc());
         root.then(enterprise());
         root.then(market());
+        root.then(housing());
         root.then(world());
     }
 
@@ -150,6 +151,40 @@ public final class KingdomAdminOperations {
                                                             reply(ctx.getSource(), result.message());
                                                             return result.ok() ? 1 : 0;
                                                         })))))));
+        node.then(Commands.literal("stall")
+                .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                        .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .then(Commands.argument("owner", StringArgumentType.word())
+                                                .then(Commands.argument("price", IntegerArgumentType.integer(1, 100000))
+                                                        .executes(ctx -> {
+                                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                            UUID owner = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "owner"));
+                                                            if (owner == null) return 0;
+                                                            var pos = new BlockPos(IntegerArgumentType.getInteger(ctx, "x"),
+                                                                    IntegerArgumentType.getInteger(ctx, "y"),
+                                                                    IntegerArgumentType.getInteger(ctx, "z"));
+                                                            var level = ctx.getSource().getLevel();
+                                                            // A free plot is claimed for the owner of the stall, exactly
+                                                            // like the enterprise of the same owner claims its land.
+                                                            var land = KingdomTerritories.get(ctx.getSource().getServer());
+                                                            if (!land.canUse(level, pos, owner)) {
+                                                                var holder = land.owner(level, pos);
+                                                                if (holder != null && !holder.equals(owner))
+                                                                    return refuse(ctx.getSource(), "Участок торговой точки принадлежит другому владельцу.");
+                                                                if (holder == null && !land.claim(level, pos, owner))
+                                                                    return refuse(ctx.getSource(), "Участок торговой точки не закреплён за владельцем.");
+                                                            }
+                                                            boolean ok = KingdomWarehouseMarket.get(ctx.getSource().getServer())
+                                                                    .register(level, pos, owner,
+                                                                            IntegerArgumentType.getInteger(ctx, "price"));
+                                                            journal(ctx.getSource(), "market stall " + pos.toShortString() + " " + owner);
+                                                            reply(ctx.getSource(), ok
+                                                                    ? "Торговая точка " + pos.toShortString() + ": владелец " + owner
+                                                                        + ", цена " + IntegerArgumentType.getInteger(ctx, "price") + " мед."
+                                                                    : "Точка не зарегистрирована: это не контейнер или земля не принадлежит владельцу.");
+                                                            return ok ? 1 : 0;
+                                                        })))))));
         node.then(Commands.literal("list")
                 .then(Commands.argument("id", StringArgumentType.word())
                         .then(Commands.argument("item", ResourceLocationArgument.id())
@@ -167,6 +202,87 @@ public final class KingdomAdminOperations {
                                             return result.ok() ? 1 : 0;
                                         })))));
         return node;
+    }
+
+    // ------------------------------------------------------------------ housing
+
+    /**
+     * The real houses of the kingdom: a record, real beds around the house and
+     * the real common chest that receives the rent.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> housing() {
+        var node = Commands.literal("housing");
+        node.then(Commands.literal("found")
+                .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                        .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .then(Commands.argument("owner", StringArgumentType.word())
+                                                .then(Commands.argument("town", StringArgumentType.word())
+                                                        .then(Commands.argument("capacity", IntegerArgumentType.integer(1, 6))
+                                                                .then(Commands.argument("price", IntegerArgumentType.integer(0, 1000000))
+                                                                        .then(Commands.argument("days", IntegerArgumentType.integer(1, 30))
+                                                                                .executes(ctx -> {
+                                                                                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                                                    return foundHouse(ctx.getSource(),
+                                                                                            IntegerArgumentType.getInteger(ctx, "x"),
+                                                                                            IntegerArgumentType.getInteger(ctx, "y"),
+                                                                                            IntegerArgumentType.getInteger(ctx, "z"),
+                                                                                            StringArgumentType.getString(ctx, "owner"),
+                                                                                            StringArgumentType.getString(ctx, "town"),
+                                                                                            IntegerArgumentType.getInteger(ctx, "capacity"),
+                                                                                            IntegerArgumentType.getInteger(ctx, "price"),
+                                                                                            IntegerArgumentType.getInteger(ctx, "days"));
+                                                                                }))))))))));
+        node.then(Commands.literal("list").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var data = ru.projectkingdom.housing.KingdomHousingData.get(ctx.getSource().getServer());
+            for (var home : data.homes())
+                reply(ctx.getSource(), "Дом " + home.id() + " | " + home.pos().toShortString()
+                        + " | поселение " + home.townId() + " | места " + home.capacity()
+                        + " | жильцы " + home.residents().size()
+                        + " | аренда " + home.priceCopper() + " мед. за " + home.days() + " дн."
+                        + " | кроватей " + home.beds().size());
+            reply(ctx.getSource(), "Домов всего: " + data.homes().size() + ".");
+            return 1;
+        }));
+        return node;
+    }
+
+    /** Creates the durable record of a house with the real beds and the real chest around it. */
+    private static int foundHouse(CommandSourceStack source, int x, int y, int z, String ownerRaw,
+                                  String townRaw, int capacity, long price, int days) {
+        UUID owner = uuid(source, ownerRaw);
+        if (owner == null) return 0;
+        UUID town = uuid(source, townRaw);
+        if (town == null) return 0;
+        if (!ru.projectkingdom.housing.KingdomHousingService.validPrice(price))
+            return refuse(source, "Цена вне диапазона.");
+        if (!ru.projectkingdom.housing.KingdomHousingService.validDays(days))
+            return refuse(source, "Срок аренды: 1, 7 или 30 дней.");
+        var server = source.getServer();
+        var level = source.getLevel();
+        var pos = new BlockPos(x, y, z);
+        if (!level.hasChunkAt(pos)) return refuse(source, "Чанк дома не загружен.");
+        var data = ru.projectkingdom.housing.KingdomHousingData.get(server);
+        // The house of this place is refreshed, never duplicated: the beds and
+        // the chest of the world are read again into the same record.
+        var existing = data.at(level.dimension().location().toString(), pos);
+        UUID id = existing == null ? UUID.randomUUID() : existing.id();
+        int places = existing == null ? capacity : existing.capacity();
+        long rent = existing == null ? price : existing.priceCopper();
+        int term = existing == null ? days : existing.days();
+        var home = new ru.projectkingdom.housing.KingdomHousingData.Home(id,
+                level.dimension().location().toString(), pos, owner, town.toString(), places,
+                existing == null ? java.util.List.of() : existing.residents(), rent, term,
+                java.util.List.of(), null, existing == null ? 0L : existing.expiresAt());
+        home = ru.projectkingdom.housing.KingdomHousingService.refresh(server, level, home);
+        data.put(home);
+        journal(source, "housing found " + pos.toShortString() + " " + owner + " " + town);
+        reply(source, "Дом " + home.id() + ": " + pos.toShortString() + " | места " + home.capacity()
+                + " | аренда " + home.priceCopper() + " мед. за " + home.days() + " дн."
+                + " | кроватей " + home.beds().size()
+                + " | общий сундук " + (home.chest() == null ? "нет" : home.chest().toShortString()));
+        return 1;
     }
 
     // ------------------------------------------------------------------ bank
@@ -370,6 +486,7 @@ public final class KingdomAdminOperations {
                 reply(ctx.getSource(), "NPC #" + worker.id + " | " + worker.job + " | заказ " + worker.order
                         + " | " + (worker.employer == null ? "свободный" : worker.employer)
                         + " | " + worker.settlement + " | " + worker.mineStatus
+                        + " | uuid " + worker.entityId
                         + (worker.workplaceId == null || worker.workplaceId.isBlank()
                             ? "" : " | предприятие " + worker.workplaceId));
             }
@@ -431,6 +548,31 @@ public final class KingdomAdminOperations {
                                     + " сброшен: сегодня он ещё не ел.");
                             return 1;
                         }))));
+        node.then(Commands.literal("home")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .then(Commands.literal("clear").executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            int id = IntegerArgumentType.getInteger(ctx, "id");
+                            var server = ctx.getSource().getServer();
+                            var registry = KingdomNpcData.get(server);
+                            var worker = registry.workers.get(id);
+                            if (worker == null) return refuse(ctx.getSource(), "Такого NPC нет.");
+                            var level = ctx.getSource().getLevel();
+                            var storage = KingdomResidentHomeStorage.get(server);
+                            storage.unbind(worker.entityId);
+                            if (level.getEntity(worker.entityId) instanceof net.minecraft.world.entity.npc.Villager resident)
+                                KingdomResidentHome.forgetBed(worker, resident);
+                            else {
+                                worker.hasHome = false;
+                                worker.homeX = 0; worker.homeY = 0; worker.homeZ = 0;
+                            }
+                            worker.hasHome = false;
+                            worker.homeIsTemporary = false;
+                            registry.setDirty();
+                            journal(ctx.getSource(), "npc home #" + id + " clear");
+                            reply(ctx.getSource(), "Житель #" + id + " остался без жилья: кровать и личный сундук освобождены.");
+                            return 1;
+                        }))));
         node.then(Commands.literal("property")
                 .then(Commands.argument("uuid", StringArgumentType.word())
                         .executes(ctx -> {
@@ -444,7 +586,13 @@ public final class KingdomAdminOperations {
                                 reply(ctx.getSource(), "Имущество NPC #" + worker.id + ": профессия " + worker.job
                                         + ", заказ " + worker.order + ", наниматель " + worker.employer
                                         + ", поселение " + worker.settlement + ", добыто " + worker.fieldHarvested
-                                        + ", состояние добычи: " + worker.mineStatus);
+                                        + ", состояние добычи: " + worker.mineStatus
+                                        + ", кошелёк " + KingdomNpcCareerPolicy.physicalSavings(worker) + " мед."
+                                        + " (" + purse(worker) + ")"
+                                        + ", жильё: " + housing(ctx.getSource().getServer(), worker)
+                                        + ", сумка: " + (worker.physicalBag ? "своя" : "нет")
+                                        + ", сытость " + worker.hunger + ", жажда " + worker.thirst
+                                        + ", энергия " + worker.energy);
                                 return 1;
                             }
                             var civics = KingdomCivicsData.get(ctx.getSource().getServer());
@@ -455,6 +603,46 @@ public final class KingdomAdminOperations {
                                     + " медных.");
                             return 1;
                         })));
+        // The real hunger of a resident: the owner puts the resident into the
+        // path of hunger with the true need of Townstead, not with a fiction.
+        node.then(Commands.literal("hunger")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .then(Commands.argument("value", IntegerArgumentType.integer(0, 100))
+                                .executes(ctx -> {
+                                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                    int id = IntegerArgumentType.getInteger(ctx, "id");
+                                    var server = ctx.getSource().getServer();
+                                    var worker = KingdomNpcData.get(server).workers.get(id);
+                                    if (worker == null) return refuse(ctx.getSource(), "Такого NPC нет.");
+                                    int value = IntegerArgumentType.getInteger(ctx, "value");
+                                    for (var level : server.getAllLevels()) {
+                                        if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+                                        if (level.getEntity(worker.entityId) instanceof net.minecraft.world.entity.npc.Villager resident
+                                                && ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.setHunger(resident, value)) {
+                                            reply(ctx.getSource(), "Сытость NPC #" + id + ": " + value
+                                                    + " (настоящая потребность Townstead).");
+                                            return 1;
+                                        }
+                                    }
+                                    return refuse(ctx.getSource(), "Жителя нет в мире или у него нет настоящей потребности.");
+                                }))));
+        // The wage of a resident: the debt, the real coins and the first check
+        // that stops the payment. Only the owner of the game sees the reason.
+        node.then(Commands.literal("wage")
+                .then(Commands.argument("uuid", StringArgumentType.word())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            UUID resident = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "uuid"));
+                            if (resident == null) return 0;
+                            var registry = KingdomNpcData.get(ctx.getSource().getServer());
+                            var worker = registry.workers.values().stream()
+                                    .filter(candidate -> candidate.entityId.equals(resident)).findFirst().orElse(null);
+                            if (worker == null) return refuse(ctx.getSource(), "Такого жителя нет.");
+                            reply(ctx.getSource(), "Зарплата NPC #" + worker.id + ": "
+                                    + KingdomEnterprisePayrollData.get(ctx.getSource().getServer())
+                                            .wageDiagnosis(ctx.getSource().getServer(), worker));
+                            return 1;
+                        })));
         return node;
     }
 
@@ -463,6 +651,30 @@ public final class KingdomAdminOperations {
         if (worker == null || worker.workplaceId == null) return null;
         try { return UUID.fromString(worker.workplaceId); }
         catch (IllegalArgumentException invalid) { return null; }
+    }
+
+    /** The real coins and goods of the purse of a resident. */
+    private static String purse(KingdomNpcData.Worker worker) {
+        if (worker == null || worker.wagePurse == null || worker.wagePurse.isEmpty()) return "пусто";
+        StringBuilder text = new StringBuilder();
+        for (var stack : worker.wagePurse) {
+            if (stack == null || stack.isEmpty()) continue;
+            if (text.length() > 0) text.append(", ");
+            text.append(KingdomResidentInventory.itemId(stack)).append(" x").append(stack.getCount());
+        }
+        return text.length() == 0 ? "пусто" : text.toString();
+    }
+
+    /** The home of a resident: a real house, a bunk of the tavern or nothing. */
+    private static String housing(net.minecraft.server.MinecraftServer server, KingdomNpcData.Worker worker) {
+        if (worker == null || !worker.hasHome) return "нет";
+        String place = worker.homeIsTemporary ? "койка таверны" : "дом";
+        String bed = worker.homeX + ", " + worker.homeY + ", " + worker.homeZ;
+        var binding = server == null ? null
+                : ru.projectkingdom.npc.KingdomResidentHomeStorage.get(server).binding(worker.entityId);
+        String chest = binding == null ? "сундука нет"
+                : "сундук " + binding.chest().getX() + ", " + binding.chest().getY() + ", " + binding.chest().getZ();
+        return place + " " + bed + ", " + chest;
     }
 
     // ------------------------------------------------------------------ enterprise

@@ -64,7 +64,8 @@ public final class KingdomResidentAutonomy {
             cursor.workers = Collections.emptyIterator();
         }
     }
-    private static void act(MinecraftServer server, ServerLevel level, Villager npc, KingdomNpcData.Worker worker) {
+    private static void act(MinecraftServer server, ServerLevel level, Villager npc,
+                            KingdomNpcData.Worker worker) {
         if (worker.ageYears < 18 || worker.inventoryRecoveryRequired) return;
         var state = KingdomResidentAutonomyData.get(server);
         long day = Math.max(0, server.overworld().getDayTime() / 24000L);
@@ -76,43 +77,16 @@ public final class KingdomResidentAutonomy {
         // The rest of the Kingdom ends with the work of the Kingdom: the
         // resident walks back to its working place.
         resumeWork(server, level, npc, worker, state);
+        // The body of the resident does not wait for the next day: a hungry or
+        // thirsty resident eats, drinks and buys in the same shift and returns
+        // to its duties afterwards.
+        if (body(server, level, npc, worker, state, day)) return;
         if (!state.begin(worker.entityId, day)) return;
         // Existing payroll owns money and checks a physical visit before settling a real debt.
         if (KingdomEnterprisePayrollData.get(server).all().size() <= 512)
             KingdomEnterprisePayrollData.get(server).claimNpc(server, worker);
         // The work of the day and the heat empty the thirst of the resident.
         KingdomResidentThirst.age(worker, 1, KingdomNpcWorkday.employed(server, worker));
-        // The body comes first: a real drink of the bag or of the chest quenches
-        // the thirst before any decision about the work.
-        if (KingdomResidentThirst.needsDrink(worker)) {
-            if (drinkPersonal(level, npc, worker, day)) {
-                state.reason(worker.entityId, "выпил настоящий напиток из личного инвентаря"); return;
-            }
-            if (drinkHome(level, npc, worker, day)) {
-                state.reason(worker.entityId, "выпил настоящий напиток из личного сундука"); return;
-            }
-        }
-        if (eatPersonal(level, npc, worker)) {
-            state.reason(worker.entityId, "съел настоящую еду из личного инвентаря");
-            return;
-        }
-        // The home supply comes before the market: the personal chest of the
-        // resident is its own pantry.
-        if (eatHome(server, level, npc, worker)) {
-            state.reason(worker.entityId, "съел провизию из личного сундука");
-            return;
-        }
-        if (stowHome(server, level, npc, worker)) {
-            state.reason(worker.entityId, "сложил провизию в личный сундук");
-            return;
-        }
-        var food = food(server, level, npc, worker);
-        if (food != null) {
-            boolean bought = KingdomResidentLife.apply(server, npc, worker, food);
-            if (bought) eatPersonal(level, npc, worker);
-            state.reason(worker.entityId, bought ? "купил настоящую еду" : "покупка еды отложена: деньги, доступ или журнал");
-            return;
-        }
         // A thirsty resident looks for a drink before it looks for a contract.
         if (KingdomResidentThirst.needsDrink(worker)) {
             if (KingdomResidentThirst.critical(worker) && beginWaterTrip(server, level, npc, worker, state)) return;
@@ -133,6 +107,53 @@ public final class KingdomResidentAutonomy {
                     + "; аренда, кредит, стройзаказ и закупки предприятия пока не реализованы");
         } else state.reason(worker.entityId, decision.reason() + (changed ? "" : "; действие отложено"));
         beginTrip(server, level, npc, worker, state);
+    }
+
+    /**
+     * The needs of the body of a resident: drink, eat, stow the provisions and
+     * buy fresh food with the real money of the purse.
+     *
+     * <p>The body is served during the shift. The daily guard of the decisions
+     * of the resident must not postpone a meal or a purchase of food until the
+     * next day: a hungry resident interrupts its work, satisfies the need and
+     * returns to its duties.
+     *
+     * @return true when the resident has just satisfied a need.
+     */
+    private static boolean body(MinecraftServer server, ServerLevel level, Villager npc,
+                                KingdomNpcData.Worker worker, KingdomResidentAutonomyData state, long day) {
+        // The body comes first: a real drink of the bag or of the chest quenches
+        // the thirst before any decision about the work.
+        if (KingdomResidentThirst.needsDrink(worker)) {
+            if (drinkPersonal(level, npc, worker, day)) {
+                state.reason(worker.entityId, "выпил настоящий напиток из личного инвентаря"); return true;
+            }
+            if (drinkHome(level, npc, worker, day)) {
+                state.reason(worker.entityId, "выпил настоящий напиток из личного сундука"); return true;
+            }
+        }
+        if (eatPersonal(level, npc, worker)) {
+            state.reason(worker.entityId, "съел настоящую еду из личного инвентаря");
+            return true;
+        }
+        // The home supply comes before the market: the personal chest of the
+        // resident is its own pantry.
+        if (eatHome(server, level, npc, worker)) {
+            state.reason(worker.entityId, "съел провизию из личного сундука");
+            return true;
+        }
+        if (stowHome(server, level, npc, worker)) {
+            state.reason(worker.entityId, "сложил провизию в личный сундук");
+            return true;
+        }
+        var food = food(server, level, npc, worker);
+        if (food != null) {
+            boolean bought = KingdomResidentLife.apply(server, npc, worker, food);
+            if (bought) eatPersonal(level, npc, worker);
+            state.reason(worker.entityId, bought ? "купил настоящую еду" : "покупка еды отложена: деньги, доступ или журнал");
+            return true;
+        }
+        return false;
     }
 
     /**

@@ -265,6 +265,91 @@ public final class KingdomEnterprisePayrollData extends SavedData {
     public record ManualNpcPayment(long paid,String message) {}
 
     /**
+     * Diagnosis of the wage of a resident for the operator.
+     *
+     * <p>The message names the first check that stops the payment, so that the
+     * owner sees the real cause of an empty purse instead of guessing.
+     */
+    public String wageDiagnosis(MinecraftServer server,KingdomNpcData.Worker worker) {
+        if(server==null||worker==null||worker.entityId==null)return "нет данных о жителе";
+        var attendance=KingdomResidentAttendance.get(server);
+        StringBuilder text=new StringBuilder();
+        text.append("учтено рабочих тиков ").append(attendance.ticks(worker.entityId))
+            .append(", смена ").append(KingdomResidentSchedule.working(
+                    KingdomResidentSchedule.modeOf(server,worker.entityId,worker))?"рабочая":"нерабочая")
+            .append(", кошелёк ").append(purseValue(worker)).append(" мед.");
+        boolean any=false;
+        for(Employment e:new ArrayList<>(entries.values())){
+            if(!e.worker().equals(worker.entityId))continue;
+            any=true;
+            long owed=accrue(server,e.enterprise(),e.worker());
+            Employment current=contract(e.enterprise(),e.worker());
+            var firm=KingdomEnterpriseData.get(server).find(e.enterprise());
+            text.append(" | предприятие ").append(e.enterprise())
+                .append(": ставка ").append(current==null?0L:current.dailyCopper()).append(" мед./сутки")
+                .append(", долг ").append(owed).append(" мед.")
+                .append(", договор ").append(current!=null&&current.active()?"активен":"закрыт")
+                .append(", касса ").append(firm==null?"нет":String.valueOf(firm.cash())).append(" мед.")
+                .append("; ").append(wageBlocker(server,worker,e,current,firm,owed));
+        }
+        if(!any)text.append(" | договор: нет");
+        return text.toString();
+    }
+
+    /** The real coins of the purse of a resident. */
+    private static long purseValue(KingdomNpcData.Worker worker) {
+        if(worker.wagePurse==null)return 0;
+        long sum=0;
+        for(var stack:worker.wagePurse){
+            if(stack==null||stack.isEmpty())continue;
+            sum+=KingdomCurrency.value(stack)*stack.getCount();
+        }
+        return sum;
+    }
+
+    /**
+     * The first check that stops the payout of the wage of a resident.
+     *
+     * <p>The order is the order of the real payment: exactly these checks
+     * decide whether the coins leave the till of the enterprise.
+     */
+    private String wageBlocker(MinecraftServer server,KingdomNpcData.Worker worker,
+                               Employment e,Employment current,
+                               KingdomEnterpriseData.Enterprise firm,long owed) {
+        if(current==null)return "причина: нет записи о договоре";
+        if(!current.active())return "причина: договор закрыт";
+        if(owed<1)return "причина: нет начисленного долга";
+        if(firm==null)return "причина: предприятие не найдено";
+        if(firm.cash()<1)return "причина: в кассе предприятия нет денег";
+        if(worker.inventoryRecoveryRequired)return "причина: нужна сверка инвентаря жителя";
+        net.minecraft.server.level.ServerLevel level=null;
+        for(var candidate:server.getAllLevels())
+            if(worker.dimension.equals(candidate.dimension().location().toString()))level=candidate;
+        if(level==null)return "причина: мир жителя не загружен";
+        var entity=level.getEntity(worker.entityId);
+        if(!(entity instanceof net.minecraft.world.entity.npc.Villager npc))
+            return "причина: житель не найден в мире";
+        if(!npc.isAlive())return "причина: житель мёртв";
+        var cash=ru.projectkingdom.enterprise.EnterpriseAccessService.snapshot(level,
+                KingdomEnterpriseData.get(server),e.enterprise(),
+                ru.projectkingdom.enterprise.EnterpriseBindingRole.CASHBOX);
+        if(cash.status()!=ru.projectkingdom.enterprise.EnterpriseAccessService.Status.BOUND_AVAILABLE)
+            return "причина: касса — "+ru.projectkingdom.enterprise.EnterpriseAccessService.label(cash.status());
+        double distance=npc.distanceToSqr(cash.position().getX()+.5,cash.position().getY()+.5,cash.position().getZ()+.5);
+        if(distance>9)return "причина: житель далеко от кассы ("+(int)Math.sqrt(distance)+" бл.)";
+        long physical=KingdomPhysicalCash.value(cash.container());
+        if(physical<firm.cash())return "причина: в кассе "+physical+" мед., а в учёте "+firm.cash();
+        if(worker.wagePurse!=null&&worker.wagePurse.size()>36)return "причина: кошелёк переполнен";
+        if(worker.wagePurse!=null)for(var stack:worker.wagePurse)
+            if(stack!=null&&!stack.isEmpty()&&KingdomCurrency.value(stack)<=0)
+                return "причина: в кошельке посторонний предмет";
+        long amount=Math.min(Math.min(10000L,owed),firm.cash());
+        if(ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value,KingdomCurrency.coins())==null)
+            return "причина: монеты не помещаются в кошелёк";
+        return "выплата возможна";
+    }
+
+    /**
      * The employer hands up to 64 real loose copper coins to the employee.
      *
      * <p>The coins are the real items of the inventory of the employer and the

@@ -26,7 +26,7 @@ public final class KingdomWarehouseWork {
         if (source == null || destination == null || source == destination) return false;
         // 1: the carried goods reach the real finished warehouse.
         // The tools of the keeper stay with him and never block his work.
-        if (KingdomProfessionWork.hasDeliverable(w.fieldInventory)) {
+        if (KingdomProfessionWork.hasDeliverable(w)) {
             BlockPos dest = new BlockPos(w.destX, w.destY, w.destZ);
             BlockPos stand = KingdomProfessionWork.approach(level, dest);
             if (npc.distanceToSqr(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5) > REACH * REACH) {
@@ -45,7 +45,12 @@ public final class KingdomWarehouseWork {
         List<ItemStack> taken = KingdomResidentInventory.extract(source,
                 stack -> !stack.isEmpty() && !KingdomProfessionWork.tool(stack), 1);
         if (taken.isEmpty()) return false;
-        for (ItemStack stack : taken) NpcFieldWork.put(w, stack);
+        for (ItemStack stack : taken) {
+            // The goods of the enterprise are the cargo of the keeper: only
+            // they reach the finished warehouse of the employer.
+            KingdomProfessionWork.markCargo(w, stack);
+            NpcFieldWork.put(w, stack);
+        }
         KingdomNpcData.get(level.getServer()).setDirty();
         return true;
     }
