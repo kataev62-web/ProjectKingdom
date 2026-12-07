@@ -97,7 +97,7 @@ public final class KingdomEngineExecutor {
                 if (operations == null || deliveries == null) {
                     // Without the operations the goods cannot be confirmed: the plan
                     // must not be reported as done.
-                    return builder.setReason("the mod cannot confirm a delivery").build();
+                    return builder.setReason("not executable in this build: the mod cannot confirm a delivery").build();
                 }
                 KingdomEngineDeliveryJournal.Delivery open =
                         deliveries.open(body.getNpcId(), body.getFromStorage(), body.getToStorage());
@@ -151,7 +151,7 @@ public final class KingdomEngineExecutor {
             case PLAN_KIND_TRADE: {
                 TradePlan body = plan.getTrade();
                 if (operations == null) {
-                    return builder.setReason("the mod cannot execute a trade").build();
+                    return builder.setReason("not executable in this build: the mod cannot execute a trade").build();
                 }
                 if (body.getQuantity() <= 0) {
                     return builder.setReason("nothing to trade").build();
@@ -176,7 +176,7 @@ public final class KingdomEngineExecutor {
             case PLAN_KIND_COLLECT_TAX: {
                 CollectTaxPlan body = plan.getCollectTax();
                 if (operations == null) {
-                    return builder.setReason("the mod cannot collect a tax").build();
+                    return builder.setReason("not executable in this build: the mod cannot collect a tax").build();
                 }
                 long collected = operations.collectSettlementTax(body.getSettlementId(), body.getAmount());
                 if (collected <= 0L) {
@@ -187,7 +187,7 @@ public final class KingdomEngineExecutor {
             case PLAN_KIND_CONSTRUCTION: {
                 ConstructionPlan body = plan.getConstruction();
                 if (operations == null || deliveries == null) {
-                    return builder.setReason("the mod cannot deliver the materials").build();
+                    return builder.setReason("not executable in this build: the mod cannot deliver the materials").build();
                 }
                 Map<String, Integer> items = new LinkedHashMap<>();
                 for (ResourceAmount amount : body.getDeliverList()) {
@@ -213,7 +213,7 @@ public final class KingdomEngineExecutor {
             case PLAN_KIND_BANK: {
                 BankPlan body = plan.getBank();
                 if (operations == null) {
-                    return builder.setReason("the mod cannot move the money of the bank").build();
+                    return builder.setReason("not executable in this build: the mod cannot move the money of the bank").build();
                 }
                 if (body.getAmount() <= 0L) {
                     return builder.setReason("nothing to move").build();
@@ -239,7 +239,7 @@ public final class KingdomEngineExecutor {
             case PLAN_KIND_DEVELOPMENT: {
                 DevelopmentPlan body = plan.getDevelopment();
                 if (operations == null) {
-                    return builder.setReason("the mod cannot develop the enterprise").build();
+                    return builder.setReason("not executable in this build: the mod cannot develop the enterprise").build();
                 }
                 if (body.getCost() <= 0L) {
                     return builder.setReason("the development is free").build();

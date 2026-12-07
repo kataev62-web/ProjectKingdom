@@ -62,7 +62,12 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-tasks.named('test') { useJUnitPlatform() }
+tasks.named('test') {
+    useJUnitPlatform()
+    // The tests read the generated model from the real build directory, which
+    // may live outside the project folder.
+    systemProperty 'kingdom.buildDir', layout.buildDirectory.get().asFile.absolutePath
+}
 
 // ---------------------------------------------------------------------------
 // Kingdom Engine: gRPC protocol of the Rust core.
@@ -152,8 +157,52 @@ tasks.named('processResources') {
     from(voskModel) { into 'assets/kingdomnpc/voice' }
 }
 
+// ---------------------------------------------------------------------------
+// The gRPC modules of the engine runtime register their providers in the same
+// service files. The assembly of the mod JAR must merge these files: a
+// replaced file loses the providers of the other modules, and the channel of
+// the bridge then has no load balancer and no resolver of the host names.
+// ---------------------------------------------------------------------------
+def mergedServices = layout.buildDirectory.dir('generated/engine-services')
+
+tasks.register('mergeEngineServices') {
+    description = 'Merges the service registrations of the gRPC runtime'
+    group = 'build'
+    def runtime = configurations.engineRuntime
+    inputs.files(runtime)
+    outputs.dir(mergedServices)
+    doLast {
+        def target = mergedServices.get().asFile
+        target.mkdirs()
+        def merged = [:].withDefault { new LinkedHashSet<String>() }
+        runtime.files.each { file ->
+            if (!file.isFile()) return
+            new java.util.zip.ZipFile(file).withCloseable { zip ->
+                zip.entries().findAll { entry ->
+                    !entry.isDirectory() && entry.name.startsWith('META-INF/services/')
+                }.each { entry ->
+                    def name = entry.name.substring('META-INF/services/'.length())
+                    def reader = new InputStreamReader(zip.getInputStream(entry), 'UTF-8')
+                    def content = reader.text
+                    reader.close()
+                    content.readLines().each { line ->
+                        def value = line.trim()
+                        if (value && !value.startsWith('#')) merged[name] << value
+                    }
+                }
+            }
+        }
+        merged.each { name, providers ->
+            def file = new File(target, name)
+            file.parentFile.mkdirs()
+            file.text = providers.join('\n') + '\n'
+        }
+    }
+}
+
 jar {
     dependsOn configurations.voiceRuntime
+    dependsOn tasks.named('mergeEngineServices')
     // The production server runs the SRG names: the installed mod must be
     // reobfuscated, otherwise the vanilla fields do not exist at runtime.
     finalizedBy 'reobfJar'
@@ -164,11 +213,15 @@ jar {
         }
     }
     // The gRPC client of the Kingdom Engine ships with the mod.
-    from {
+    from({
         configurations.engineRuntime.collect { dependency ->
             dependency.isDirectory() ? dependency : zipTree(dependency)
         }
+    }) {
+        // The merged copies of the registrations replace the originals.
+        exclude 'META-INF/services/*'
     }
+    from(mergedServices) { into 'META-INF/services' }
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
     manifest { attributes(['Specification-Title':'Kingdom NPC', 'Implementation-Version':project.version, 'MixinConfigs':'kingdomnpc.compat.mixins.json']) }
 }

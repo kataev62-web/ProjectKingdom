@@ -289,6 +289,61 @@ public final class KingdomResidentInventory {
             || stack.is(net.minecraft.tags.ItemTags.HOES);
     }
 
+    /** The registry identifier of a stack, an empty string for an unknown one. */
+    public static String itemId(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "";
+        try {
+            return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        } catch (RuntimeException unknown) {
+            return "";
+        }
+    }
+
+    /**
+     * Whether the money of the resident is in the stack.
+     *
+     * <p>The purse of a resident is its own money: it never belongs to the
+     * enterprise and it is never a working resource.
+     */
+    public static boolean isMoney(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        try {
+            return KingdomCurrency.value(stack) > 0;
+        } catch (RuntimeException | LinkageError notRegistered) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the item belongs to the private life of the resident.
+     *
+     * <p>Food, drink and money are personal: they are the household of the
+     * resident and nothing else. Every other item is work.
+     */
+    public static boolean isPersonalSupply(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (isMoney(stack)) return true;
+        if (KingdomResidentThirst.isDrink(stack)) return true;
+        return NpcFieldWork.residentFood(stack);
+    }
+
+    /** Whether the item is a working tool of the resident. */
+    public static boolean isWorkTool(ItemStack stack) {
+        return isTool(stack);
+    }
+
+    /**
+     * Whether the item is a working product or a working resource.
+     *
+     * <p>Everything that is not a personal supply is work: the tools, the raw
+     * goods and the products of the enterprise never belong to the private
+     * life of the resident.
+     */
+    public static boolean isWorkSupply(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return !isPersonalSupply(stack);
+    }
+
     /**
      * Writes the working view of the worker into the real container.
      *

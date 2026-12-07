@@ -16,8 +16,9 @@ public final class KingdomNpcDuty {
         if (!KingdomProfessionRegistry.known(job)) return Kind.NONE;
         return switch (job) {
             case "free" -> Kind.NONE;
-            case "farmer", "breeder", "miner", "geologist", "lumberjack" -> Kind.FIELD;
-            case "smith", "baker", "cook", "butcher", "potter", "carpenter", "mason", "weaver", "tanner" -> Kind.WORKSHOP;
+            case "farmer", "breeder", "miner", "geologist", "lumberjack", "hunter", "fisher" -> Kind.FIELD;
+            case "smith", "baker", "cook", "butcher", "potter", "carpenter", "mason", "weaver", "tanner",
+                 "charcoal_burner", "smelter" -> Kind.WORKSHOP;
             case "builder" -> Kind.CONSTRUCTION;
             case "courier" -> Kind.DELIVERY;
             default -> Kind.SERVICE;

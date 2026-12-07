@@ -27,13 +27,16 @@ final class KingdomNpcQuickSetupTest {
         assertFalse(KingdomNpcQuickSetup.compatible("tanner",EnterpriseKind.TEXTILE));
         assertFalse(KingdomNpcQuickSetup.compatible("weaver",EnterpriseKind.TANNERY));
         assertFalse(KingdomNpcQuickSetup.compatible("free",EnterpriseKind.FARM));
-        assertFalse(KingdomNpcQuickSetup.compatible("hunter",EnterpriseKind.FARM));
+        assertFalse(KingdomNpcQuickSetup.compatible("hunter",EnterpriseKind.SMITHY));
     }
-    @Test void noExecutorTradesCannotMintGoodsFromAutoSetup() {
-        assertFalse(KingdomNpcQuickSetup.compatible("charcoal_burner",EnterpriseKind.LUMBER));
-        assertFalse(KingdomNpcQuickSetup.compatible("smelter",EnterpriseKind.SMITHY));
-        assertFalse(KingdomNpcQuickSetup.compatible("fisher",EnterpriseKind.FARM));
-        assertFalse(KingdomNpcQuickSetup.compatible("guard",EnterpriseKind.HOTEL));
+    @Test void theThirdStageTradesAreBoundToTheirRealCompany() {
+        assertTrue(KingdomNpcQuickSetup.compatible("hunter",EnterpriseKind.FARM));
+        assertTrue(KingdomNpcQuickSetup.compatible("charcoal_burner",EnterpriseKind.LUMBER));
+        assertTrue(KingdomNpcQuickSetup.compatible("smelter",EnterpriseKind.SMITHY));
+        assertTrue(KingdomNpcQuickSetup.compatible("fisher",EnterpriseKind.FARM));
+        assertTrue(KingdomNpcQuickSetup.compatible("guard",EnterpriseKind.HOTEL));
         assertFalse(KingdomNpcQuickSetup.compatible("free",EnterpriseKind.LEGACY));
+        assertFalse(KingdomNpcQuickSetup.compatible("priest",EnterpriseKind.FARM));
+        assertFalse(KingdomNpcQuickSetup.compatible("guard",EnterpriseKind.FARM));
     }
 }

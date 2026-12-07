@@ -33,7 +33,10 @@ public final class KingdomEngineGrpcTransport implements KingdomEngineTransport 
 
     public KingdomEngineGrpcTransport(String host, int port, int timeoutMillis) {
         this.timeoutMillis = timeoutMillis;
-        this.channel = ManagedChannelBuilder.forAddress(host, port)
+        // The channel names its own resolver: the default resolver of the
+        // bundled gRPC runtime is not the one of the host names.
+        KingdomEngineAddressProvider.register();
+        this.channel = ManagedChannelBuilder.forTarget(KingdomEngineAddressProvider.target(host, port))
                 .usePlaintext()
                 .maxInboundMessageSize(16 * 1024 * 1024)
                 .build();

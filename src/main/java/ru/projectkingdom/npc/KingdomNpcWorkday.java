@@ -62,7 +62,9 @@ public final class KingdomNpcWorkday {
                     || KingdomTfcGrillWork.isGrill(level, worker)
                     || KingdomTfcPotWork.isPot(level, worker)
                     || KingdomTfcLoomWork.isLoom(level, worker)
-                    || KingdomTfcTanneryWork.isBarrel(level, worker));
+                    || KingdomTfcTanneryWork.isBarrel(level, worker)
+                    || KingdomCharcoalBurnerWork.isLogPile(level, worker)
+                    || KingdomSmelterWork.isFurnace(level, worker));
             case CONSTRUCTION, SERVICE -> true;
         };
     }

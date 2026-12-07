@@ -66,6 +66,7 @@ public final class KingdomNpcMod {
         KingdomConstructionRegistry.register();
         KingdomAdministrationRegistry.register();
         KingdomSettlementRegistry.register();
+        ru.projectkingdom.housing.KingdomHousingRegistry.register();
         ru.projectkingdom.trade.KingdomMarketRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
         ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
@@ -159,6 +160,7 @@ public final class KingdomNpcMod {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onOwnedLivestockDrops(net.minecraftforge.event.entity.living.LivingDropsEvent event){
         KingdomTfcButcheryWork.onRealDrops(event);
+        KingdomProfessionWork.onRealDrops(event);
     }
 
     @SubscribeEvent public void chooseFarmCorner(PlayerInteractEvent.RightClickBlock event) {
@@ -404,6 +406,24 @@ public final class KingdomNpcMod {
 
     private static KingdomNpcData.Worker find(CommandSourceStack source, int id) {
         return KingdomNpcData.get(source.getServer()).workers.get(id);
+    }
+
+    /** Where the resident stands right now, "не загружен" when its chunk is not loaded. */
+    private static String position(CommandSourceStack source, KingdomNpcData.Worker worker) {
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+            var entity = level.getEntity(worker.entityId);
+            if (entity == null) continue;
+            var at = entity.blockPosition();
+            return level.dimension().location().toString() + " " + at.getX() + ", " + at.getY() + ", " + at.getZ();
+        }
+        return "не загружен";
+    }
+
+    /** The place of a bound warehouse of the resident. */
+    private static String warehouse(KingdomNpcData.Worker w, boolean bound, int x, int y, int z) {
+        if (!bound) return "не назначен";
+        return w.dimension + " " + x + ", " + y + ", " + z;
     }
 
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -877,14 +897,18 @@ public final class KingdomNpcMod {
         root.then(Commands.literal("stock").then(Commands.argument("id",IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if (w==null){reply(src,"NPC not found");return 0;}
-            reply(src,"#"+w.id+" virtual stock="+w.produced+", workdays="+w.workUnits+", XP="+w.skillXp);
+            reply(src,"#"+w.id+" virtual stock="+w.produced+", workdays="+w.workUnits+", XP="+w.skillXp
+                +" | склад сырья: "+warehouse(w,w.hasSource,w.sourceX,w.sourceY,w.sourceZ)
+                +" | склад продукции: "+warehouse(w,w.hasDestination,w.destX,w.destY,w.destZ)
+                +" | станция: "+warehouse(w,w.hasWorkstation,w.workX,w.workY,w.workZ));
             return 1;
         })));
         root.then(Commands.literal("needs").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if(w==null){reply(src,"NPC not found");return 0;}
             reply(src,"#"+w.id+" hunger="+w.hunger+" energy="+w.energy+" morale="+w.morale+" safety="+w.safety
-                +" housing="+w.hasHome+" settlement="+w.settlement+" family="+w.familyName);
+                +" housing="+w.hasHome+" settlement="+w.settlement+" family="+w.familyName
+                +" | позиция: "+position(src,w));
             return 1;
         })));
         root.then(Commands.literal("settlement").then(Commands.argument("id", IntegerArgumentType.integer(1))
@@ -1447,7 +1471,8 @@ public final class KingdomNpcMod {
                 | KingdomTfcTanneryWork.tick(level,resident,w)
                 | KingdomTfcPotWork.tick(level,resident,w)
                 | KingdomTfcGrillWork.tick(level,resident,w)
-                | KingdomLivestockWork.tick(level,resident,w);
+                | KingdomLivestockWork.tick(level,resident,w)
+                | KingdomProfessionWork.tick(level,resident,w);
             if(w.skillXp>previousXp && development.skillsOf(w.entityId).getOrDefault(skillName,
                     new KingdomResidentDevelopment.Skill(skillName,0,0)).xp()==priorSkill)
                 development.award(w.entityId,skillName,Math.min(10,w.skillXp-previousXp));
@@ -1480,6 +1505,9 @@ public final class KingdomNpcMod {
         if (server == null) return;
         KingdomMinerVisuals.expire(server);
         KingdomResidentAutonomy.tick(server);
+        // A resident without a home takes a free place of a house of his
+        // settlement, otherwise he asks the tavern of the settlement.
+        ru.projectkingdom.housing.KingdomHousingAutonomy.tick(server);
         // Payroll debt is accrued and collected by the worker at the treasury, never auto-paid.
         // Physical AI decisions are refreshed each tick, independently of the economy.
         // Vanilla villager goals otherwise re-start navigation immediately after STOP.

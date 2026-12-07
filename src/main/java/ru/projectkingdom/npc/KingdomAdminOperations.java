@@ -369,7 +369,8 @@ public final class KingdomAdminOperations {
             for (var firm : data.all())
                 reply(ctx.getSource(), "Предприятие " + firm.id() + " | " + firm.name()
                         + " | владелец " + firm.owner() + " | касса " + firm.cash()
-                        + " | уровень " + KingdomEnterpriseTierData.get(ctx.getSource().getServer()).tierOf(firm.id()));
+                        + " | уровень " + KingdomEnterpriseTierData.get(ctx.getSource().getServer()).tierOf(firm.id())
+                        + " | ядро: " + coreState(data.core(firm.id())));
             return 1;
         }));
         node.then(Commands.literal("tier")
@@ -423,6 +424,13 @@ public final class KingdomAdminOperations {
                             return status == KingdomEnterpriseTierData.UpgradeStatus.GRANTED ? 1 : 0;
                         })));
         return node;
+    }
+
+    /** The state of the core of an enterprise: the work of the residents needs it. */
+    private static String coreState(ru.projectkingdom.enterprise.EnterpriseCoreBinding core) {
+        if (core == null) return "нет";
+        if (!core.active()) return "приостановлено";
+        return "активно " + core.dimension() + " " + BlockPos.of(core.packedPos()).toShortString();
     }
 
     // ------------------------------------------------------------------ world

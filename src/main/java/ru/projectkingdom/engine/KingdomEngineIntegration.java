@@ -112,7 +112,8 @@ public final class KingdomEngineIntegration {
             return "Kingdom Engine: не подключён" + (lastError.isEmpty() ? "" : " (" + lastError + ")");
         }
         KingdomEngineStatus status = current.status();
-        return "Kingdom Engine: " + status + ", тик движка " + status.engineTick();
+        return "Kingdom Engine: " + status + ", тик движка " + status.engineTick()
+                + (status.lastError().isEmpty() ? "" : " | " + status.lastError());
     }
 
     /** Live status of the bridge, empty when the engine is not connected. */

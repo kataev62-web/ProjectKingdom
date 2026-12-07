@@ -271,6 +271,8 @@ final class KingdomEngineDeliveryTest {
                 .build();
         bridge.tick(20L);
         assertEquals(1, world.dispatches, "the route is never dispatched twice");
+        // The repeated plan reaches the mod with the next request of the engine.
+        bridge.tick(30L);
         assertEquals(1, transport.acknowledged.size(),
                 "the repeated plan is refused while the goods are on their way");
         assertFalse(transport.acknowledged.get(0).getApplied());

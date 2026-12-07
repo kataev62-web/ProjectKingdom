@@ -212,7 +212,7 @@ final class KingdomEngineExecutorTest {
         assertEquals(100L, world.cash.get("enterprise-1"), "no coins may leave the cash desk");
     }
 
-    @Test void deliveriesReportWhatCouldNotBeMoved() {
+    @Test void deliveriesAreNotConfirmedBeforeTheRealHandover() {
         FakeWorld world = new FakeWorld();
         world.alive.put("7", Boolean.TRUE);
         world.stocks.put("minecraft:iron_ore", 5);
@@ -231,8 +231,11 @@ final class KingdomEngineExecutorTest {
                         .build())
                 .build();
         PlanAck ack = executor.execute(plan);
-        assertTrue(ack.getApplied());
-        assertEquals(5L, ack.getActualAmount(), "only the stored ore may be reported");
+        assertFalse(ack.getApplied(),
+                "the delivery is confirmed only after the goods really lie in the destination");
+        assertTrue(ack.getReason().contains("delivery"), ack.getReason());
+        assertEquals(5, world.stocks.get("minecraft:iron_ore"),
+                "the goods stay in the source until the carrier really takes them");
     }
 
     @Test void planKindsWithoutAnExecutorAreRefusedExplicitly() {

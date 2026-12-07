@@ -20,7 +20,7 @@ final class KingdomIdentityNamesTest {
         var compiler=ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler,"Identity boundary test requires the JDK used by the build");
         var arguments=new ArrayList<String>();
-        arguments.addAll(java.util.List.of("--release","17","-d",classes.toString()));
+        arguments.addAll(java.util.List.of("--release","17","-encoding","UTF-8","-d",classes.toString()));
         try(var sources=Files.walk(Path.of("validation/identity_names_harness/src"))){
             sources.filter(path->path.toString().endsWith(".java"))
                     .sorted().forEach(path->arguments.add(path.toString()));

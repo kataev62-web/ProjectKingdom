@@ -558,6 +558,23 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(firm.id(),new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()-amount));
         actor.getInventory().setChanged();setDirty();return true;
     }
+    /**
+     * Ledger credit of a firm after the real coins of a sale reached its till.
+     *
+     * <p>The ledger of a firm only grows as far as the real coins of its cashbox
+     * allow: a sale that paid the seller in physical copper can be booked here,
+     * a payment that never arrived cannot.
+     */
+    public boolean creditTill(ServerLevel level,UUID enterprise,long amount) {
+        if(level==null||enterprise==null||amount<=0||amount>1_000_000)return false;
+        Enterprise firm=firms.get(enterprise);
+        if(firm==null||firm.cash()>Long.MAX_VALUE-amount)return false;
+        var cash=EnterpriseAccessService.snapshot(level,this,enterprise,EnterpriseBindingRole.CASHBOX);
+        if(cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE)return false;
+        if(KingdomPhysicalCash.value(cash.container())<firm.cash()+amount)return false;
+        firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));
+        setDirty();return true;
+    }
     /** Trusted payroll adapter. The payroll subsystem must verify an existing earned debt.
      * Never expose this endpoint directly as an arbitrary-amount player command.
      */

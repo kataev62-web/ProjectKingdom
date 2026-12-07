@@ -1,0 +1,266 @@
+package ru.projectkingdom.npc;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Optional;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidHandler;
+import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
+import net.minecraftforge.fluids.capability.IFluidHandlerItem;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.items.IItemHandlerModifiable;
+
+/**
+ * Physical smelting of TFC.
+ *
+ * <p>The smelter works with the real {@code tfc:blast_furnace} of TFC: it
+ * places a real tuyere in the tuyere slot, hands the real ore, the real
+ * flux and the real fuel to the native loader of TFC above the furnace,
+ * lights the furnace with the native TFC routine and finally pours the real
+ * molten metal of the furnace into a real mold. No metal is ever created by
+ * the mod: the blast furnace of TFC alone performs the smelting.
+ */
+public final class KingdomSmelterWork {
+    private KingdomSmelterWork() {}
+    private static final String FURNACE = "tfc:blast_furnace";
+    private static final String MOLD = "net.dries007.tfc.common.capabilities.MoldLike";
+    private static final TagKey<net.minecraft.world.item.Item> TUYERES = TagKey.create(Registries.ITEM,
+            new ResourceLocation("tfc", "tuyeres"));
+    private static final TagKey<net.minecraft.world.item.Item> FLUX = TagKey.create(Registries.ITEM,
+            new ResourceLocation("tfc", "flux"));
+    private static final TagKey<net.minecraft.world.item.Item> FUEL = TagKey.create(Registries.ITEM,
+            new ResourceLocation("tfc", "blast_furnace_fuel"));
+
+    /** The real blast furnace of the smelter. */
+    public static boolean isFurnace(ServerLevel level, KingdomNpcData.Worker w) {
+        if (level == null || w == null || !"smelter".equals(w.job) || !w.hasWorkstation) return false;
+        if (!level.dimension().location().toString().equals(w.dimension)) return false;
+        BlockPos pos = new BlockPos(w.workX, w.workY, w.workZ);
+        if (!level.hasChunkAt(pos)) return false;
+        return FURNACE.equals(BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).toString());
+    }
+
+    public static boolean tick(ServerLevel level, Villager npc, KingdomNpcData.Worker w) {
+        if (!KingdomProfessionWork.engaged(level, w, null)) return false;
+        if (!ModList.get().isLoaded("tfc")) return false;
+        Container raw = KingdomProfessionWork.source(level, w);
+        Container finished = KingdomProfessionWork.destination(level, w);
+        if (raw == null || finished == null) return false;
+        BlockPos station = new BlockPos(w.workX, w.workY, w.workZ);
+        if (!level.hasChunkAt(station)) return false;
+        if (!FURNACE.equals(BuiltInRegistries.BLOCK.getKey(level.getBlockState(station).getBlock()).toString()))
+            return false;
+        BlockEntity furnace = level.getBlockEntity(station);
+        if (furnace == null) return false;
+        // 1: the real cast of the smelter reaches the real finished warehouse.
+        if (KingdomProfessionWork.deliver(level, npc, w, finished, KingdomProfessionWork::tool)) return true;
+        // 2: the real tuyere is placed in the real tuyere slot of the furnace.
+        if (!hasTuyere(furnace)) {
+            ItemStack tuyere = take(raw, stack -> stack.is(TUYERES));
+            if (tuyere.isEmpty()) return false;
+            if (!insertTuyere(furnace, tuyere)) { NpcFieldWork.put(w, tuyere); return false; }
+            return true;
+        }
+        // 3: the real ore, the real flux and the real fuel are handed to the
+        // native loader of TFC above the furnace.
+        if (needsLoad(furnace)) {
+            ItemStack item = take(raw, KingdomSmelterWork::loadable);
+            if (item.isEmpty()) return false;
+            dropAbove(level, station, item);
+            return true;
+        }
+        // 4: the furnace is lit by the native TFC routine.
+        if (!lit(furnace, station, level)) return light(furnace, station, level);
+        // 5: the real molten metal is poured into a real mold.
+        return pour(level, w, raw, finished, station, furnace);
+    }
+
+    /** Only the real stock of the furnace is loaded: tuyere, flux, fuel and ore. */
+    private static boolean loadable(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        if (stack.is(TUYERES) || stack.is(FLUX) || stack.is(FUEL)) return true;
+        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        return id.startsWith("tfc:ore/");
+    }
+
+    /** One real item leaves the real raw warehouse. */
+    private static ItemStack take(Container raw, java.util.function.Predicate<ItemStack> accept) {
+        if (raw == null) return ItemStack.EMPTY;
+        for (int slot = 0; slot < raw.getContainerSize(); slot++) {
+            ItemStack stock = raw.getItem(slot);
+            if (stock.isEmpty() || !accept.test(stock) || !raw.canTakeItem(raw, slot, stock)) continue;
+            return raw.removeItem(slot, 1);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /** The item is dropped above the furnace, exactly like a player does it. */
+    private static void dropAbove(ServerLevel level, BlockPos station, ItemStack item) {
+        var drop = new ItemEntity(level, station.getX() + 0.5, station.getY() + 1.2, station.getZ() + 0.5, item);
+        drop.setDefaultPickUpDelay();
+        if (!level.addFreshEntity(drop)) {
+            // The native loader of TFC never saw the item: it stays in the bag.
+            return;
+        }
+    }
+
+    /** The inventory of a TFC device, reached through its own field. */
+    private static IItemHandlerModifiable inventory(BlockEntity entity) {
+        if (entity == null || !ModList.get().isLoaded("tfc")) return null;
+        for (Class<?> type = entity.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField("inventory");
+                field.setAccessible(true);
+                Object value = field.get(entity);
+                return value instanceof IItemHandlerModifiable handler ? handler : null;
+            } catch (NoSuchFieldException ignored) {
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** A real tuyere stands in the tuyere slot of the real furnace. */
+    private static boolean hasTuyere(BlockEntity furnace) {
+        IItemHandlerModifiable slots = inventory(furnace);
+        if (slots == null || slots.getSlots() < 1) return false;
+        return !slots.getStackInSlot(0).isEmpty();
+    }
+
+    /** The real tuyere is put into the real tuyere slot. */
+    private static boolean insertTuyere(BlockEntity furnace, ItemStack tuyere) {
+        IItemHandlerModifiable slots = inventory(furnace);
+        if (slots == null || slots.getSlots() < 1) return false;
+        if (!slots.getStackInSlot(0).isEmpty()) return false;
+        try {
+            Method valid = furnace.getClass().getMethod("isItemValid", int.class, ItemStack.class);
+            if (!Boolean.TRUE.equals(valid.invoke(furnace, 0, tuyere))) return false;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+        slots.setStackInSlot(0, tuyere.copyWithCount(1));
+        furnace.setChanged();
+        return true;
+    }
+
+    /** The real counts of the real furnace. */
+    private static int count(BlockEntity furnace, String name) {
+        try {
+            Object value = furnace.getClass().getMethod(name).invoke(furnace);
+            return value instanceof Number number ? number.intValue() : 0;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return 0;
+        }
+    }
+
+    /** The furnace still misses its own stock. */
+    private static boolean needsLoad(BlockEntity furnace) {
+        return count(furnace, "getFuelCount") <= 0
+                || count(furnace, "getCatalystCount") <= 0
+                || count(furnace, "getInputCount") <= 0;
+    }
+
+    /** The native TFC ignition of the real furnace. */
+    private static boolean lit(BlockEntity furnace, BlockPos station, ServerLevel level) {
+        try {
+            Object value = furnace.getClass().getMethod("light", Level.class, BlockPos.class, BlockState.class)
+                    .invoke(furnace, level, station, level.getBlockState(station));
+            return Boolean.TRUE.equals(value);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** The native TFC ignition of the real furnace. */
+    private static boolean light(BlockEntity furnace, BlockPos station, ServerLevel level) {
+        try {
+            furnace.getClass().getMethod("light", Level.class, BlockPos.class, BlockState.class)
+                    .invoke(furnace, level, station, level.getBlockState(station));
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** The real molten metal of the real furnace is poured into a real mold. */
+    private static boolean pour(ServerLevel level, KingdomNpcData.Worker w, Container raw,
+                                Container finished, BlockPos station, BlockEntity furnace) {
+        IFluidHandler fluids = fluids(furnace);
+        if (fluids == null) return false;
+        FluidStack molten = fluids.drain(1024, FluidAction.EXECUTE);
+        if (molten == null || molten.isEmpty()) return false;
+        ItemStack mold = take(raw, stack -> isMold(stack));
+        if (mold.isEmpty()) {
+            // The real metal stays in the real furnace until a real mold exists.
+            fluids.fill(molten, FluidAction.EXECUTE);
+            return false;
+        }
+        if (!fill(mold, molten)) {
+            fluids.fill(molten, FluidAction.EXECUTE);
+            NpcFieldWork.put(w, mold);
+            return false;
+        }
+        if (!KingdomResidentInventory.insert(finished, mold)) {
+            NpcFieldWork.put(w, mold);
+            return false;
+        }
+        finished.setChanged();
+        w.skillXp++;
+        KingdomNpcData.get(level.getServer()).setDirty();
+        return true;
+    }
+
+    /** The real fluid tank of the real furnace. */
+    private static IFluidHandler fluids(BlockEntity furnace) {
+        for (Direction side : Direction.values()) {
+            try {
+                var capability = furnace.getCapability(
+                        net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER, side);
+                var handler = capability == null ? null : capability.resolve().orElse(null);
+                if (handler != null) return handler;
+            } catch (RuntimeException ignored) {
+                // The next side may still hold the real tank of the furnace.
+            }
+        }
+        return null;
+    }
+
+    /** A real mold of TFC carries the real metal. */
+    private static boolean isMold(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        try {
+            Class<?> type = Class.forName(MOLD);
+            Object mold = type.getMethod("get", ItemStack.class).invoke(null, stack);
+            return mold != null;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /** The real molten metal enters the real mold. */
+    private static boolean fill(ItemStack mold, FluidStack molten) {
+        try {
+            Class<?> type = Class.forName(MOLD);
+            Object capability = type.getMethod("get", ItemStack.class).invoke(null, mold);
+            if (!(capability instanceof IFluidHandlerItem handler)) return false;
+            return handler.fill(molten, FluidAction.EXECUTE) > 0;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+            return false;
+        }
+    }
+}

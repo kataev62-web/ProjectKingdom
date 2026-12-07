@@ -24,6 +24,8 @@ public final class KingdomResidentHomeStorage extends SavedData {
                 KingdomResidentHomeStorage::new,"kingdom_resident_home_storage_v1");
     }
     public Binding binding(UUID resident) { return bindings.get(resident); }
+    /** All personal bindings of the residents of the kingdom. */
+    public Collection<Binding> bindings() { return List.copyOf(bindings.values()); }
     public synchronized boolean bind(Binding value) {
         if(value==null||value.resident()==null||value.employer()==null||value.dimension()==null
                 ||net.minecraft.resources.ResourceLocation.tryParse(value.dimension())==null||value.bed()==null||value.chest()==null
@@ -32,21 +34,43 @@ public final class KingdomResidentHomeStorage extends SavedData {
                 &&other.dimension().equals(value.dimension())&&other.chest().equals(value.chest()))return false;
         bindings.put(value.resident(),value);setDirty();return true;
     }
+    /**
+     * A housing binding of a resident: a real bed and a personal chest.
+     *
+     * <p>A free citizen of the kingdom has no employer, such a resident is
+     * bound to his bed and his chest anyway. The chest of a resident is never
+     * the chest of another resident.
+     */
+    public synchronized boolean bindHousing(UUID resident,UUID employer,String dimension,
+                                            BlockPos bed,BlockPos chest) {
+        if(resident==null||dimension==null||bed==null||chest==null
+                ||net.minecraft.resources.ResourceLocation.tryParse(dimension)==null
+                ||bed.distSqr(chest)>64)return false;
+        for(var other:bindings.values())if(!other.resident().equals(resident)
+                &&other.dimension().equals(dimension)&&other.chest().equals(chest))return false;
+        bindings.put(resident,new Binding(resident,employer,dimension,bed.immutable(),chest.immutable()));
+        setDirty();return true;
+    }
+    /** The personal chest of a resident is released; the belongings stay in the chest. */
+    public synchronized boolean unbind(UUID resident) {
+        if(resident==null||bindings.remove(resident)==null)return false;
+        setDirty();return true;
+    }
     public static KingdomResidentHomeStorage load(CompoundTag root) {
         var data=new KingdomResidentHomeStorage();
         for(Tag raw:root.getList("Bindings",Tag.TAG_COMPOUND)) {
             CompoundTag t=(CompoundTag)raw;
-            if(!t.hasUUID("Resident")||!t.hasUUID("Employer")||!t.contains("Bed",Tag.TAG_LONG)
+            if(!t.hasUUID("Resident")||!t.contains("Bed",Tag.TAG_LONG)
                     ||!t.contains("Chest",Tag.TAG_LONG))continue;
-            data.bind(new Binding(t.getUUID("Resident"),t.getUUID("Employer"),t.getString("Dimension"),
-                    BlockPos.of(t.getLong("Bed")),BlockPos.of(t.getLong("Chest"))));
+            data.bindHousing(t.getUUID("Resident"),t.hasUUID("Employer")?t.getUUID("Employer"):null,
+                    t.getString("Dimension"),BlockPos.of(t.getLong("Bed")),BlockPos.of(t.getLong("Chest")));
         }
         return data;
     }
     @Override public CompoundTag save(CompoundTag root) {
         ListTag list=new ListTag();
         for(var b:bindings.values()) {var t=new CompoundTag();t.putUUID("Resident",b.resident());
-            t.putUUID("Employer",b.employer());t.putString("Dimension",b.dimension());
+            if(b.employer()!=null)t.putUUID("Employer",b.employer());t.putString("Dimension",b.dimension());
             t.putLong("Bed",b.bed().asLong());t.putLong("Chest",b.chest().asLong());list.add(t);}
         root.put("Bindings",list);return root;
     }

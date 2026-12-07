@@ -26,7 +26,11 @@ class KingdomNpcDutyTest {
         }
         assertEquals(KingdomNpcDuty.Kind.CONSTRUCTION, KingdomNpcDuty.kind("builder"));
         assertEquals(KingdomNpcDuty.Kind.DELIVERY, KingdomNpcDuty.kind("courier"));
-        for (String job : new String[]{"guard", "priest"}) {
+        // The guard of the third stage has a real executor. The healer and the
+        // priest stay a separate stage and still have none.
+        assertEquals(KingdomNpcDuty.Kind.SERVICE, KingdomNpcDuty.kind("guard"));
+        assertTrue(KingdomNpcDuty.hasPhysicalExecutor("guard"));
+        for (String job : new String[]{"priest", "medic"}) {
             assertEquals(KingdomNpcDuty.Kind.SERVICE, KingdomNpcDuty.kind(job));
             assertFalse(KingdomNpcDuty.hasPhysicalExecutor(job));
         }

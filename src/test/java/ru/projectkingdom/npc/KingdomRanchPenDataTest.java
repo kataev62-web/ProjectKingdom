@@ -36,6 +36,6 @@ class KingdomRanchPenDataTest {
         assertTrue(KingdomNpcDuty.hasPhysicalExecutor("breeder"));
         assertTrue(KingdomNpcDuty.mayExecute("breeder","work","CONTINUE_ASSIGNED_JOB",true));
         assertFalse(KingdomNpcDuty.mayExecute("breeder","stay","CONTINUE_ASSIGNED_JOB",true));
-        assertFalse(KingdomNpcDuty.hasPhysicalExecutor("hunter"));
+        assertFalse(KingdomNpcDuty.hasPhysicalExecutor("priest"));
     }
 }

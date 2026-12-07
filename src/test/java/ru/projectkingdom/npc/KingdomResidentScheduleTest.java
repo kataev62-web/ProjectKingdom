@@ -112,4 +112,17 @@ final class KingdomResidentScheduleTest {
         assertFalse(KingdomResidentSchedule.participatesInShift(false,true,true,false));
         assertFalse(KingdomResidentSchedule.participatesInShift(true,false,true,false));
     }
+
+    @Test void theRestOfTheKingdomEndsWithItsWork() {
+        assertTrue(KingdomResidentSchedule.resumesWork(
+                KingdomResidentSchedule.Mode.KINGDOM_REST, KingdomResidentSchedule.Mode.KINGDOM_WORK),
+                "the resident returns to its working place after the rest");
+        assertFalse(KingdomResidentSchedule.resumesWork(
+                KingdomResidentSchedule.Mode.KINGDOM_WORK, KingdomResidentSchedule.Mode.KINGDOM_WORK),
+                "a resident that already works does not return");
+        assertFalse(KingdomResidentSchedule.resumesWork(
+                KingdomResidentSchedule.Mode.MCA_LIFE, KingdomResidentSchedule.Mode.KINGDOM_WORK));
+        assertFalse(KingdomResidentSchedule.resumesWork(null, KingdomResidentSchedule.Mode.KINGDOM_WORK),
+                "an unknown previous mode never counts as a return");
+    }
 }

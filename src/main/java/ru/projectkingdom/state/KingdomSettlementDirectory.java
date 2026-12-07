@@ -58,6 +58,8 @@ public final class KingdomSettlementDirectory extends SavedData {
     private final Map<UUID, Integer> population = new LinkedHashMap<>();
     private final Map<UUID, Integer> buildings = new LinkedHashMap<>();
     private final Map<UUID, Set<String>> borderChunks = new LinkedHashMap<>();
+    /** The duplicates that were merged into a legal settlement of a town. */
+    private final Map<UUID, UUID> merged = new LinkedHashMap<>();
     private transient MinecraftServer runtimeServer;
 
     public static KingdomSettlementDirectory get(MinecraftServer server) {
@@ -74,6 +76,52 @@ public final class KingdomSettlementDirectory extends SavedData {
 
     public Collection<Entry> entries() { return List.copyOf(entries.values()); }
     public Entry entry(UUID id) { return id == null ? null : entries.get(id); }
+
+    /**
+     * The settlements that are not a duplicate of another settlement.
+     *
+     * <p>A merged duplicate keeps its record, so the history of its families,
+     * of its enterprises and of its property is never lost. It is only counted
+     * once, in the legal settlement of its town.
+     */
+    public Collection<Entry> visibleEntries() {
+        List<Entry> result = new ArrayList<>();
+        for (Entry entry : entries.values())
+            if (!merged.containsKey(entry.id())) result.add(entry);
+        return List.copyOf(result);
+    }
+
+    /**
+     * Marks a duplicate settlement as merged into the legal settlement of its town.
+     *
+     * <p>Nothing is deleted and nothing is moved: the population, the buildings
+     * and the territory of the duplicate are counted once, in the legal
+     * settlement, and the duplicate itself stays in the registry.
+     */
+    public boolean mergeInto(UUID duplicateId, UUID legalId) {
+        if (duplicateId == null || legalId == null || duplicateId.equals(legalId)) return false;
+        if (!entries.containsKey(duplicateId) || !entries.containsKey(legalId)) return false;
+        if (merged.containsKey(duplicateId)) return false;
+        merged.put(duplicateId, legalId);
+        setDirty();
+        return true;
+    }
+
+    /** The legal settlement a duplicate was merged into. */
+    public UUID mergedInto(UUID id) { return id == null ? null : merged.get(id); }
+
+    /** True when the settlement is a duplicate of a legal settlement. */
+    public boolean isMerged(UUID id) { return id != null && merged.containsKey(id); }
+
+    /** The duplicates that were merged into the given legal settlement. */
+    public List<Entry> mergedEntries(UUID legalId) {
+        List<Entry> result = new ArrayList<>();
+        if (legalId == null) return List.copyOf(result);
+        for (var pair : merged.entrySet())
+            if (pair.getValue().equals(legalId) && entries.containsKey(pair.getKey()))
+                result.add(entries.get(pair.getKey()));
+        return List.copyOf(result);
+    }
 
     /** Постоянный идентификатор поселения по внешнему идентификатору мода. */
     public UUID idOfExternal(Source source, String externalId) {
@@ -157,7 +205,15 @@ public final class KingdomSettlementDirectory extends SavedData {
                 || source == Source.KINGDOM || externalId == null || externalId.isBlank()) return false;
         String key = externalKey(source, externalId);
         UUID owner = externalIndex.get(key);
-        if (owner != null) return owner.equals(legalId);
+        if (owner != null) {
+            if (owner.equals(legalId)) return true;
+            // The previous owner is a duplicate that was merged into this legal
+            // settlement: the external identity now points to the legal one.
+            if (!legalId.equals(merged.get(owner))) return false;
+            externalIndex.put(key, legalId);
+            setDirty();
+            return true;
+        }
         externalIndex.put(key, legalId);
         setDirty();
         return true;
@@ -274,6 +330,13 @@ public final class KingdomSettlementDirectory extends SavedData {
                 data.borderChunks.put(id, keys);
             }
         }
+        // The merges are restored before the aliases: an alias of a merged
+        // duplicate may only point to its legal settlement.
+        for (Tag mergedTag : root.getList("Merged", Tag.TAG_COMPOUND)) {
+            CompoundTag pair = (CompoundTag)mergedTag;
+            if (pair.hasUUID("Duplicate") && pair.hasUUID("Legal"))
+                data.mergeInto(pair.getUUID("Duplicate"),pair.getUUID("Legal"));
+        }
         for (Tag aliasTag : root.getList("Aliases", Tag.TAG_COMPOUND)) {
             CompoundTag alias = (CompoundTag)aliasTag;
             Source source = parseSource(alias.getString("Source"));
@@ -321,6 +384,14 @@ public final class KingdomSettlementDirectory extends SavedData {
             aliases.add(tag);
         }
         root.put("Aliases",aliases);
+        ListTag merges = new ListTag();
+        for (var pair : merged.entrySet()) {
+            CompoundTag tag = new CompoundTag();
+            tag.putUUID("Duplicate",pair.getKey());
+            tag.putUUID("Legal",pair.getValue());
+            merges.add(tag);
+        }
+        root.put("Merged",merges);
         root.put("Entries", rows);
         root.putInt("DataVersion", DATA_VERSION);
         return root;
