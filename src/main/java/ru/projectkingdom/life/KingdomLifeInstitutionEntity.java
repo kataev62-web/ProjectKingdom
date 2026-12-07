@@ -98,12 +98,28 @@ public final class KingdomLifeInstitutionEntity extends BlockEntity implements C
                 ? held.is(net.minecraft.world.item.Items.GOLD_INGOT) || held.is(net.minecraft.world.item.Items.GHAST_TEAR)
                 : KingdomLifeMedical.isMedicine(held);
         if (!supply) return false;
-        ItemStack remainder = addItem(held.copy());
+        ItemStack remainder = insertSupply(held.copy());
         held.setCount(remainder.getCount()); donor.getInventory().setChanged(); setChanged();
         donor.sendSystemMessage(Component.literal(kind() == KingdomLifeRegistry.Kind.TEMPLE
                 ? "[Храм] Настоящее приношение принято в запас алтаря."
                 : "[Лечебница] Медикаменты приняты в лечебный запас."));
         return true;
+    }
+    private ItemStack insertSupply(ItemStack offered) {
+        ItemStack remainder = offered.copy();
+        for (int slot = 0; slot < supplies.size() && !remainder.isEmpty(); slot++) {
+            ItemStack current = supplies.get(slot);
+            if (!current.isEmpty() && !ItemStack.isSameItemSameTags(current, remainder)) continue;
+            int limit = Math.min(getMaxStackSize(), remainder.getMaxStackSize());
+            int room = current.isEmpty() ? limit : limit - current.getCount();
+            int moved = Math.min(Math.max(0, room), remainder.getCount());
+            if (moved <= 0) continue;
+            if (current.isEmpty()) supplies.set(slot, remainder.copyWithCount(moved));
+            else current.grow(moved);
+            remainder.shrink(moved);
+        }
+        setChanged();
+        return remainder;
     }
     public boolean treat(ServerPlayer payer, LivingEntity patient) {
         if (payer == null || patient == null || patient.level() != level || patient.distanceToSqr(worldPosition.getX()+.5,
