@@ -12,7 +12,9 @@ public final class KingdomMineCargo {
     private KingdomMineCargo() {}
 
     public static boolean isSupplyId(String id) {
-        return "minecraft:torch".equals(id)
+        return "minecraft:torch".equals(id)||"tfc:torch".equals(id)
+            ||id.startsWith("tfc:wood/fence/")
+            ||id.startsWith("minecraft:")&&id.endsWith("_fence")&&!id.equals("minecraft:nether_brick_fence")
             || "minecraft:ladder".equals(id)
             || id.startsWith("tfc:wood/planks/")
             || id.startsWith("minecraft:") && id.endsWith("_planks")
@@ -22,6 +24,8 @@ public final class KingdomMineCargo {
     public static boolean isSupply(ItemStack item) {
         return !item.isEmpty() && (
             isSupplyId(BuiltInRegistries.ITEM.getKey(item.getItem()).toString())
+            ||item.getItem() instanceof net.minecraft.world.item.BlockItem block
+                &&KingdomMineStructureWork.isFence(block.getBlock().defaultBlockState())
             || KingdomMineTools.matches(item,KingdomMineTools.Tool.SHOVEL)
             || KingdomMineTools.matches(item,KingdomMineTools.Tool.PICKAXE));
     }

@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import ru.projectkingdom.npc.KingdomMcaShiftArbiter;
 import ru.projectkingdom.npc.KingdomResidentRestController;
+import ru.projectkingdom.npc.compat.KingdomMcaEmployment;
 
 /** Stop native work through Behavior's real SRG bridges, retaining its stop cleanup. */
 @Pseudo
@@ -29,7 +30,10 @@ public abstract class TownsteadShiftWorkMixin {
             at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void kingdom$deferWorkStart(ServerLevel level, LivingEntity resident,
                                       CallbackInfoReturnable<Boolean> cir) {
-        if ((KingdomMcaShiftArbiter.onShift(resident.getUUID())
+        if ((resident instanceof net.minecraft.world.entity.npc.Villager employee
+                    && KingdomMcaEmployment.employed(employee)
+                    && !getClass().getName().equals("com.aetherianartificer.townstead.hunger.RefuelTask")
+                || KingdomMcaShiftArbiter.onShift(resident.getUUID())
                 || resident instanceof net.minecraft.world.entity.npc.Villager villager
                     && KingdomResidentRestController.requiresRestControl(villager))) cir.setReturnValue(false);
     }
@@ -38,7 +42,10 @@ public abstract class TownsteadShiftWorkMixin {
             at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void kingdom$deferRunningWork(ServerLevel level, LivingEntity resident, long time,
                                         CallbackInfoReturnable<Boolean> cir) {
-        if ((KingdomMcaShiftArbiter.onShift(resident.getUUID())
+        if ((resident instanceof net.minecraft.world.entity.npc.Villager employee
+                    && KingdomMcaEmployment.employed(employee)
+                    && !getClass().getName().equals("com.aetherianartificer.townstead.hunger.RefuelTask")
+                || KingdomMcaShiftArbiter.onShift(resident.getUUID())
                 || resident instanceof net.minecraft.world.entity.npc.Villager villager
                     && KingdomResidentRestController.requiresRestControl(villager))) cir.setReturnValue(false);
     }

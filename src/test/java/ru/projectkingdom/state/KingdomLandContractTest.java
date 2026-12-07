@@ -24,6 +24,24 @@ class KingdomLandContractTest {
         return civics;
     }
 
+    @Test void signReservationSurvivesReloadExcludesOtherTenantsAndExpiresWithoutLandRights() {
+        UUID mayor=UUID.randomUUID(),tenant=UUID.randomUUID(),other=UUID.randomUUID();
+        var civics=world(mayor);
+        assertTrue(civics.offerLease(mayor,DIMENSION,3,4,100L,7*DAY));
+        assertTrue(civics.reserveLease(tenant,DIMENSION,3,4,1000L));
+        assertNull(civics.plot(DIMENSION,3,4).tenant());
+        assertNull(civics.leaseContract(DIMENSION,3,4));
+        var restored=KingdomCivicsData.load(civics.save(new net.minecraft.nbt.CompoundTag()));
+        assertEquals(tenant,restored.leaseReservation(DIMENSION,3,4,1001L).tenant());
+        assertFalse(restored.reserveLease(other,DIMENSION,3,4,1001L));
+        assertFalse(restored.acceptLease(other,DIMENSION,3,4,1001L));
+        assertTrue(restored.canAcceptLease(tenant,DIMENSION,3,4,1001L));
+        assertNull(restored.leaseReservation(DIMENSION,3,4,1000L+DAY));
+        assertTrue(restored.reserveLease(other,DIMENSION,3,4,1000L+DAY));
+        assertTrue(restored.acceptLease(other,DIMENSION,3,4,1001L+DAY));
+        assertNull(restored.leaseReservation(DIMENSION,3,4,1002L+DAY));
+    }
+
     @Test void aLeaseHasATermAndIsAcceptedOnlyAfterThePayment() {
         UUID mayor = UUID.randomUUID();
         UUID tenant = UUID.randomUUID();

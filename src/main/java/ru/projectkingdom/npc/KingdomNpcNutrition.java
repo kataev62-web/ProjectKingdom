@@ -57,6 +57,13 @@ public final class KingdomNpcNutrition {
         }catch(ReflectiveOperationException|RuntimeException ex){return false;}
     }
 
+    /** True when TFC attached its real food capability, including rotten food. */
+    public static boolean hasFoodCapability(ItemStack stack) {
+        if(stack==null||stack.isEmpty()||!init())return false;
+        try { return foodOf.invoke(null,stack)!=null; }
+        catch(ReflectiveOperationException|RuntimeException ex) { return false; }
+    }
+
     /** Absolute TFC expiration time; nonfood/unsupported are never prioritized. */
     public static long expiration(ItemStack stack){
         if(stack==null||stack.isEmpty()||!init())return Long.MAX_VALUE;
@@ -105,6 +112,17 @@ public final class KingdomNpcNutrition {
         };
     }
     private static int clamp(int n){return Math.max(0,Math.min(100,n));}
+    /** Call only with an item already physically removed; failure requires returning that item. */
+    public static boolean eatPhysical(net.minecraft.world.entity.npc.Villager resident,KingdomNpcData.Worker worker,ItemStack actual) {
+        Meal meal=inspect(actual);if(meal==null)return false;
+        var nativeHunger=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident);
+        if(nativeHunger.isPresent() && !ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.applyMeal(resident,
+                new net.minecraft.world.food.FoodProperties.Builder().nutrition(meal.hunger()).saturationMod(0f).build(),resident.level().getGameTime()))return false;
+        eat(worker,meal);
+        worker.lastMealTick=resident.level().getGameTime();
+        if(nativeHunger.isPresent())worker.hunger=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident).orElse(nativeHunger.getAsInt());
+        return true;
+    }
     public static void eat(KingdomNpcData.Worker w,Meal meal){
         int[] values=meal.nutrients();
         w.hunger=NpcLife.clamp(w.hunger+meal.hunger()*5);
@@ -133,6 +151,9 @@ public final class KingdomNpcNutrition {
 
     /** Poor diet reduces the number of physical work actions; never increases item yields. */
     public static boolean permittedWorkTick(KingdomNpcData.Worker w,long tick) {
+        // Mining is a continuous native action, not one action every 80/120 ticks.
+        // Hunger, energy, shift and food acquisition still apply independently.
+        if(w!=null&&("miner".equals(w.job)||"lumberjack".equals(w.job)))return true;
         int score=quality(w);
         return score>=65 || (score>=35 ? tick%80==0 : tick%120==0);
     }

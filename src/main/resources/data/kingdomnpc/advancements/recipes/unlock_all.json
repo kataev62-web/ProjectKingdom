@@ -29,7 +29,11 @@
       "kingdomnpc:building_blueprint",
       "kingdomnpc:builders_hammer",
       "kingdomnpc:managed_storage",
-      "kingdomnpc:demand_board"
+      "kingdomnpc:demand_board",
+      "kingdomnpc:clinic",
+      "kingdomnpc:temple",
+      "kingdomnpc:military_hospital",
+      "kingdomnpc:bandage"
     ]
   }
 }

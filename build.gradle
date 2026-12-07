@@ -18,6 +18,22 @@ repositories { mavenCentral() }
 
 configurations {
     voiceRuntime
+    // Runtime libraries of the Kingdom Engine bridge, bundled into the mod JAR.
+    engineRuntime
+    // Native protoc binaries used to generate the gRPC stubs of the engine protocol.
+    protocExecutable
+    grpcPluginExecutable
+}
+
+def nativeOs = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def nativeArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def nativeClassifier
+if (nativeOs.contains('win')) {
+    nativeClassifier = 'windows-x86_64'
+} else if (nativeOs.contains('mac') || nativeOs.contains('darwin')) {
+    nativeClassifier = nativeArch.contains('aarch64') || nativeArch.contains('arm64') ? 'osx-aarch_64' : 'osx-x86_64'
+} else {
+    nativeClassifier = nativeArch.contains('aarch64') || nativeArch.contains('arm64') ? 'linux-aarch_64' : 'linux-x86_64'
 }
 
 dependencies {
@@ -26,11 +42,78 @@ dependencies {
     // Forge runClient uses the source-set classpath rather than the shaded mod JAR.
     runtimeOnly('com.alphacephei:vosk:0.3.45') { transitive = false }
     voiceRuntime('com.alphacephei:vosk:0.3.45') { transitive = false }
+    // Kingdom Engine: gRPC client of the Rust core.
+    implementation 'io.grpc:grpc-netty-shaded:1.64.0'
+    implementation 'io.grpc:grpc-protobuf:1.64.0'
+    implementation 'io.grpc:grpc-stub:1.64.0'
+    compileOnly 'org.apache.tomcat:annotations-api:6.0.53'
+    // Guava and Gson are modules of Minecraft itself: a second copy inside the
+    // mod JAR would split the packages com.google.common and com.google.gson,
+    // and the server would not start at all.
+    engineRuntime('io.grpc:grpc-netty-shaded:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    engineRuntime('io.grpc:grpc-protobuf:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    engineRuntime('io.grpc:grpc-stub:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    // The protobuf runtime is not a module of Minecraft: it belongs into the mod.
+    // It comes with grpc-protobuf; guava is excluded above.
+    protocExecutable "com.google.protobuf:protoc:3.25.3:${nativeClassifier}@exe"
+    grpcPluginExecutable "io.grpc:protoc-gen-grpc-java:1.64.0:${nativeClassifier}@exe"
     testImplementation platform('org.junit:junit-bom:5.10.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('test') { useJUnitPlatform() }
+
+// ---------------------------------------------------------------------------
+// Kingdom Engine: gRPC protocol of the Rust core.
+//
+// The stubs are generated from engine/proto/kingdom/v1/kingdom_engine.proto with the
+// protoc and the protoc-gen-grpc-java binaries from Maven Central. The task is
+// skipped when the protocol file is missing, so the mod still builds without the
+// engine sources.
+// ---------------------------------------------------------------------------
+def engineProtoFile = layout.projectDirectory.file('engine/proto/kingdom/v1/kingdom_engine.proto')
+def engineProtoRoot = layout.projectDirectory.dir('engine/proto')
+def engineProtoOut = layout.buildDirectory.dir('generated/engine-proto/main/java')
+
+tasks.register('generateEngineProto', Exec) {
+    description = 'Generates the Java gRPC stubs of the Kingdom Engine protocol'
+    group = 'build'
+    inputs.file(engineProtoFile)
+    outputs.dir(engineProtoOut)
+    doFirst {
+        def protoc = configurations.protocExecutable.singleFile
+        def plugin = configurations.grpcPluginExecutable.singleFile
+        protoc.setExecutable(true)
+        plugin.setExecutable(true)
+        def output = engineProtoOut.get().asFile
+        output.mkdirs()
+        commandLine protoc.absolutePath,
+                "-I${engineProtoRoot.asFile.absolutePath}",
+                "--java_out=${output.absolutePath}",
+                "--plugin=protoc-gen-grpc-java=${plugin.absolutePath}",
+                "--grpc-java_out=${output.absolutePath}",
+                engineProtoFile.asFile.absolutePath
+    }
+    onlyIf { engineProtoFile.asFile.exists() }
+}
+
+sourceSets.main.java.srcDir engineProtoOut
+tasks.named('compileJava') {
+    dependsOn 'generateEngineProto'
+    options.compilerArgs += ['-Xlint:none', '-nowarn']
+}
 
 // Split only the source archive to stay below the GitHub connector request limit.
 // The installed mod still contains the original single, checksum-pinned model ZIP.
@@ -90,6 +173,12 @@ jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from {
         configurations.voiceRuntime.collect { dependency ->
+            dependency.isDirectory() ? dependency : zipTree(dependency)
+        }
+    }
+    // The gRPC client of the Kingdom Engine ships with the mod.
+    from {
+        configurations.engineRuntime.collect { dependency ->
             dependency.isDirectory() ? dependency : zipTree(dependency)
         }
     }

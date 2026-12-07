@@ -1,6 +1,8 @@
 package ru.projectkingdom.npc;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -17,6 +19,30 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
  * still be edited.
  */
 public final class KingdomLandSignHandler {
+    /** Write the actual chunk identifier, price and authoritative status on the physical sign. */
+    public static void refreshSign(ServerPlayer player,KingdomLandSignBindings.Binding binding) {
+        var level=player.getServer().getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION,
+                new net.minecraft.resources.ResourceLocation(binding.dimension())));
+        if(level==null)return;
+        var pos=new net.minecraft.core.BlockPos(binding.blockX(),binding.blockY(),binding.blockZ());
+        if(!(level.getBlockEntity(pos) instanceof SignBlockEntity sign))return;
+        var civics=KingdomCivicsData.get(player.getServer());
+        long now=System.currentTimeMillis();
+        var offer=civics.leaseOffer(binding.dimension(),binding.chunkX(),binding.chunkZ());
+        var contract=civics.leaseContract(binding.dimension(),binding.chunkX(),binding.chunkZ());
+        var reservation=civics.leaseReservation(binding.dimension(),binding.chunkX(),binding.chunkZ(),now);
+        String status=contract!=null&&now<contract.expiresAt()?"Арендован":reservation!=null?"Резерв до оплаты":"Свободен";
+        String price=offer!=null?offer.priceCopper()+" мед.":contract!=null?contract.paidCopper()+" мед.":"Цена не назначена";
+        for(boolean front:new boolean[]{true,false}){
+            var text=sign.getText(front).setMessage(0,Component.literal("Участок / чанк"))
+                    .setMessage(1,Component.literal(binding.chunkX()+", "+binding.chunkZ()))
+                    .setMessage(2,Component.literal(price)).setMessage(3,Component.literal(status));
+            sign.setText(text,front);
+        }
+        sign.setChanged();
+        level.sendBlockUpdated(pos,level.getBlockState(pos),level.getBlockState(pos),3);
+    }
     @SubscribeEvent
     public void onRightClick(PlayerInteractEvent.RightClickBlock event) {
         if (event.getHand() != InteractionHand.MAIN_HAND) return;
@@ -34,6 +60,7 @@ public final class KingdomLandSignHandler {
             binding = bindings.bind(dimension, bx, by, bz, x, z, plot.town());
         }
         if (binding == null) return;
+        refreshSign(player,binding);
         if (!KingdomLandSignMenu.open(player, binding)) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);

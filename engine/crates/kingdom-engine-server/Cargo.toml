@@ -1,0 +1,30 @@
+[package]
+name = "kingdom-engine-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "gRPC server of the Kingdom Engine"
+
+[lib]
+name = "kingdom_engine_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kingdom-engine"
+path = "src/main.rs"
+
+[dependencies]
+kingdom-engine-core.workspace = true
+kingdom-engine-proto.workspace = true
+tonic.workspace = true
+prost.workspace = true
+tokio.workspace = true
+tokio-stream = "0.1"
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml = "0.8"
+anyhow.workspace = true

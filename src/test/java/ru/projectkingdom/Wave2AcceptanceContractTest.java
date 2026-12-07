@@ -100,7 +100,9 @@ final class Wave2AcceptanceContractTest {
         assertTrue(work.contains("tfc:rock/raw/"));
         assertTrue(work.contains("tfc:rock/hardened/"));
         String layer = src("npc/KingdomMineLayerWork.java");
-        assertTrue(layer.contains("crossesShaft"));
+        assertTrue(layer.contains("openShaftColumn"));
+        assertFalse(layer.contains("KingdomMineSupportBuilder.tick("));
+        assertFalse(layer.contains("KingdomMineSupportExcavation.tick("));
     }
 
     @Test void hourlyWageAccruesAndKeepsOldDebts() throws Exception {

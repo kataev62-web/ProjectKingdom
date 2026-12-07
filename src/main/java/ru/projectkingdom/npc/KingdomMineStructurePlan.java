@@ -4,8 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 
-/** Exact construction coordinates. Floor is two blocks IN from the walls;
- * a central opening remains to serve as the continuation of the shaft.
+/** Exact construction coordinates for shaft floors.
+ * A full wooden floor leaves only the ladder cell open.
  */
 public final class KingdomMineStructurePlan {
     private KingdomMineStructurePlan(){}
@@ -14,6 +14,54 @@ public final class KingdomMineStructurePlan {
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL
             &&depth%KingdomMineSettings.LEVEL_INTERVAL==0;
     }
+    /** A finished floor, except for the single ladder cell. */
+    public static boolean shaftDeckCell(KingdomMineSettings.Shaft area,int depth,BlockPos at) {
+        if(area==null||at==null||!isLevel(depth)||!area.contains(at)
+                ||at.getY()!=area.surfaceY()-depth
+                )return false;
+        return !at.equals(KingdomMineCentralShaftPlan.descent(area,depth));
+    }
+
+    public static List<BlockPos> shaftDeck(KingdomMineSettings.Shaft area,int depth) {
+        if(area==null||!isLevel(depth))return List.of();
+        List<BlockPos> result=new ArrayList<>();
+        int y=area.surfaceY()-depth;
+        for(int x=area.minX();x<=area.maxX();x++)
+            for(int z=area.minZ();z<=area.maxZ();z++){
+                BlockPos at=new BlockPos(x,y,z);
+                if(shaftDeckCell(area,depth,at))result.add(at);
+            }
+        // Place outer cells first; the next ring can attach to already laid
+        // boards even where the floor is suspended over a lower horizon.
+        result.sort(java.util.Comparator.comparingInt(at->Math.min(
+            Math.min(at.getX()-area.minX(),area.maxX()-at.getX()),
+            Math.min(at.getZ()-area.minZ(),area.maxZ()-at.getZ()))));
+        return List.copyOf(result);
+    }
+
+    /** At the final horizon build immediately; otherwise leave two layers of working headroom first. */
+    public static int deckDueAt(int layer,int maxDepth){
+        if(layer==maxDepth&&isLevel(layer))return layer;
+        return isLevel(layer-2)&&layer<=maxDepth?layer-2:-1;
+    }
+
+    public static int deckReadyAfter(int depth,int maxDepth){
+        return depth==maxDepth?depth:depth+2;
+    }
+
+    /** Surface rim OUTSIDE the excavation; leave the western ladder entrance open. */
+    public static List<BlockPos> surfaceRim(KingdomMineSettings.Shaft area){
+        if(area==null)return List.of();
+        var result=new ArrayList<BlockPos>();
+        for(int x=area.minX()-1;x<=area.maxX()+1;x++)
+            for(int z=area.minZ()-1;z<=area.maxZ()+1;z++){
+                if(x>=area.minX()&&x<=area.maxX()&&z>=area.minZ()&&z<=area.maxZ())continue;
+                if(x==area.minX()-1 && (z==area.maxZ()||z==area.maxZ()-1))continue;
+                result.add(new BlockPos(x,area.surfaceY(),z));
+            }
+        return List.copyOf(result);
+    }
+
     public static boolean requiresLadder(int depth){
         return depth>0&&depth<=KingdomMineSettings.MAX_LEVELS*KingdomMineSettings.LEVEL_INTERVAL&&depth%2==0;
     }

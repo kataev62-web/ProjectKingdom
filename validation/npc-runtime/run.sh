@@ -24,11 +24,14 @@ fi
 probe=${NPC_RUNTIME_PROBE:-standard}
 case "$probe" in
   standard) probe_class=ru.projectkingdom.validation.RuntimeProbe; phases=2; timeout_seconds=480 ;;
+  forestry) probe_class=ru.projectkingdom.validation.ForestryRuntimeProbe; phases=2; timeout_seconds=480 ;;
   individual) probe_class=ru.projectkingdom.validation.McaIndividualLifeProbe; phases=1; timeout_seconds=480 ;;
   autonomous) probe_class=ru.projectkingdom.validation.AutonomousMineProbe; phases=1; timeout_seconds=900 ;;
   *) echo "Unknown NPC_RUNTIME_PROBE: $probe" >&2; exit 2 ;;
 esac
 rock=${NPC_RUNTIME_ROCK:-false}
+rock_block=${NPC_RUNTIME_ROCK_BLOCK:-tfc:rock/raw/granite}
+gravel_block=${NPC_RUNTIME_GRAVEL_BLOCK:-tfc:rock/gravel/basalt}
 if [[ "$probe" == autonomous && "$rock" == true ]]; then phases=2; fi
 # The argument file of Forge carries the class path separator of the platform.
 forge_dir="libraries/net/minecraftforge/forge/${NPC_RUNTIME_FORGE:-1.20.1-47.4.10}"
@@ -93,12 +96,14 @@ for ((phase=1; phase<=phases; phase++)); do
   timeout --signal=TERM --kill-after=20s "${timeout_seconds}s" java -XX:ActiveProcessorCount=2 -Xms512m -Xmx2G \
     -Dnpc.runtime.enabled=true \
     "-Dnpc.runtime.rock=$rock" \
+    "-Dnpc.runtime.rockBlock=$rock_block" \
+    "-Dnpc.runtime.gravelBlock=$gravel_block" \
     "-Dnpc.runtime.probeClass=$probe_class" \
     "-Dnpc.runtime.allowedWorld=$(java_path "$target/npc-runtime-world")" \
     "-javaagent:$(java_path "${agent[0]}")=$(java_path "${helper[0]}")" \
     @${forge_args} nogui \
     > "npc-runtime-phase-$phase.log" 2>&1
-  if rg -q '\[NPC-(RUNTIME|AUTONOMOUS)\] FAIL' "npc-runtime-phase-$phase.log"; then
+  if rg -q '\[NPC-(RUNTIME|AUTONOMOUS|FORESTRY)\] FAIL' "npc-runtime-phase-$phase.log"; then
     cat "npc-runtime-phase-$phase.log" >&2
     exit 1
   fi
@@ -108,11 +113,13 @@ for ((phase=1; phase<=phases; phase++)); do
     [[ ! -f npc-runtime-world/npc-autonomous-PASS ]]
   fi
 done
-if [[ "$probe" == individual ]]; then
+if [[ "$probe" == forestry ]]; then
+  [[ -f npc-runtime-world/npc-forestry-PASS ]]
+elif [[ "$probe" == individual ]]; then
   [[ -f npc-runtime-world/npc-individual-life-PASS ]]
 elif [[ "$probe" == autonomous ]]; then
   [[ -f npc-runtime-world/npc-autonomous-PASS ]]
 else
   [[ -f npc-runtime-world/npc-runtime-PASS ]]
 fi
-rg '\[NPC-(RUNTIME|AUTONOMOUS)\]' npc-runtime-phase-*.log
+rg '\[NPC-(RUNTIME|AUTONOMOUS|FORESTRY)\]' npc-runtime-phase-*.log

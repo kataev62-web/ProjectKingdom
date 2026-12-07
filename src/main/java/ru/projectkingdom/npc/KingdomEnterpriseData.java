@@ -312,6 +312,26 @@ public final class KingdomEnterpriseData extends SavedData {
     public Collection<Enterprise> ownedAll(UUID owner) {
         return firms.values().stream().filter(f -> f.owner().equals(owner)).toList();
     }
+
+    /** Reassigns an estate's enterprises without moving their cash, workers, buildings or trade IDs. */
+    public boolean inheritOwnership(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        List<Enterprise> estate = new ArrayList<>(ownedAll(deceased));
+        if (!canInheritOwnership(deceased, heir)) return false;
+        for (Enterprise firm : estate) {
+            firms.put(firm.id(), new Enterprise(firm.id(), heir, firm.name(), firm.cash()));
+            EnterpriseCoreBinding core = cores.get(firm.id());
+            if (core != null) cores.put(firm.id(), new EnterpriseCoreBinding(core.enterpriseId(), heir,
+                    core.kind(), core.dimension(), core.packedPos(), core.active()));
+            if (selections.remove(deceased, firm.id())) selections.putIfAbsent(heir, firm.id());
+        }
+        if (!estate.isEmpty()) setDirty();
+        return true;
+    }
+    public boolean canInheritOwnership(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        return ownedAll(heir).size() + ownedAll(deceased).size() <= MAX_BUSINESSES;
+    }
     public Enterprise owned(UUID owner) {
         UUID selected = selections.get(owner);
         Enterprise firm = selected == null ? null : firms.get(selected);

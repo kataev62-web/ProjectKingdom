@@ -35,12 +35,19 @@ public final class KingdomPayrollData extends SavedData {
         Contract contract=active.get(worker);if(contract!=null && contract.owedCopper()>0)due.add(contract);
         return Collections.unmodifiableList(due);
     }
+    /** An enterprise pays the worker already: the city must not pay it a second time. */
+    static boolean paidByEnterpriseToo(Collection<KingdomEnterprisePayrollData.Employment> enterpriseContracts,UUID worker) {
+        return enterpriseContracts.stream().anyMatch(c->c.worker().equals(worker)&&c.active());
+    }
     public boolean hire(MinecraftServer server,UUID mayor,UUID worker,long rate){
         if(worker==null || mayor==null || worker.equals(mayor) || rate<1 || rate>10000)return false;
         var db=KingdomCivicsData.get(server);var town=db.townOf(mayor);
         if(town==null || !town.mayor().equals(mayor))return false;
         var employmentTown=db.townOf(worker);
         if(employmentTown==null || !employmentTown.id().equals(town.id()))return false;
+        // The city never hires a worker that an enterprise already pays: nobody
+        // is paid twice for the same work.
+        if(paidByEnterpriseToo(KingdomEnterprisePayrollData.get(server).all(),worker))return false;
         long day=server.overworld().getDayTime()/24000L;
         Contract previous=active.get(worker);
         if(previous!=null && !previous.town().equals(town.id()))return false;

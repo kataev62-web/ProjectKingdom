@@ -19,8 +19,11 @@ public final class KingdomEnterprisePayrollData extends SavedData {
     private final Map<String,Employment> entries=new LinkedHashMap<>();
     /** The game hour of the last accrual of a contract. */
     private final Map<String,Long> lastAccruedHour=new LinkedHashMap<>();
-    /** The unpaid remainder of an hour, counted in copper hundredths. */
+    /** The unpaid remainder of an hour, counted in twenty-fourths of copper. */
     private final Map<String,Long> hourRemainder=new LinkedHashMap<>();
+    /** NPC wages use saved observed work totals, never elapsed world time. */
+    private final Map<String,Long> lastObservedWork=new LinkedHashMap<>();
+    private final Map<String,Long> workRemainder=new LinkedHashMap<>();
     private static String key(UUID firm,UUID worker){return firm+"|"+worker;}
     public static KingdomEnterprisePayrollData get(MinecraftServer server){
         return server.overworld().getDataStorage().computeIfAbsent(KingdomEnterprisePayrollData::load,KingdomEnterprisePayrollData::new,KEY);
@@ -28,6 +31,19 @@ public final class KingdomEnterprisePayrollData extends SavedData {
     public Collection<Employment> all(){return Collections.unmodifiableCollection(entries.values());}
     public Employment contract(UUID firm,UUID worker){return entries.get(key(firm,worker));}
     /** Owner may hire a real player UUID or a registered NPC UUID (NPC identity must be validated upstream). */
+    static boolean hasCapacity(Collection<Employment> contracts,UUID firm,UUID worker,int limit) {
+        return limit>0 && contracts.stream().filter(c->c.enterprise().equals(firm)&&c.active()
+            && !c.worker().equals(worker)).count()<limit;
+    }
+    /** A resident works for one enterprise at a time. */
+    static boolean employedElsewhere(Collection<Employment> contracts,UUID firm,UUID worker) {
+        return contracts.stream().anyMatch(c->c.worker().equals(worker)&&c.active()
+            && !c.enterprise().equals(firm));
+    }
+    /** The city pays the worker already: the enterprise must not pay it a second time. */
+    static boolean paidByCityToo(Collection<KingdomPayrollData.Contract> cityContracts,UUID worker) {
+        return cityContracts.stream().anyMatch(c->c.worker().equals(worker));
+    }
     public boolean hire(MinecraftServer server,UUID owner,UUID enterprise,UUID worker,long rate){
         var businesses=KingdomEnterpriseData.get(server);
         var firm=businesses.find(enterprise);
@@ -35,10 +51,12 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         if(firm==null || !businesses.mayManage(owner,enterprise) || worker==null || worker.equals(owner) || rate<1 || rate>10000)return false;
         // The level of the enterprise limits the number of workplaces (§18).
         int limit=KingdomEnterpriseTierData.get(server).limitsOf(enterprise).workplaces();
-        int used=0;
-        for(Employment e:entries.values())
-            if(e.enterprise().equals(enterprise)&&e.active())used++;
-        if(used>=limit)return false;
+        if(!hasCapacity(entries.values(),enterprise,worker,limit))return false;
+        // A resident works for one enterprise at a time: an active contract of
+        // another firm is never replaced by a new one.
+        if(employedElsewhere(entries.values(),enterprise,worker))return false;
+        // The city and the enterprise never pay the same worker twice.
+        if(paidByCityToo(KingdomPayrollData.get(server).all(),worker))return false;
         long day=Math.max(0,server.overworld().getDayTime()/24000L);
         Employment old=entries.get(key(enterprise,worker));
         if(old!=null && old.active()){
@@ -48,6 +66,8 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         // Never reset a suspended company's unpaid debt by clicking Hire again.
         if(old!=null&&!old.active()&&owed>0 || owed>=arrearsLimit(rate))return false;
         entries.put(key(enterprise,worker),new Employment(enterprise,worker,rate,day,owed,true));
+        if(isRegisteredNpc(server,worker))
+            resetObservedWork(enterprise,worker,KingdomResidentAttendance.get(server).ticks(worker));
         // The career of the resident keeps every step, also after a change of
         // the profession.
         var job=KingdomNpcData.get(server).workers.values().stream()
@@ -71,6 +91,9 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         String key=key(enterprise,worker);Employment c=entries.get(key);
         if(c==null)return 0;
         if(!c.active())return c.owed();
+        if(lastObservedWork.containsKey(key)||isRegisteredNpc(server,worker))
+            return accrueObservedWork(enterprise,worker,KingdomResidentAttendance.get(server).ticks(worker),
+                    Math.max(0,server.overworld().getDayTime()/24000L));
         long hour=Math.max(0,server.overworld().getGameTime()/1000L);
         Long prior=lastAccruedHour.get(key);
         if(prior==null){
@@ -98,6 +121,41 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         entries.put(key,new Employment(enterprise,worker,c.dailyCopper(),day,total,total<cap));
         lastAccruedHour.put(key,hour);
         hourRemainder.put(key,rest);
+        setDirty();return total;
+    }
+    private static boolean isRegisteredNpc(MinecraftServer server,UUID worker) {
+        return KingdomNpcData.get(server).all().stream().anyMatch(w->worker.equals(w.entityId));
+    }
+    /** Establish the contract boundary before any new work, including renewals/rate changes. */
+    void resetObservedWork(UUID enterprise,UUID worker,long observedTicks) {
+        String k=key(enterprise,worker);
+        lastObservedWork.put(k,Math.max(0,observedTicks));
+        // Old hourly fractions already earned remain fractions of copper, not of the new rate.
+        workRemainder.putIfAbsent(k,hourRemainder.getOrDefault(k,0L)*1000L);
+        hourRemainder.remove(k);
+        setDirty();
+    }
+    /** Accounting boundary fed only by persisted, actually observed loaded work ticks. */
+    long accrueObservedWork(UUID enterprise,UUID worker,long observedTicks,long day) {
+        String k=key(enterprise,worker);Employment c=entries.get(k);
+        if(c==null)return 0;
+        if(!c.active())return c.owed();
+        long ticks=Math.max(0,observedTicks);
+        Long prior=lastObservedWork.get(k);
+        if(prior==null){resetObservedWork(enterprise,worker,ticks);return c.owed();}
+        // A rolled back attendance clock must not erase debt or replay already paid work.
+        if(ticks<=prior)return c.owed();
+        long cap=arrearsLimit(c.dailyCopper());
+        // Three days of work already reach the entire arrears cap. Bounding the
+        // delta here prevents overflow even for corrupt/saturated attendance totals.
+        long elapsed=Math.min(72000L,ticks-prior);
+        long numerator=elapsed*c.dailyCopper()+workRemainder.getOrDefault(k,0L);
+        long whole=numerator/24000L, rest=numerator%24000L;
+        long capacity=Math.max(0,cap-c.owed());
+        long add=Math.min(capacity,whole),total=c.owed()+add;
+        if(total>=cap)rest=0;
+        entries.put(k,new Employment(enterprise,worker,c.dailyCopper(),Math.max(0,day),total,total<cap));
+        lastObservedWork.put(k,ticks);workRemainder.put(k,rest);
         setDirty();return total;
     }
     /** The hourly rate of a contract: the daily rate spread over the hours of a day. */
@@ -277,7 +335,7 @@ public final class KingdomEnterprisePayrollData extends SavedData {
                 && claim(server,worker,c.enterprise()))return true;
         return false;
     }
-    private static KingdomEnterprisePayrollData load(CompoundTag root){
+    static KingdomEnterprisePayrollData load(CompoundTag root){
         KingdomEnterprisePayrollData data=new KingdomEnterprisePayrollData();
         for(Tag row:root.getList("Jobs",Tag.TAG_COMPOUND)){
             CompoundTag t=(CompoundTag)row;
@@ -292,6 +350,15 @@ public final class KingdomEnterprisePayrollData extends SavedData {
             if(!t.hasUUID("Firm")||!t.hasUUID("Worker"))continue;
             long rest=t.getLong("Rest");
             if(rest>0&&rest<24)data.hourRemainder.put(key(t.getUUID("Firm"),t.getUUID("Worker")),rest);
+        }
+        for(Tag row:root.getList("ObservedWork",Tag.TAG_COMPOUND)){
+            CompoundTag t=(CompoundTag)row;
+            if(!t.hasUUID("Firm")||!t.hasUUID("Worker"))continue;
+            String k=key(t.getUUID("Firm"),t.getUUID("Worker"));
+            if(!data.entries.containsKey(k))continue;
+            data.lastObservedWork.put(k,Math.max(0,t.getLong("Ticks")));
+            long rest=t.getLong("Rest");
+            if(rest>=0&&rest<24000)data.workRemainder.put(k,rest);
         }
         return data;
     }
@@ -309,6 +376,14 @@ public final class KingdomEnterprisePayrollData extends SavedData {
                 t.putUUID("Worker",UUID.fromString(parts[1]));t.putLong("Rest",entry.getValue());a.add(t);
             }catch(IllegalArgumentException ignored){}
         }
-        root.put("Remainders",a);return root;
+        root.put("Remainders",a);
+        a=new ListTag();
+        for(Employment e:entries.values()){
+            String k=key(e.enterprise(),e.worker());Long ticks=lastObservedWork.get(k);
+            if(ticks==null)continue;
+            CompoundTag t=new CompoundTag();t.putUUID("Firm",e.enterprise());t.putUUID("Worker",e.worker());
+            t.putLong("Ticks",ticks);t.putLong("Rest",workRemainder.getOrDefault(k,0L));a.add(t);
+        }
+        root.put("ObservedWork",a);return root;
     }
 }

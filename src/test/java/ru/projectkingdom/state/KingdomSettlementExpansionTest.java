@@ -31,6 +31,26 @@ class KingdomSettlementExpansionTest {
         assertEquals(400, settings.territoryChunks(KingdomSettlementGrowth.Rank.CITY));
     }
 
+    @Test void hamletExpansionCreatesSixtyFourRealClaimsAndSurvivesReload() {
+        UUID mayor=UUID.randomUUID();
+        var civics=civicsWithTown(mayor);
+        var territory=new KingdomTerritories();
+        var town=civics.townOf(mayor);
+        assertTrue(civics.claim(mayor,DIMENSION,0,0));
+        assertTrue(territory.claimByChunk(DIMENSION,0,0,mayor));
+        var report=KingdomSettlementExpansion.apply(civics,territory,
+                new KingdomSettlementGrowthSettings(),new KingdomStateData(),town.id(),
+                KingdomSettlementGrowth.Rank.HAMLET);
+        assertEquals(63,report.added());
+        var restored=KingdomCivicsData.load(civics.save(new net.minecraft.nbt.CompoundTag()));
+        int claimed=0;
+        for(int page=0;page<2;page++)for(var plot:restored.townPlots(town.id(),page,32)){
+            assertEquals(mayor,territory.legacyClaimOwner(plot.dimension(),plot.x(),plot.z()));
+            claimed++;
+        }
+        assertEquals(64,claimed);
+    }
+
     @Test void territorySizesAreConfigurable() {
         var settings = new KingdomSettlementGrowthSettings();
         assertTrue(settings.setTerritoryChunks(KingdomSettlementGrowth.Rank.CITY, 512));
@@ -104,8 +124,13 @@ class KingdomSettlementExpansionTest {
                 territory.claimByChunk(DIMENSION, x, z, stranger);
             }
 
+        UUID state=UUID.randomUUID();
+        states.createState(state,"Наше государство",town.id(),mayor,"",1L);
+        civics.mirrorNation(state,"Наше государство",mayor);
+        civics.setNation(town.id(),state);
         var report = KingdomSettlementExpansion.apply(civics, territory, settings, states,
                 town.id(), KingdomSettlementGrowth.Rank.VILLAGE);
+        assertNull(states.borderOwner(DIMENSION,1,1),"чужой город не попадает в границу нашего государства");
         assertTrue(report.skippedForeign() > 0, "чужие чанки должны быть пропущены");
         for (int x = 1; x <= 3; x++)
             for (int z = 1; z <= 3; z++)

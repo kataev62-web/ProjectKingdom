@@ -310,11 +310,19 @@ public final class KingdomAdminOperations {
                                     var worker = registry.workers.get(IntegerArgumentType.getInteger(ctx, "id"));
                                     if (worker == null) return refuse(ctx.getSource(), "Такого NPC нет.");
                                     String job = StringArgumentType.getString(ctx, "job");
+                                    // Only a registered profession may be written into the save data.
+                                    if (!KingdomProfessionPolicy.known(job))
+                                        return refuse(ctx.getSource(), "Неизвестная профессия: " + job + ".");
                                     String previous = worker.job;
-                                    worker.job = job;
+                                    worker.job = KingdomProfessionPolicy.normalizeJob(job);
                                     registry.setDirty();
-                                    journal(ctx.getSource(), "npc job #" + worker.id + " " + previous + " -> " + job);
-                                    reply(ctx.getSource(), "Профессия NPC #" + worker.id + ": " + previous + " -> " + job + ".");
+                                    // The career of the resident keeps every step of it, also after a
+                                    // change of the profession by the owner.
+                                    var server = ctx.getSource().getServer();
+                                    KingdomResidentDevelopment.get(server).recordCareer(worker.entityId,
+                                            server.overworld().getDayTime() / 24000L, worker.job, enterpriseOf(worker));
+                                    journal(ctx.getSource(), "npc job #" + worker.id + " " + previous + " -> " + worker.job);
+                                    reply(ctx.getSource(), "Профессия NPC #" + worker.id + ": " + previous + " -> " + worker.job + ".");
                                     return 1;
                                 }))));
         node.then(Commands.literal("property")
@@ -342,6 +350,13 @@ public final class KingdomAdminOperations {
                             return 1;
                         })));
         return node;
+    }
+
+    /** The enterprise of a worker as an identifier, null when it has none. */
+    private static UUID enterpriseOf(KingdomNpcData.Worker worker) {
+        if (worker == null || worker.workplaceId == null) return null;
+        try { return UUID.fromString(worker.workplaceId); }
+        catch (IllegalArgumentException invalid) { return null; }
     }
 
     // ------------------------------------------------------------------ enterprise
