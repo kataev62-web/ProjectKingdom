@@ -25,18 +25,21 @@ public final class KingdomWarehouseWork {
         Container destination = KingdomProfessionWork.destination(level, w);
         if (source == null || destination == null || source == destination) return false;
         // 1: the carried goods reach the real finished warehouse.
-        if (!w.fieldInventory.isEmpty()) {
+        // The tools of the keeper stay with him and never block his work.
+        if (KingdomProfessionWork.hasDeliverable(w.fieldInventory)) {
             BlockPos dest = new BlockPos(w.destX, w.destY, w.destZ);
+            BlockPos stand = KingdomProfessionWork.approach(level, dest);
             if (npc.distanceToSqr(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5) > REACH * REACH) {
-                npc.getNavigation().moveTo(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5, 0.8);
+                npc.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.8);
                 return false;
             }
             return KingdomProfessionWork.deliver(level, npc, w, destination, KingdomProfessionWork::tool);
         }
         // 2: one real stack leaves the real raw warehouse.
         BlockPos src = new BlockPos(w.sourceX, w.sourceY, w.sourceZ);
+        BlockPos stand = KingdomProfessionWork.approach(level, src);
         if (npc.distanceToSqr(src.getX() + 0.5, src.getY(), src.getZ() + 0.5) > REACH * REACH) {
-            npc.getNavigation().moveTo(src.getX() + 0.5, src.getY(), src.getZ() + 0.5, 0.8);
+            npc.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.8);
             return false;
         }
         List<ItemStack> taken = KingdomResidentInventory.extract(source,

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -93,7 +94,79 @@ public final class KingdomAdminOperations {
         root.then(mint());
         root.then(npc());
         root.then(enterprise());
+        root.then(market());
         root.then(world());
+    }
+
+    // ------------------------------------------------------------------ market
+
+    /**
+     * The real market of the Kingdom: a block, a record, a goods warehouse and
+     * a cashbox. The goods are listed only when they really lie in the warehouse.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> market() {
+        var node = Commands.literal("market");
+        node.then(Commands.literal("found")
+                .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                        .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .then(Commands.argument("owner", StringArgumentType.word())
+                                                .then(Commands.argument("price", IntegerArgumentType.integer(1, 100000))
+                                                        .executes(ctx -> {
+                                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                            UUID owner = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "owner"));
+                                                            if (owner == null) return 0;
+                                                            var pos = new BlockPos(IntegerArgumentType.getInteger(ctx, "x"),
+                                                                    IntegerArgumentType.getInteger(ctx, "y"),
+                                                                    IntegerArgumentType.getInteger(ctx, "z"));
+                                                            var result = KingdomAdminSetup.foundMarket(ctx.getSource().getServer(),
+                                                                    ctx.getSource().getLevel(), pos, owner,
+                                                                    IntegerArgumentType.getInteger(ctx, "price"));
+                                                            journal(ctx.getSource(), "market found " + pos.toShortString() + " " + owner);
+                                                            reply(ctx.getSource(), result.message());
+                                                            return result.ok() ? 1 : 0;
+                                                        })))))));
+        node.then(Commands.literal("bind")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("role", StringArgumentType.word())
+                                .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                                        .executes(ctx -> {
+                                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                            UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                                                            if (id == null) return 0;
+                                                            String role = StringArgumentType.getString(ctx, "role").trim().toLowerCase(java.util.Locale.ROOT);
+                                                            if (!role.equals("goods") && !role.equals("товары") && !role.equals("cashbox")
+                                                                    && !role.equals("касса"))
+                                                                return refuse(ctx.getSource(), "Роль привязки: goods или cashbox.");
+                                                            var pos = new BlockPos(IntegerArgumentType.getInteger(ctx, "x"),
+                                                                    IntegerArgumentType.getInteger(ctx, "y"),
+                                                                    IntegerArgumentType.getInteger(ctx, "z"));
+                                                            var result = KingdomAdminSetup.bindMarket(ctx.getSource().getServer(),
+                                                                    ctx.getSource().getLevel(), id,
+                                                                    role.equals("cashbox") || role.equals("касса"), pos);
+                                                            journal(ctx.getSource(), "market bind " + id + " " + role + " " + pos.toShortString());
+                                                            reply(ctx.getSource(), result.message());
+                                                            return result.ok() ? 1 : 0;
+                                                        })))))));
+        node.then(Commands.literal("list")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("item", ResourceLocationArgument.id())
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 2304))
+                                        .executes(ctx -> {
+                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                            UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                                            if (id == null) return 0;
+                                            var item = ResourceLocationArgument.getId(ctx, "item").toString();
+                                            var result = KingdomAdminSetup.listMarketGoods(ctx.getSource().getServer(),
+                                                    ctx.getSource().getLevel(), id, item,
+                                                    IntegerArgumentType.getInteger(ctx, "count"));
+                                            journal(ctx.getSource(), "market list " + id + " " + item);
+                                            reply(ctx.getSource(), result.message());
+                                            return result.ok() ? 1 : 0;
+                                        })))));
+        return node;
     }
 
     // ------------------------------------------------------------------ bank
@@ -296,7 +369,9 @@ public final class KingdomAdminOperations {
                 if (shown++ >= 15) break;
                 reply(ctx.getSource(), "NPC #" + worker.id + " | " + worker.job + " | заказ " + worker.order
                         + " | " + (worker.employer == null ? "свободный" : worker.employer)
-                        + " | " + worker.settlement + " | " + worker.mineStatus);
+                        + " | " + worker.settlement + " | " + worker.mineStatus
+                        + (worker.workplaceId == null || worker.workplaceId.isBlank()
+                            ? "" : " | предприятие " + worker.workplaceId));
             }
             reply(ctx.getSource(), "Всего NPC: " + registry.workers.size() + ".");
             return 1;
@@ -325,6 +400,37 @@ public final class KingdomAdminOperations {
                                     reply(ctx.getSource(), "Профессия NPC #" + worker.id + ": " + previous + " -> " + worker.job + ".");
                                     return 1;
                                 }))));
+        node.then(Commands.literal("work")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .then(Commands.argument("enterprise", StringArgumentType.word())
+                                .then(Commands.argument("job", StringArgumentType.word())
+                                        .executes(ctx -> {
+                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                            int id = IntegerArgumentType.getInteger(ctx, "id");
+                                            UUID enterprise = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "enterprise"));
+                                            if (enterprise == null) return 0;
+                                            String job = StringArgumentType.getString(ctx, "job");
+                                            var result = KingdomAdminSetup.hire(ctx.getSource().getServer(),
+                                                    ctx.getSource().getLevel(), id, enterprise, job);
+                                            journal(ctx.getSource(), "npc work #" + id + " " + enterprise + " " + job);
+                                            reply(ctx.getSource(), result.message());
+                                            return result.ok() ? 1 : 0;
+                                        })))));
+        node.then(Commands.literal("meal")
+                .then(Commands.argument("id", IntegerArgumentType.integer(1))
+                        .then(Commands.literal("reset").executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            var registry = KingdomNpcData.get(ctx.getSource().getServer());
+                            var worker = registry.workers.get(IntegerArgumentType.getInteger(ctx, "id"));
+                            if (worker == null) return refuse(ctx.getSource(), "Такого NPC нет.");
+                            // The meal of the day is a real record of the settlement:
+                            // the reset only says that this resident has not eaten yet.
+                            worker.lastMealDay = -1;
+                            registry.setDirty();
+                            reply(ctx.getSource(), "Учёт трапезы NPC #" + worker.id
+                                    + " сброшен: сегодня он ещё не ел.");
+                            return 1;
+                        }))));
         node.then(Commands.literal("property")
                 .then(Commands.argument("uuid", StringArgumentType.word())
                         .executes(ctx -> {
@@ -423,7 +529,86 @@ public final class KingdomAdminOperations {
                             reply(ctx.getSource(), KingdomEnterpriseTierData.message(status));
                             return status == KingdomEnterpriseTierData.UpgradeStatus.GRANTED ? 1 : 0;
                         })));
+        // A real enterprise with a real core on the land of its owner.
+        node.then(Commands.literal("found")
+                .then(Commands.argument("kind", StringArgumentType.word())
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                        .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                                .then(Commands.argument("owner", StringArgumentType.word())
+                                                        .executes(ctx -> {
+                                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                            var kind = KingdomAdminSetup.kind(StringArgumentType.getString(ctx, "kind"));
+                                                            if (kind == null)
+                                                                return refuse(ctx.getSource(), "Вид предприятия: "
+                                                                        + String.join(", ", kindNames()) + ".");
+                                                            UUID owner = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "owner"));
+                                                            if (owner == null) return 0;
+                                                            var pos = new BlockPos(IntegerArgumentType.getInteger(ctx, "x"),
+                                                                    IntegerArgumentType.getInteger(ctx, "y"),
+                                                                    IntegerArgumentType.getInteger(ctx, "z"));
+                                                            var result = KingdomAdminSetup.found(ctx.getSource().getServer(),
+                                                                    ctx.getSource().getLevel(), kind, pos, owner);
+                                                            journal(ctx.getSource(), "enterprise found " + kind.id() + " " + pos.toShortString() + " " + owner);
+                                                            reply(ctx.getSource(), result.message());
+                                                            return result.ok() ? 1 : 0;
+                                                        })))))));
+        // The real storages of an enterprise.
+        node.then(Commands.literal("storage")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("role", StringArgumentType.word())
+                                .then(Commands.argument("x", IntegerArgumentType.integer(-30000000, 30000000))
+                                        .then(Commands.argument("y", IntegerArgumentType.integer(-2048, 2048))
+                                                .then(Commands.argument("z", IntegerArgumentType.integer(-30000000, 30000000))
+                                                        .executes(ctx -> {
+                                                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                                            UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                                                            if (id == null) return 0;
+                                                            var role = storageRole(StringArgumentType.getString(ctx, "role"));
+                                                            if (role == null)
+                                                                return refuse(ctx.getSource(), "Роль склада: raw или finished.");
+                                                            var pos = new BlockPos(IntegerArgumentType.getInteger(ctx, "x"),
+                                                                    IntegerArgumentType.getInteger(ctx, "y"),
+                                                                    IntegerArgumentType.getInteger(ctx, "z"));
+                                                            var result = KingdomAdminSetup.storage(ctx.getSource().getServer(),
+                                                                    ctx.getSource().getLevel(), id, role, pos);
+                                                            journal(ctx.getSource(), "enterprise storage " + id + " " + role + " " + pos.toShortString());
+                                                            reply(ctx.getSource(), result.message());
+                                                            return result.ok() ? 1 : 0;
+                                                        })))))));
+        // Real coins in the till of the enterprise.
+        node.then(Commands.literal("fund")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("copper", IntegerArgumentType.integer(1, 1000000))
+                                .executes(ctx -> {
+                                    if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                                    UUID id = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "id"));
+                                    if (id == null) return 0;
+                                    var result = KingdomAdminSetup.fund(ctx.getSource().getServer(),
+                                            ctx.getSource().getLevel(), id,
+                                            IntegerArgumentType.getInteger(ctx, "copper"));
+                                    journal(ctx.getSource(), "enterprise fund " + id + " " + IntegerArgumentType.getInteger(ctx, "copper"));
+                                    reply(ctx.getSource(), result.message());
+                                    return result.ok() ? 1 : 0;
+                                }))));
         return node;
+    }
+
+    /** The placeable kinds of the enterprises for the help of the operator. */
+    private static java.util.List<String> kindNames() {
+        var names = new java.util.ArrayList<String>();
+        for (var kind : ru.projectkingdom.enterprise.EnterpriseKind.placeableKinds()) names.add(kind.id());
+        return names;
+    }
+
+    /** The role of a storage of an enterprise, null when it is unknown. */
+    private static ru.projectkingdom.enterprise.EnterpriseBindingRole storageRole(String raw) {
+        if (raw == null) return null;
+        return switch (raw.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "raw", "сырьё", "сырье" -> ru.projectkingdom.enterprise.EnterpriseBindingRole.RAW_STORAGE;
+            case "finished", "продукция", "готовое" -> ru.projectkingdom.enterprise.EnterpriseBindingRole.FINISHED_STORAGE;
+            default -> null;
+        };
     }
 
     /** The state of the core of an enterprise: the work of the residents needs it. */

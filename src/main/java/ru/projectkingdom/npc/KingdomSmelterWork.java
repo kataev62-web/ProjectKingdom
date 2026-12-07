@@ -11,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -29,8 +28,8 @@ import net.minecraftforge.items.IItemHandlerModifiable;
  *
  * <p>The smelter works with the real {@code tfc:blast_furnace} of TFC: it
  * places a real tuyere in the tuyere slot, hands the real ore, the real
- * flux and the real fuel to the native loader of TFC above the furnace,
- * lights the furnace with the native TFC routine and finally pours the real
+ * flux and the real fuel to the native lists of the real furnace, lights
+ * the furnace with the native TFC routine and finally pours the real
  * molten metal of the furnace into a real mold. No metal is ever created by
  * the mod: the blast furnace of TFC alone performs the smelting.
  */
@@ -76,15 +75,27 @@ public final class KingdomSmelterWork {
             return true;
         }
         // 3: the real ore, the real flux and the real fuel are handed to the
-        // native loader of TFC above the furnace.
+        // native lists of the real furnace of TFC.
         if (needsLoad(furnace)) {
+            ItemStack peek = peek(raw, KingdomSmelterWork::loadable);
+            if (peek.isEmpty()) return false;
+            // The real furnace of TFC keeps its stock only when it has its own
+            // chimney: without it the capacity of the furnace is zero and TFC
+            // throws the stock out of the furnace. The smelter does not empty
+            // the warehouse of his employer into such a furnace.
+            if (!accepts(furnace, listOf(peek))) return false;
             ItemStack item = take(raw, KingdomSmelterWork::loadable);
             if (item.isEmpty()) return false;
-            dropAbove(level, station, item);
+            if (!insertNative(furnace, item)) {
+                // The native loader refused the item: it stays in the bag of
+                // the smelter and no goods are ever lost.
+                NpcFieldWork.put(w, item);
+                return false;
+            }
             return true;
         }
         // 4: the furnace is lit by the native TFC routine.
-        if (!lit(furnace, station, level)) return light(furnace, station, level);
+        if (!light(furnace, station, level)) return false;
         // 5: the real molten metal is poured into a real mold.
         return pour(level, w, raw, finished, station, furnace);
     }
@@ -108,14 +119,90 @@ public final class KingdomSmelterWork {
         return ItemStack.EMPTY;
     }
 
-    /** The item is dropped above the furnace, exactly like a player does it. */
-    private static void dropAbove(ServerLevel level, BlockPos station, ItemStack item) {
-        var drop = new ItemEntity(level, station.getX() + 0.5, station.getY() + 1.2, station.getZ() + 0.5, item);
-        drop.setDefaultPickUpDelay();
-        if (!level.addFreshEntity(drop)) {
-            // The native loader of TFC never saw the item: it stays in the bag.
-            return;
+    /** The real item that the smelter would take from the real raw warehouse. */
+    private static ItemStack peek(Container raw, java.util.function.Predicate<ItemStack> accept) {
+        if (raw == null) return ItemStack.EMPTY;
+        for (int slot = 0; slot < raw.getContainerSize(); slot++) {
+            ItemStack stock = raw.getItem(slot);
+            if (stock.isEmpty() || !accept.test(stock) || !raw.canTakeItem(raw, slot, stock)) continue;
+            return stock.copyWithCount(1);
         }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * Whether the real furnace can really keep one more item of this list.
+     *
+     * <p>The capacity of the blast furnace of TFC is the height of its real
+     * chimney times the capacity of one layer. A furnace without a chimney
+     * holds nothing: TFC throws every item out of it.
+     */
+    private static boolean accepts(BlockEntity furnace, String list) {
+        if (list == null) return false;
+        int capacity = count(furnace, "getCapacity");
+        if (capacity <= 0) return false;
+        int used = switch (list) {
+            case "inputStacks" -> count(furnace, "getInputCount");
+            case "fuelStacks" -> count(furnace, "getFuelCount");
+            default -> count(furnace, "getCatalystCount");
+        };
+        return used < capacity;
+    }
+
+    /**
+     * The real list of the real furnace of TFC that takes this item.
+     *
+     * <p>TFC keeps the ore, the flux and the fuel of the blast furnace in its
+     * own lists; the tuyere has its own slot. The smelter never invents a
+     * stack: it puts the real item into the real list of the real furnace.
+     */
+    private static String listOf(ItemStack stack) {
+        if (stack.is(FLUX)) return "catalystStacks";
+        if (stack.is(FUEL)) return "fuelStacks";
+        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        return id.startsWith("tfc:ore/") ? "inputStacks" : null;
+    }
+
+    /**
+     * The real item enters the real list of the real furnace of TFC.
+     *
+     * <p>TFC of this build does not pick up an item that lies on the ground:
+     * the loader of the blast furnace is the list of the block entity itself.
+     * The item is never lost: when the list refuses it, the item stays in the
+     * bag of the smelter.
+     */
+    private static boolean insertNative(BlockEntity furnace, ItemStack item) {
+        String list = listOf(item);
+        if (list == null) return false;
+        for (Class<?> type = furnace.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(list);
+                field.setAccessible(true);
+                Object value = field.get(furnace);
+                if (!(value instanceof java.util.List<?> stacks)) continue;
+                @SuppressWarnings("unchecked")
+                java.util.List<ItemStack> target = (java.util.List<ItemStack>) stacks;
+                target.add(item.copyWithCount(1));
+                markForSync(furnace);
+                return true;
+            } catch (NoSuchFieldException ignored) {
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** TFC must see the change of its own furnace. */
+    private static void markForSync(BlockEntity furnace) {
+        for (String name : new String[] { "markForSync", "markDirty" }) {
+            try {
+                furnace.getClass().getMethod(name).invoke(furnace);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // The furnace of another build simply has no such routine.
+            }
+        }
+        furnace.setChanged();
     }
 
     /** The inventory of a TFC device, reached through its own field. */
@@ -175,18 +262,13 @@ public final class KingdomSmelterWork {
                 || count(furnace, "getInputCount") <= 0;
     }
 
-    /** The native TFC ignition of the real furnace. */
-    private static boolean lit(BlockEntity furnace, BlockPos station, ServerLevel level) {
-        try {
-            Object value = furnace.getClass().getMethod("light", Level.class, BlockPos.class, BlockState.class)
-                    .invoke(furnace, level, station, level.getBlockState(station));
-            return Boolean.TRUE.equals(value);
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
-            return false;
-        }
-    }
-
-    /** The native TFC ignition of the real furnace. */
+    /**
+     * The native TFC ignition of the real furnace.
+     *
+     * <p>TFC lights the furnace itself as soon as the fuel is really there:
+     * the routine returns true for a lit furnace and for a furnace that it has
+     * just lit, and false for a furnace without fuel.
+     */
     private static boolean light(BlockEntity furnace, BlockPos station, ServerLevel level) {
         try {
             furnace.getClass().getMethod("light", Level.class, BlockPos.class, BlockState.class)

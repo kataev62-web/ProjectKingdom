@@ -26,10 +26,12 @@ public final class KingdomMerchantWork {
         Container destination = KingdomProfessionWork.destination(level, w);
         if (destination == null) return false;
         // 1: the goods that were bought reach the real warehouse of the employer.
-        if (!w.fieldInventory.isEmpty()) {
+        // The tools of the merchant stay with him and never block his work.
+        if (KingdomProfessionWork.hasDeliverable(w.fieldInventory)) {
             BlockPos dest = new BlockPos(w.destX, w.destY, w.destZ);
+            BlockPos stand = KingdomProfessionWork.approach(level, dest);
             if (npc.distanceToSqr(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5) > REACH * REACH) {
-                npc.getNavigation().moveTo(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5, 0.8);
+                npc.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.8);
                 return false;
             }
             return KingdomProfessionWork.deliver(level, npc, w, destination, KingdomProfessionWork::tool);
@@ -39,8 +41,9 @@ public final class KingdomMerchantWork {
         if (market == null) return false;
         if (npc.distanceToSqr(market.pos.getX() + 0.5, market.pos.getY() + 0.5,
                 market.pos.getZ() + 0.5) > REACH * REACH) {
-            npc.getNavigation().moveTo(market.pos.getX() + 0.5, market.pos.getY(),
-                    market.pos.getZ() + 0.5, 0.8);
+            // The market block is solid: the merchant stands beside it.
+            BlockPos stand = KingdomProfessionWork.approach(level, market.pos);
+            npc.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.8);
             return false;
         }
         // 3: a listed good is bought with the real coins of the wage purse.

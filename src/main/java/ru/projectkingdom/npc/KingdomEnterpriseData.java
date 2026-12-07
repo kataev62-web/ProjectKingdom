@@ -438,6 +438,24 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));setDirty();return true;
     }
     /**
+     * Administrative deposit of real coins into the till of the company block.
+     * The same physical coins that the owner deposits at the counter: the
+     * ledger of the enterprise follows the coins that really lie in the till.
+     */
+    public boolean depositCoins(ServerLevel level, UUID enterprise, long amount) {
+        Enterprise firm=firms.get(enterprise);
+        EnterpriseCoreBinding core=cores.get(enterprise);
+        if (firm==null||core==null||!core.active()||level==null||amount<=0||amount>1_000_000)
+            return false;
+        if (!core.dimension().equals(level.dimension().location().toString())) return false;
+        var cash=EnterpriseAccessService.snapshot(level,this,enterprise,EnterpriseBindingRole.CASHBOX);
+        if (cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE) return false;
+        if (KingdomPhysicalCash.value(cash.container())<firm.cash()) return false;
+        if (!KingdomPhysicalCash.depositCoins(cash.container(),amount)) return false;
+        firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));
+        setDirty(); return true;
+    }
+    /**
      * A guest pays at the real hotel/tavern reception and into the firm's
      * prebound physical cashbox. Bank accounts are never used for room rent.
      * The full on-server validation is repeated at click time.

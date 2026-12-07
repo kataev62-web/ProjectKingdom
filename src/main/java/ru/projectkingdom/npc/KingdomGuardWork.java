@@ -38,7 +38,9 @@ public final class KingdomGuardWork {
         BlockPos post = post(level, w);
         if (post == null) return false;
         if (npc.distanceToSqr(post.getX() + 0.5, post.getY(), post.getZ() + 0.5) > 4.0) {
-            npc.getNavigation().moveTo(post.getX() + 0.5, post.getY(), post.getZ() + 0.5, 0.7);
+            // The core of the enterprise is solid: the guard stands beside it.
+            BlockPos stand = KingdomProfessionWork.approach(level, post);
+            npc.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.7);
         }
         return false;
     }

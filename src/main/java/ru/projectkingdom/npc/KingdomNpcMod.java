@@ -1831,28 +1831,38 @@ public final class KingdomNpcMod {
                             BlockPos site = KingdomNpcWorkday.site(server, level, w);
                             if (site != null) {
                                 var kind = KingdomNpcDuty.kind(w.job);
-                                // Builders, gatherers and workshops already have local movement.
-                                double handoff = switch (kind) {
-                                    case CONSTRUCTION -> 48.0 * 48.0;
-                                    // Workshop can visit its payroll counter up to 32 blocks
-                                    // from the station; do not fight its own pathfinding.
-                                    case WORKSHOP -> 40.0 * 40.0;
-                                    // Farmer decides which of multiple assigned plots needs attention.
-                                    // Generic commute must not override crop/warehouse navigation.
-                                    case FIELD -> ("lumberjack".equals(w.job) || "miner".equals(w.job))
-                                        ? Double.MAX_VALUE // Local forest/mine executor owns travel and depot routes.
-                                        : ("farmer".equals(w.job) || "breeder".equals(w.job))
-                                            ? 40.0 * 40.0 : 10.0 * 10.0;
-                                    case DELIVERY -> 10.0 * 10.0;
-                                    case SERVICE -> 4.0;
-                                    default -> 4.0;
-                                };
-                                if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
-                                        site.getZ() + 0.5) > handoff)
-                                    npc.getNavigation().moveTo(site.getX() + 0.5,
-                                        site.getY(), site.getZ() + 0.5, 0.8);
-                                else if (kind == KingdomNpcDuty.Kind.SERVICE)
-                                    npc.getNavigation().stop();
+                                if (kind == KingdomNpcDuty.Kind.SERVICE) {
+                                    // A service professional owns the exact place of his
+                                    // work: the guard holds the post, the merchant stands
+                                    // at the market, the keeper of the warehouse stands
+                                    // at his chest. The route may bring him to the
+                                    // enterprise, but it must never cancel the movement
+                                    // of the profession itself.
+                                    if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
+                                            site.getZ() + 0.5) > 16.0 * 16.0)
+                                        npc.getNavigation().moveTo(site.getX() + 0.5,
+                                            site.getY(), site.getZ() + 0.5, 0.8);
+                                } else {
+                                    // Builders, gatherers and workshops already have local movement.
+                                    double handoff = switch (kind) {
+                                        case CONSTRUCTION -> 48.0 * 48.0;
+                                        // Workshop can visit its payroll counter up to 32 blocks
+                                        // from the station; do not fight its own pathfinding.
+                                        case WORKSHOP -> 40.0 * 40.0;
+                                        // Farmer decides which of multiple assigned plots needs attention.
+                                        // Generic commute must not override crop/warehouse navigation.
+                                        case FIELD -> ("lumberjack".equals(w.job) || "miner".equals(w.job))
+                                            ? Double.MAX_VALUE // Local forest/mine executor owns travel and depot routes.
+                                            : ("farmer".equals(w.job) || "breeder".equals(w.job))
+                                                ? 40.0 * 40.0 : 10.0 * 10.0;
+                                        case DELIVERY -> 10.0 * 10.0;
+                                        default -> 4.0;
+                                    };
+                                    if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
+                                            site.getZ() + 0.5) > handoff)
+                                        npc.getNavigation().moveTo(site.getX() + 0.5,
+                                            site.getY(), site.getZ() + 0.5, 0.8);
+                                }
                             }
                         }
                     } else if ("follow".equals(w.order) && w.employer != null) {

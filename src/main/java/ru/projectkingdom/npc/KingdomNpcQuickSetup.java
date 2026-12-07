@@ -119,7 +119,7 @@ public final class KingdomNpcQuickSetup {
         String actual=KingdomTerritories.get(level.getServer()).role(level,position);
         return role.equals(actual)||"не назначено".equals(actual);
     }
-    private static BlockPos storage(ServerLevel level,KingdomEnterpriseData firms,
+    public static BlockPos storage(ServerLevel level,KingdomEnterpriseData firms,
         UUID enterprise,UUID owner,BlockPos center,EnterpriseBindingRole role,
         BlockPos excluded){
         String label=role==EnterpriseBindingRole.RAW_STORAGE?"raw":"finished";
@@ -140,7 +140,7 @@ public final class KingdomNpcQuickSetup {
         }
         return best;
     }
-    private static BlockPos workstation(ServerLevel level,String job,BlockPos center,
+    public static BlockPos workstation(ServerLevel level,String job,BlockPos center,
                                          UUID owner) {
         BlockPos best=null;double distance=Double.MAX_VALUE;
         int priority=Integer.MAX_VALUE;
@@ -158,7 +158,7 @@ public final class KingdomNpcQuickSetup {
         }
         return best;
     }
-    private static boolean register(ServerLevel level,KingdomEnterpriseData firms,
+    public static boolean register(ServerLevel level,KingdomEnterpriseData firms,
                                     UUID firm,UUID owner,BlockPos pos,String role,
                                     EnterpriseBindingRole binding){
         if(pos==null||!acceptable(level,pos,owner,role,firm,firms))return false;
@@ -203,6 +203,11 @@ public final class KingdomNpcQuickSetup {
                     machine=previous;
             }
             if(machine==null)machine=workstation(level,worker.job,center,owner);
+        }
+        if(machine==null && KingdomNpcDuty.needsStation(worker.job)){
+            // A service profession works at the desk of its own enterprise:
+            // the real core block is its real workplace.
+            machine=center;
         }
         if("smith".equals(worker.job)){
             var building=ru.projectkingdom.enterprise.EnterpriseBuildingRegistration.get(server)

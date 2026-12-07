@@ -126,6 +126,48 @@ public final class KingdomProfessionWork {
     }
 
     /**
+     * Whether the bag of the resident carries goods of the enterprise.
+     *
+     * <p>The tools of the resident stay with him: a bag that holds only a bow
+     * or a sword is not a cargo, and a professional must not stand still
+     * because of his own tools.
+     */
+    static boolean hasDeliverable(java.util.List<ItemStack> bag) {
+        if (bag == null) return false;
+        for (ItemStack stack : bag) {
+            if (stack != null && !stack.isEmpty() && !tool(stack)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A real place next to the target where the resident can stand.
+     *
+     * <p>The core of an enterprise, the market and the chests are solid
+     * blocks: a resident must not be sent into the middle of them, because
+     * the pathfinder of the world cannot reach such a point and the
+     * professional would stand still forever.
+     */
+    static BlockPos approach(ServerLevel level, BlockPos target) {
+        if (level == null || target == null) return target;
+        if (standable(level, target)) return target;
+        for (net.minecraft.core.Direction direction
+                : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos side = target.relative(direction);
+            if (standable(level, side)) return side;
+        }
+        return target;
+    }
+
+    /** Whether the resident can really stand on this place. */
+    private static boolean standable(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunkAt(pos)) return false;
+        if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()) return false;
+        BlockPos below = pos.below();
+        return !level.getBlockState(below).getCollisionShape(level, below).isEmpty();
+    }
+
+    /**
      * Borrows a real tool of the employer from the real raw warehouse.
      *
      * @return true when the resident holds the wanted tool.

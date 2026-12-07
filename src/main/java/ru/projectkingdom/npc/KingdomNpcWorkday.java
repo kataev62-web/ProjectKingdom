@@ -124,6 +124,13 @@ public final class KingdomNpcWorkday {
                             KingdomCivicsData.get(server).plotOwner(worker.dimension,
                                     pos.getX()>>4,pos.getZ()>>4)))) return pos;
         }
+        // A service profession works at the desk of its own enterprise: the
+        // real core block is its real workplace, the same place where the
+        // guard holds the post and the innkeeper serves the guests.
+        if (kind == KingdomNpcDuty.Kind.SERVICE) {
+            var desk = desk(server, level, worker);
+            if (desk != null) return desk;
+        }
         // A field worker or courier may use the authorized supply depot as a muster point.
         if ((kind == KingdomNpcDuty.Kind.FIELD || kind == KingdomNpcDuty.Kind.DELIVERY)
                 && worker.hasSource) {
@@ -132,5 +139,21 @@ public final class KingdomNpcWorkday {
                 return depot;
         }
         return null;
+    }
+
+    /** The real core of the enterprise of the resident, null when it is not there. */
+    private static BlockPos desk(MinecraftServer server, ServerLevel level,
+                                  KingdomNpcData.Worker worker) {
+        if (worker.employer == null || worker.workplaceId == null || worker.workplaceId.isBlank())
+            return null;
+        java.util.UUID company;
+        try { company = java.util.UUID.fromString(worker.workplaceId); }
+        catch (IllegalArgumentException invalid) { return null; }
+        var core = KingdomEnterpriseData.get(server).core(company);
+        if (core == null || !core.active()) return null;
+        if (!core.dimension().equals(level.dimension().location().toString())) return null;
+        BlockPos pos = BlockPos.of(core.packedPos());
+        if (!level.hasChunkAt(pos) || level.getBlockState(pos).isAir()) return null;
+        return pos;
     }
 }

@@ -41,7 +41,7 @@ public final class KingdomInnkeeperWork {
         }
         if (portion.nutrition() != null) KingdomNpcNutrition.eat(guest, portion.nutrition());
         else guest.hunger = Math.min(100, guest.hunger + 20);
-        guest.lastMealDay = Math.max(0, level.getDayTime() / 24000L);
+        guest.lastMealDay = day(level);
         KingdomNpcData.get(level.getServer()).setDirty();
         w.skillXp++;
         return true;
@@ -58,7 +58,7 @@ public final class KingdomInnkeeperWork {
     /** A real free resident that waits at the inn and has not eaten today. */
     private static KingdomNpcData.Worker guest(ServerLevel level, KingdomNpcData.Worker w,
                                                 BlockPos tavern) {
-        long day = Math.max(0, level.getDayTime() / 24000L);
+        long day = day(level);
         for (KingdomNpcData.Worker candidate : KingdomNpcData.get(level.getServer()).all()) {
             if (candidate.entityId.equals(w.entityId)) continue;
             if (!"free".equals(candidate.job) || candidate.employer != null) continue;
@@ -71,6 +71,22 @@ public final class KingdomInnkeeperWork {
             return candidate;
         }
         return null;
+    }
+
+    /**
+     * The day of the meal of the resident.
+     *
+     * <p>The whole settlement counts the days of the calendar of TFC: the
+     * municipal canteen, the own farm of the resident and the tavern of the
+     * settlement all write the same number into {@code lastMealDay}. The
+     * innkeeper must use the same clock, otherwise a guest that has already
+     * eaten today looks hungry to him and a guest that has not eaten looks
+     * fed.
+     */
+    private static long day(ServerLevel level) {
+        long day = KingdomSeasonCalendar.totalDays(level.getServer());
+        if (day >= 0) return day;
+        return Math.max(0, level.getDayTime() / 24000L);
     }
 
     private static Villager entityOf(ServerLevel level, KingdomNpcData.Worker w) {
