@@ -141,7 +141,10 @@ public final class KingdomClaimProtection {
                 &&charter.founded()){
             event.setCanceled(true);return;
         }
-        if(denied(event.getPlayer(),event.getPos(),KingdomCivicsData.Action.BREAK))event.setCanceled(true);
+        if(denied(event.getPlayer(),event.getPos(),KingdomCivicsData.Action.BREAK)){
+            event.setCanceled(true);
+            if(event.getPlayer() instanceof ServerPlayer player)ru.projectkingdom.justice.JusticeRuntime.propertyAttempt(player,event.getPos(),"Попытка кражи имущества");
+        }
     }
     @SubscribeEvent public static void placeBlock(BlockEvent.EntityPlaceEvent event) {
         if(event.getEntity() instanceof Player player && denied(player,event.getPos(),KingdomCivicsData.Action.BUILD))event.setCanceled(true);
@@ -209,12 +212,19 @@ public final class KingdomClaimProtection {
                 &&core.bound()&&enterprise.equals(core.enterpriseId())
                 &&registered.kind()==core.kind()&&firm.owner().equals(core.owner());
     }
-    @SubscribeEvent public static void interact(PlayerInteractEvent.RightClickBlock event) {
+    @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.HIGHEST) public static void interact(PlayerInteractEvent.RightClickBlock event) {
         if(event.getEntity() instanceof ServerPlayer player
                 && (publicTownHall(player,event.getPos())||publicReception(player,event.getPos())
                     ||publicHospitalityPassage(player,event.getPos())))
             return;
-        if(denied(event.getEntity(),event.getPos(),KingdomCivicsData.Action.INTERACT))event.setCanceled(true);
+        if(denied(event.getEntity(),event.getPos(),KingdomCivicsData.Action.INTERACT)){
+            event.setCanceled(true);
+            if(event.getEntity() instanceof ServerPlayer player){
+                var block=player.serverLevel().getBlockState(event.getPos()).getBlock();
+                boolean passage=block instanceof net.minecraft.world.level.block.DoorBlock||block instanceof net.minecraft.world.level.block.TrapDoorBlock||block instanceof net.minecraft.world.level.block.FenceGateBlock;
+                ru.projectkingdom.justice.JusticeRuntime.propertyAttempt(player,event.getPos(),passage?"Попытка незаконного проникновения":"Попытка использования чужого имущества");
+            }
+        }
     }
     @SubscribeEvent public static void explode(ExplosionEvent.Detonate event) {
         if(!(event.getLevel() instanceof ServerLevel level))return;

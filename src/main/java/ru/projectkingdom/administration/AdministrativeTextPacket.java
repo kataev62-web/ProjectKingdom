@@ -45,6 +45,9 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
             if(sender==null||packet.kind==null||field==null
                     ||!(sender.containerMenu instanceof AdministrativeCoreMenu menu)||!packet.townId.equals(menu.townId())
                     ||packet.kind!=menu.kind()||!menu.stillValid(sender))return;
+            if(field.equals("justice")){
+                ru.projectkingdom.justice.KingdomJusticeActions.handle(sender,menu,packet.value);return;
+            }
             if(field.equals("food_config")||field.equals("food_buy")
                     ||field.equals("food_refresh")||field.equals("food_rations")){
                 var civics=KingdomCivicsData.get(sender.getServer());

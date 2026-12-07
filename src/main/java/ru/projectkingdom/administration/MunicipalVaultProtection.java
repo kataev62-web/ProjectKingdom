@@ -76,6 +76,8 @@ public final class MunicipalVaultProtection {
                 admin.founder(town.id()),town.mayor(),
                 admin.roles(town.id(),player.getUUID()),bound.role().kind()))return;
         event.setCancellationResult(InteractionResult.FAIL);event.setCanceled(true);
+        if(bound.role()==AdministrativeBindingRole.BANK_VAULT)
+            ru.projectkingdom.justice.JusticeRuntime.propertyAttempt(player,event.getPos(),"Попытка ограбления банка");
         player.displayClientMessage(net.minecraft.network.chat.Component.literal(
             "Городская касса защищена. Платежи выполняются через окно ратуши, банка или казначейства."),true);
     }
