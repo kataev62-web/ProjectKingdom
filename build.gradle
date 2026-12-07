@@ -36,9 +36,26 @@ dependencies {
     implementation 'io.grpc:grpc-protobuf:1.64.0'
     implementation 'io.grpc:grpc-stub:1.64.0'
     compileOnly 'org.apache.tomcat:annotations-api:6.0.53'
-    engineRuntime('io.grpc:grpc-netty-shaded:1.64.0') { transitive = true }
-    engineRuntime('io.grpc:grpc-protobuf:1.64.0') { transitive = true }
-    engineRuntime('io.grpc:grpc-stub:1.64.0') { transitive = true }
+    // Guava and Gson are modules of Minecraft itself: a second copy inside the
+    // mod JAR would split the packages com.google.common and com.google.gson,
+    // and the server would not start at all.
+    engineRuntime('io.grpc:grpc-netty-shaded:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    engineRuntime('io.grpc:grpc-protobuf:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    engineRuntime('io.grpc:grpc-stub:1.64.0') {
+        transitive = true
+        exclude group: 'com.google.guava', module: 'guava'
+        exclude group: 'com.google.code.gson', module: 'gson'
+    }
+    // The protobuf runtime is not a module of Minecraft: it belongs into the mod.
+    // It comes with grpc-protobuf; guava is excluded above.
     protocExecutable 'com.google.protobuf:protoc:3.25.3:windows-x86_64@exe'
     grpcPluginExecutable 'io.grpc:protoc-gen-grpc-java:1.64.0:windows-x86_64@exe'
     testImplementation platform('org.junit:junit-bom:5.10.3')
