@@ -14,6 +14,30 @@ public final class KingdomCargoTransfer {
     public static int moveAll(Container source, Container target) {
         return transferAll(source, target).count();
     }
+    public static Transfer planAll(Container source, Container target) {
+        if (source == null || target == null || source == target) return new Transfer(0, List.of());
+        int movedTotal = 0;
+        List<ItemStack> manifest = new ArrayList<>();
+        List<ItemStack> targetPlan = new ArrayList<>(target.getContainerSize());
+        for (int i = 0; i < target.getContainerSize(); i++) targetPlan.add(target.getItem(i).copy());
+        for (int i = 0; i < source.getContainerSize(); i++) {
+            ItemStack remaining = source.getItem(i).copy();
+            if (remaining.isEmpty()) continue;
+            for (int j = 0; j < targetPlan.size() && !remaining.isEmpty(); j++) {
+                if (!target.canPlaceItem(j, remaining)) continue;
+                ItemStack current = targetPlan.get(j);
+                if (!current.isEmpty() && !ItemStack.isSameItemSameTags(current, remaining)) continue;
+                int room = Math.min(target.getMaxStackSize(), remaining.getMaxStackSize()) - current.getCount();
+                int moved = Math.min(Math.max(0, room), remaining.getCount());
+                if (moved <= 0) continue;
+                ItemStack updated = current.copy();
+                if (updated.isEmpty()) updated = remaining.copyWithCount(moved); else updated.grow(moved);
+                targetPlan.set(j, updated); remaining.shrink(moved); movedTotal += moved;
+                manifest.add(source.getItem(i).copyWithCount(moved));
+            }
+        }
+        return new Transfer(movedTotal, manifest);
+    }
     public static Transfer transferAll(Container source, Container target) {
         if (source == null || target == null || source == target) return new Transfer(0, List.of());
         int movedTotal = 0;

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -81,5 +82,49 @@ public final class KingdomMaritimeEvents {
                 // Currents versions without this optional API retain their native harbor state.
             }
         }
+    }
+
+    /** Feed the selected Kingdom route into Currents' native saved harbor destination, when that API exists. */
+    static void mirrorCurrentsRoute(ServerPlayer actor, String sourceKey, String destinationKey) {
+        if (actor == null || sourceKey == null || destinationKey == null) return;
+        MinecraftServer server = actor.getServer();
+        if (server == null) return;
+        KingdomPortBlockEntity source = resolvePort(server, sourceKey);
+        KingdomPortBlockEntity destination = resolvePort(server, destinationKey);
+        if (source == null || destination == null) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            BlockPos sourcePos = source.getBlockPos();
+            for (int x=-3; x<=3; x++) for (int y=-2; y<=2; y++) for (int z=-3; z<=3; z++) {
+                BlockPos anchorPos = sourcePos.offset(x,y,z);
+                if (!level.dimension().equals(source.getLevel().dimension()) || !level.hasChunkAt(anchorPos)) continue;
+                var anchor = level.getBlockEntity(anchorPos);
+                if (anchor == null || !anchor.getClass().getName().equals("com.lexovian.currentsoftrade.block.entity.AnchorPointBlockEntity")) continue;
+                try {
+                    Method setDestination = anchor.getClass().getMethod("setSavedDestination", BlockPos.class,
+                            String.class, java.util.List.class);
+                    setDestination.invoke(anchor, destination.getBlockPos(), destination.portName(), java.util.List.of());
+                    anchor.setChanged();
+                } catch (ReflectiveOperationException | LinkageError ignored) {
+                    // CoT remains optional; Kingdom's persisted route continues to be authoritative.
+                }
+            }
+        }
+    }
+
+    private static KingdomPortBlockEntity resolvePort(MinecraftServer server, String key) {
+        int separator = key.lastIndexOf('|');
+        if (separator <= 0) return null;
+        try {
+            net.minecraft.resources.ResourceLocation dimensionId = new net.minecraft.resources.ResourceLocation(key.substring(0, separator));
+            long packedPos = Long.parseLong(key.substring(separator + 1));
+            for (ServerLevel level : server.getAllLevels()) {
+                if (!level.dimension().location().equals(dimensionId)) continue;
+                BlockPos pos = BlockPos.of(packedPos);
+                if (level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof KingdomPortBlockEntity port) return port;
+            }
+        } catch (RuntimeException ignored) {
+            // Stale or malformed route keys are left untouched in SavedData for diagnosis.
+        }
+        return null;
     }
 }
