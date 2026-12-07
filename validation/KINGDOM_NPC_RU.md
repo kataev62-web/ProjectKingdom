@@ -181,7 +181,8 @@ breeder -> charcoal_burner», «NPC #5: lumberjack -> merchant», «NPC #1: mine
 продукции; у курьерской службы — настоящий рынок с товаром и настоящей кассой; в кузнице
 стоит настоящая доменная печь TFC `tfc:blast_furnace`. Пятеро жителей наняты на новые
 профессии с настоящим договором и настоящей ставкой, их прежние места работы возвращены
-владельцу. Сценарий: `validation/acceptance_task20_professions.ps1`; отчёт и лог:
+владельцу. Сценарий: `validation/acceptance_task20_professions.ps1`; мод
+`kingdomnpc-0.1.0-stage0-voice3.3.jar` (91 788 308 байт); отчёт и лог:
 `D:\ProjectKingdom\server-test\task20-prof-20261207-200647.report.txt` и `.out.log`.
 
 | Профессия | Доказательство в игре |
