@@ -65,3 +65,31 @@ jobs:
         with:
           name: forge-bootstrap-libraries
           path: ${{ runner.temp }}/forge/forge-libraries.zip
+  windows-launcher:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r platform/launcher/requirements.txt pyinstaller==6.16.0
+      - name: Build Windows launcher
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name ProjectKingdom --paths platform --paths platform/launcher --paths localization --hidden-import install_ru --collect-all minecraft_launcher_lib --add-data "platform/launcher/assets;assets" platform/launcher/windows_entry.py
+      - name: Open launcher settings and verify the frozen imports
+        shell: pwsh
+        run: |
+          $child = Start-Process dist/ProjectKingdom.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($child.ExitCode -ne 0) { exit $child.ExitCode }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectKingdom-Windows-launcher
+          path: dist/ProjectKingdom.exe
+          if-no-files-found: error
+  platform-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python platform/test_platform.py
