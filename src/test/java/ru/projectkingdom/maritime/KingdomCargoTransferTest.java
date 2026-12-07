@@ -13,7 +13,9 @@ class KingdomCargoTransferTest {
         ItemStack cargo = new ItemStack(Items.DIAMOND, 10);
         cargo.getOrCreateTag().putString("cargo_label", "island-lot");
         source.setItem(0, cargo);
-        target.setItem(0, new ItemStack(Items.DIAMOND, 60));
+        ItemStack existing = new ItemStack(Items.DIAMOND, 60);
+        existing.getOrCreateTag().putString("cargo_label", "island-lot");
+        target.setItem(0, existing);
 
         assertEquals(4, KingdomCargoTransfer.moveAll(source, target));
         assertEquals(6, source.getItem(0).getCount());
