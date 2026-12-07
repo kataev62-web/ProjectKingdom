@@ -220,6 +220,7 @@ public final class KingdomSimpleTradeMenu extends ChestMenu {
                 message("Товар обменян, но учёт заявки не обновлён. Сообщите администрации.");
                 return;
             }
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(viewer,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRADE_SETTLED);
             message("Продано " + quantity + " шт. за " + price + " монет.");
         } finally {
             processing = false;

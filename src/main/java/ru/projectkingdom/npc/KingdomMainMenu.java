@@ -55,11 +55,8 @@ public final class KingdomMainMenu extends ChestMenu {
     public static void openRentals(ServerPlayer player) { show(player,Page.RENTALS); }
     public static void openWallet(ServerPlayer player) { show(player,Page.WALLET); }
     public static void openBank(ServerPlayer player) {
-        boolean reached=isNearAdministrative(player,AdministrativeKind.BANK);
         openAdministrativeOrExplain(player,AdministrativeKind.BANK);
-        // The player really reached the bank of the city, so the journal records the visit.
-        if(reached)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,
-                ru.projectkingdom.quest.AvalonQuestHooks.Fact.BANK_VISIT);
+
     }
     public static void openWarehouse(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.CITY_MARKET); }
     public static void openTownHall(ServerPlayer player) { openAdministrativeOrExplain(player,AdministrativeKind.TOWN_HALL); }
@@ -630,8 +627,7 @@ public final class KingdomMainMenu extends ChestMenu {
                     java.util.UUID selected=tradeSlots.get(slot);
                     if(selected!=null){
                         boolean bought=db.buy(viewer,selected,button==1?16:1);
-                        if(bought)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(viewer,
-                                ru.projectkingdom.quest.AvalonQuestHooks.Fact.PURCHASE);
+
                         say(bought?"Товар приобретён, деньги перечислены продавцу":"Покупка отклонена: проверь деньги, товары и свободные слоты");
                     }
                     draw();

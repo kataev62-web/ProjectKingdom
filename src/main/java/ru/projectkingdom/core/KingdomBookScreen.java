@@ -30,8 +30,11 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
     private BookModel.Section selected = BookModel.Section.PLAYER;
     private AbstractButton worldAtlasButton;
     private Button statePanelButton;
-    private Button questPrevious, questNext;
-    private int questPage, selectedQuest;
+    private Button questPrevious, questNext, avalonButton, questFilter;
+    private int questPage, selectedQuest, filter;
+    private java.util.List<KingdomBookMenu.QuestLine> visibleQuests(){
+        return menu.quests().stream().filter(q->filter==0||filter==1&&!q.completed()&&!q.locked()||filter==2&&q.completed()).toList();
+    }
 
     private static String tr(String key, Object... args) {
         return Component.translatable("screen.kingdomnpc.quest." + key, args).getString();
@@ -40,16 +43,18 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
     private void updateQuestButtons() {
         if (questPrevious == null || questNext == null) return;
         boolean visible = selected == BookModel.Section.QUESTS;
-        int count = menu.quests().size();
+        int count = visibleQuests().size();
         questPage = QuestJournalPages.clamp(questPage, count);
         questPrevious.visible = questNext.visible = visible;
+        if(avalonButton!=null)avalonButton.visible=visible;
+        if(questFilter!=null)questFilter.visible=visible;
         questPrevious.active = visible && questPage > 0;
         questNext.active = visible && questPage + 1 < QuestJournalPages.pageCount(count);
     }
 
     private void changeQuestPage(int delta) {
-        questPage = QuestJournalPages.clamp(questPage + delta, menu.quests().size());
-        selectedQuest = QuestJournalPages.start(questPage, menu.quests().size());
+        questPage = QuestJournalPages.clamp(questPage + delta, visibleQuests().size());
+        selectedQuest = QuestJournalPages.start(questPage, visibleQuests().size());
         updateQuestButtons();
     }
 
@@ -86,6 +91,13 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                 .bounds(leftPos + rightPage.x() + 10, buttonY, 20, 15).build());
         questNext = addRenderableWidget(Button.builder(Component.literal("▶"), button -> changeQuestPage(1))
                 .bounds(leftPos + rightPage.right() - 29, buttonY, 20, 15).build());
+        avalonButton=addRenderableWidget(Button.builder(Component.literal("Авалон"), b->
+                KingdomNetwork.CHANNEL.sendToServer(new ru.projectkingdom.network.OpenAvalonStartPacket(menu.containerId)))
+                .bounds(leftPos + rightPage.x()+32, buttonY, rightPage.width()-64, 15).build());
+        questFilter=addRenderableWidget(Button.builder(Component.literal("Все задания"), b->{
+            filter=(filter+1)%3;questPage=0;selectedQuest=0;
+            b.setMessage(Component.literal(filter==0?"Все задания":filter==1?"Активные":"Завершённые"));updateQuestButtons();
+        }).bounds(leftPos+leftPage.x()+10, topPos+leftPage.bottom()-28,leftPage.width()-20,16).build());
         questPrevious.setTooltip(Tooltip.create(Component.translatable("screen.kingdomnpc.quest.previous")));
         questNext.setTooltip(Tooltip.create(Component.translatable("screen.kingdomnpc.quest.next")));
         updateQuestButtons();
@@ -145,10 +157,11 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
             case QUESTS -> {
                 centerText(graphics, tr("progress", menu.completedQuests(), menu.quests().size()),
                         center, y + 22, BURGUNDY_DARK);
-                if (selectedQuest >= 0 && selectedQuest < menu.quests().size()) {
-                    var quest = menu.quests().get(selectedQuest);
+                if (selectedQuest >= 0 && selectedQuest < visibleQuests().size()) {
+                    var quest = visibleQuests().get(selectedQuest);
                     label(graphics, tr(quest.completed() ? "completed" : quest.locked() ? "locked" : "available"), page.x() + 10, y + 36);
                     wrapped(graphics, quest.title() + ": " + quest.objective(), page, y + 48);
+                    if(!quest.hint().isBlank())wrapped(graphics, quest.hint(), page, y + 100);
                 } else {
                     wrapped(graphics, tr("empty"), page, y + 36);
                 }
@@ -191,7 +204,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
 
     /** Page through the server snapshot; selecting a row never records a quest fact. */
     private void renderQuests(GuiGraphics graphics, KingdomBookLayout.Rect page, int y) {
-        var quests = menu.quests();
+        var quests = visibleQuests();
         if (quests.isEmpty()) {
             wrapped(graphics, tr("empty"), page, y);
             return;
@@ -218,8 +231,8 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
             var page = KingdomBookLayout.rightPage();
             double x = mouseX - leftPos, y = mouseY - topPos - page.y() - 34;
             if (x >= page.x() + 8 && x < page.right() - 7 && y >= 0 && y < QuestJournalPages.PAGE_SIZE * 11) {
-                int index = QuestJournalPages.start(questPage, menu.quests().size()) + (int)(y / 11);
-                if (index < QuestJournalPages.end(questPage, menu.quests().size())) {
+                int index = QuestJournalPages.start(questPage, visibleQuests().size()) + (int)(y / 11);
+                if (index < QuestJournalPages.end(questPage, visibleQuests().size())) {
                     selectedQuest = index;
                     return true;
                 }

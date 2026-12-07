@@ -253,6 +253,7 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                 buffer.writeUtf(row.dimension(),48);buffer.writeVarInt(row.x());buffer.writeVarInt(row.z());
                 buffer.writeLong(row.price());buffer.writeBoolean(row.renewal());buffer.writeUtf(row.label(),96);
             }});
+        if(player.containerMenu instanceof AdministrativeCoreMenu)ru.projectkingdom.quest.AvalonStartService.administrativeVisit(player,town.id(),core.kind());
     }
     public BlockPos corePos(){return corePos;}public UUID townId(){return townId;}public AdministrativeKind kind(){return kind;}public String townName(){return townName;}
     public UUID founder(){return founder;}public UUID mayor(){return mayor;}public boolean manager(){return manager;}public boolean publicAccess(){return publicAccess;}

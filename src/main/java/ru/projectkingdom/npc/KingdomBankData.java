@@ -290,7 +290,9 @@ public final class KingdomBankData extends SavedData {
         accountHomes.put(player.getUUID(),town);
         KingdomBankBridge.setPersonal(player.getServer(),town,player.getUUID(),previous+amount);
         accounts.remove(player.getUUID());
-        player.getInventory().setChanged();setDirty();return true;
+        player.getInventory().setChanged();setDirty();
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.BANK_VISIT);
+        return true;
     }
     public boolean withdraw(ServerPlayer player,long amount) {
         if(!atBranch(player)||amount<=0||amount>1_000_000||balance(player.getUUID())<amount)return false;

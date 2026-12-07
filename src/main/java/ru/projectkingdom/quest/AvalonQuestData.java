@@ -51,6 +51,7 @@ public final class AvalonQuestData extends SavedData {
         setDirty();
         return true;
     }
+    boolean has(UUID player,String event){var p=players.get(player);return p!=null&&p.facts().contains(event);}
     List<AvalonQuestProgress.Entry> snapshot(UUID player) {
         AvalonQuestProgress progress = players.get(player);
         return (progress == null ? new AvalonQuestProgress() : progress).entries();

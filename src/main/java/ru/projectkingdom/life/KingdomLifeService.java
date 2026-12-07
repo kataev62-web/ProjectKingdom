@@ -103,7 +103,9 @@ public final class KingdomLifeService {
         KingdomCivicsData.get(server).inheritPersonalProperty(deceased, heir);
         KingdomRentalsData.get(server).inheritOwnership(deceased, heir);
         KingdomBankBridge.syncEnterprises(server);
-        return KingdomLifeData.get(server).markEstateClaimed(deceased, heir);
+        boolean claimed=KingdomLifeData.get(server).markEstateClaimed(deceased, heir);
+        if(claimed)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,heir,ru.projectkingdom.quest.AvalonQuestHooks.Fact.ESTATE_INHERITED);
+        return claimed;
     }
 
     public static boolean resurrectAtTemple(ServerPlayer payer, UUID deceased) {

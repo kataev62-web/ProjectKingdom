@@ -54,7 +54,8 @@ public final class KingdomMilitaryApi {
         if(!KingdomStateGovernment.ready(p))return NO;
         var s=p.getServer();var d=KingdomStateOperations.get(s);var r=d.regiment(regiment);var a=r==null?null:d.army(r.army());
         if(a==null||!canCommand(p,a,r)||!citizen(s,a.state(),member)||d.soldier(member)!=null)return NO;
-        d.put(new Soldier(member,regiment,System.currentTimeMillis(),false,false));return "Воин зачислен.";
+        d.put(new Soldier(member,regiment,System.currentTimeMillis(),false,false));
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(s,member,ru.projectkingdom.quest.AvalonQuestHooks.Fact.MILITARY_ENLISTED);return "Воин зачислен.";
     }
     /** Adapter registration uses real externally managed entity IDs; cannot duplicate a roster entry. */
     public static boolean registerExternalSoldier(MinecraftServer s,UUID regiment,UUID entity){
