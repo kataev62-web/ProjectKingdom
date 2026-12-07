@@ -1,0 +1,123 @@
+package ru.projectkingdom.housing;
+
+import java.util.Collections;
+import java.util.ConcurrentModificationException;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.npc.Villager;
+import ru.projectkingdom.npc.KingdomNpcData;
+import ru.projectkingdom.settlement.KingdomTavernImmigration;
+
+/**
+ * The self settlement of the residents of the kingdom.
+ *
+ * <p>An adult resident without a home takes a free place of a house of his
+ * settlement: a real bed, a personal chest and a paid rent with real coins.
+ * When no house of the settlement has a free place, the resident asks the
+ * tavern of the settlement, the existing logic of the tavern decides whether
+ * a bunk is free.
+ *
+ * <p>Nothing is invented: the bed and the chest are real blocks of the world
+ * and the rent is a transfer of real coins. A chunk is never force loaded.
+ */
+public final class KingdomHousingAutonomy {
+    private KingdomHousingAutonomy() {}
+
+    private static final Map<MinecraftServer, Cursor> CURSORS = new WeakHashMap<>();
+
+    private static final class Cursor {
+        Iterator<KingdomNpcData.Worker> workers = Collections.emptyIterator();
+        long lastTick = Long.MIN_VALUE;
+    }
+
+    /** At most four residents per second; getEntity never forces chunks to load. */
+    public static void tick(MinecraftServer server) {
+        if (server == null || server.getTickCount() % 20 != 0) return;
+        Cursor cursor = CURSORS.computeIfAbsent(server, ignored -> new Cursor());
+        if (cursor.lastTick == server.getTickCount()) return;
+        cursor.lastTick = server.getTickCount();
+        try {
+            if (!cursor.workers.hasNext()) cursor.workers = KingdomNpcData.get(server).all().iterator();
+            for (int i = 0; i < 4 && cursor.workers.hasNext(); i++) {
+                var worker = cursor.workers.next();
+                for (var level : server.getAllLevels()) {
+                    if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+                    if (level.getEntity(worker.entityId) instanceof Villager npc && npc.isAlive())
+                        act(server, level, npc, worker);
+                    break;
+                }
+            }
+        } catch (ConcurrentModificationException registryChanged) {
+            cursor.workers = Collections.emptyIterator();
+        }
+    }
+
+    /** A resident without a home looks for a place of his own. */
+    private static void act(MinecraftServer server, ServerLevel level, Villager npc,
+                            KingdomNpcData.Worker worker) {
+        if (worker.ageYears < 18) return;
+        if (worker.settlement == null || worker.settlement.isEmpty()) return;
+        if ("wilderness".equals(worker.settlement)) return;
+        // A resident with a home of his own is left alone. A resident of the
+        // tavern keeps looking for a permanent place: the bed of the tavern is
+        // only a temporary home.
+        if (worker.hasHome && !worker.homeIsTemporary) return;
+        UUID town = town(worker.settlement);
+        if (town == null) return;
+
+        var home = KingdomHousingService.findPlace(server, worker.dimension, worker.settlement,
+                worker.familyName, worker.entityId);
+        if (home != null) {
+            home = KingdomHousingService.refresh(server, level, home);
+            int slot = KingdomHousingService.freeSlotOf(home, worker.entityId);
+            if (slot >= 0) {
+                var outcome = KingdomHousingService.settle(server, level, home, slot, npc, worker);
+                if (outcome.ok()) {
+                    // The place of his own is a permanent home now.
+                    worker.homeIsTemporary = false;
+                    KingdomNpcData.get(server).setDirty();
+                    notify(server, level, npc, worker, outcome.message());
+                    return;
+                }
+            }
+        }
+
+        // No place in a house: the tavern of the settlement takes the resident in.
+        if (worker.hasHome) return;
+        var bed = KingdomTavernImmigration.freeTavernBed(server, town, worker.entityId);
+        if (bed == null) return;
+        worker.hasHome = true;
+        worker.homeIsTemporary = true;
+        worker.homeX = bed.getX();
+        worker.homeY = bed.getY();
+        worker.homeZ = bed.getZ();
+        KingdomNpcData.get(server).setDirty();
+        notify(server, level, npc, worker, "Житель поселился в таверне: койка " + bed.toShortString() + ".");
+    }
+
+    /** The identity of the settlement of a resident. */
+    public static UUID town(String settlement) {
+        if (settlement == null || settlement.isEmpty()) return null;
+        try {
+            return UUID.fromString(settlement);
+        } catch (IllegalArgumentException notATown) {
+            return null;
+        }
+    }
+
+    /** The message of the settlement goes to a player that witnesses it. */
+    private static void notify(MinecraftServer server, ServerLevel level, Villager npc,
+                                KingdomNpcData.Worker worker, String message) {
+        for (ServerPlayer player : level.players()) {
+            if (player.distanceToSqr(npc.getX(), npc.getY(), npc.getZ()) > 64 * 64) continue;
+            player.sendSystemMessage(Component.literal("[Kingdom] " + message));
+            return;
+        }
+    }
+}

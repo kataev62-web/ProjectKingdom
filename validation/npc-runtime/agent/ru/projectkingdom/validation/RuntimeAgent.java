@@ -25,7 +25,8 @@ public final class RuntimeAgent {
                                 && !probe.equals("ru.projectkingdom.validation.AutonomousMineProbe")
                                 && !probe.equals("ru.projectkingdom.validation.CompletionResumeProbe")
                                 && !probe.equals("ru.projectkingdom.validation.MinerRestResumeProbe")
-                                && !probe.equals("ru.projectkingdom.validation.McaIndividualLifeProbe"))
+                                && !probe.equals("ru.projectkingdom.validation.McaIndividualLifeProbe")
+                                && !probe.equals("ru.projectkingdom.validation.ForestryRuntimeProbe"))
                             throw new IllegalArgumentException("Unknown validation probe: " + probe);
                         Class.forName(probe, true, helper)
                                 .getMethod("boot", Object.class).invoke(null, server);

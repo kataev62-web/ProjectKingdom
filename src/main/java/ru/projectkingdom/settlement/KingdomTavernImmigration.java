@@ -79,6 +79,50 @@ public final class KingdomTavernImmigration {
         return n;
     }
 
+    /**
+     * A free tavern bunk of a settlement for a resident that already lives in
+     * the kingdom.
+     *
+     * <p>The same bunks as the immigration are used: a real sheltered bed on
+     * the land of the owner of the tavern. A bunk that is already the home of
+     * a resident is never handed out twice and no chunk is force loaded.
+     */
+    public static BlockPos freeTavernBed(MinecraftServer server, UUID town, UUID resident) {
+        if (server == null || town == null || resident == null) return null;
+        var companies = KingdomEnterpriseData.get(server);
+        var civics = KingdomCivicsData.get(server);
+        var npcDb = KingdomNpcData.get(server);
+        for (var firm : companies.all()) {
+            if (companies.kind(firm.id()) != EnterpriseKind.TAVERN) continue;
+            var binding = companies.core(firm.id());
+            if (binding == null || !binding.active()) continue;
+            ServerLevel level = null;
+            for (ServerLevel candidate : server.getAllLevels())
+                if (candidate.dimension().location().toString().equals(binding.dimension())) {
+                    level = candidate; break;
+                }
+            if (level == null) continue;
+            BlockPos tavern = BlockPos.of(binding.packedPos());
+            if (!level.hasChunkAt(tavern)) continue;
+            var townRecord = civics.townAt(level, tavern);
+            if (townRecord == null || !townRecord.id().equals(town)) continue;
+            if (!firm.owner().equals(civics.plotOwner(binding.dimension(),
+                    tavern.getX() >> 4, tavern.getZ() >> 4))) continue;
+            for (BlockPos bed : sleepingPlaces(level, tavern, firm.owner())) {
+                boolean taken = false;
+                for (var worker : npcDb.all()) {
+                    if (resident.equals(worker.entityId)) continue;
+                    if (worker.hasHome && worker.homeX == bed.getX()
+                            && worker.homeY == bed.getY() && worker.homeZ == bed.getZ()) {
+                        taken = true; break;
+                    }
+                }
+                if (!taken) return bed.immutable();
+            }
+        }
+        return null;
+    }
+
     /** Vanilla + TerraFirmaCraft straw-and-hide beds, without hard mod linkage. */
     public static boolean isSleepingPlace(net.minecraft.world.level.block.state.BlockState state){
         if(state.getBlock() instanceof BedBlock)

@@ -43,6 +43,9 @@ public final class KingdomMineWork {
             || id.startsWith("minecraft:") && id.endsWith("_ore")
             // TFC 3.x keeps every stone family under tfc:rock/<family>/<type>:
             // raw is the natural stone, the others are its worked forms.
+            // TFC 3.2 stores sandstone in its own registry path rather than
+            // under tfc:rock/raw/<family>; those strata are still natural rock.
+            || id.startsWith("tfc:raw_sandstone/")
             || id.startsWith("tfc:rock/raw/")
             || id.startsWith("tfc:rock/hardened/")
             || id.startsWith("tfc:rock/smooth/")
@@ -108,7 +111,7 @@ public final class KingdomMineWork {
         int carried=KingdomMineCargo.minedCount(worker);
         // Construction stock is not finished ore. Deposit on cargo threshold,
         // and let the shared physical route bring the miner back to the depot.
-        if (carried >= 64) {
+        if (carried >= 64 || (carried>0&&worker.mineStatus.startsWith("Доставка добычи"))) {
             status(level,worker,"Доставка добычи на склад");
             return NpcFieldWork.deposit(level,npc,worker);
         }
@@ -129,8 +132,9 @@ public final class KingdomMineWork {
         // it himself. Only the headroom above it and the ground under his feet
         // have to be ready before the work starts.
         if(!level.hasChunkAt(entrance)
-            ||!level.getBlockState(entrance.above()).isAir()
-            ||level.getBlockState(entrance.below()).isAir()) {
+            ||(!central||settings.shaftLayer(id)==0)
+                &&(!level.getBlockState(entrance.above()).isAir()
+                    ||level.getBlockState(entrance.below()).isAir())) {
             status(level,worker,"Нужен свободный вход 1×2 с опорой под ногами: "
                 +entrance.toShortString());
             return false;
@@ -146,16 +150,25 @@ public final class KingdomMineWork {
         // The central shaft is dug layer by layer: the whole horizontal layer
         // of the surveyed footprint is cleared before the next one starts.
         if (central) {
+            // Complete the selected horizon (including its deck), then execute
+            // queued galleries on that horizon without waiting for all 25 layers.
+            var readyRoutes=settings.tunnels(id).stream()
+                .filter(route->settings.shaftLayer(id)>KingdomMineStructurePlan.deckReadyAfter(
+                    (route.floor()+1)*KingdomMineSettings.LEVEL_INTERVAL,
+                    requestedLevels*KingdomMineSettings.LEVEL_INTERVAL))
+                .filter(route->settings.tunnelDistance(id,route.id())<route.length())
+                .toList();
+            if(!readyRoutes.isEmpty()){
+                boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,readyRoutes);
+                if(changed)settings.markStarted(id);
+                return changed;
+            }
             boolean changed = KingdomMineLayerWork.tick(level,npc,worker,area,requestedLevels,heading);
             if (changed) settings.markStarted(id);
             if (!changed && "Все слои шахты пройдены".equals(worker.mineStatus)
                     && KingdomMineCargo.minedCount(worker) > 0) {
-                status(level, worker, "Возвращает последнюю добычу на склад");
+                status(level, worker, "Доставка добычи: остаток после проходки");
                 return NpcFieldWork.deposit(level,npc,worker);
-            }
-            if(!changed&&"Все слои шахты пройдены".equals(worker.mineStatus)&&!settings.tunnels(id).isEmpty()){
-                changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
-                if(changed)settings.markStarted(id);
             }
             return changed;
         }

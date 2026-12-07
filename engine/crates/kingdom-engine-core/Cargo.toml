@@ -1,0 +1,19 @@
+[package]
+name = "kingdom-engine-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Kingdom Engine core: society simulation, planning subsystems and storage"
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

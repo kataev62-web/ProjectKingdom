@@ -1,0 +1,543 @@
+syntax = "proto3";
+
+// Kingdom Engine — protocol between the Java/Forge mod (the only actor that
+// touches the physical Minecraft world) and the Rust planning core.
+//
+// Direction of truth:
+//   * Java -> Rust : observations (facts that already happened in the world).
+//   * Rust -> Java : plans (intended actions that Java verifies and executes).
+//   * Java -> Rust : plan acknowledgements (what actually happened).
+// The engine never invents resources or money: every planned movement is
+// balanced against observed stocks and every credit needs a physical proof.
+package kingdom.v1;
+
+option java_multiple_files = true;
+option java_package = "ru.projectkingdom.engine.proto";
+option java_outer_classname = "KingdomEngineProto";
+
+// ---------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------
+
+service KingdomEngine {
+  // Push a batch of world observations observed by the Java mod.
+  rpc SubmitObservations (ObservationBatch) returns (ObservationAck);
+
+  // Ask the engine to plan the next window of ticks and return the plans.
+  rpc PlanTick (PlanTickRequest) returns (PlanBatch);
+
+  // Fetch a previously issued plan (or the full plan history of a tick).
+  rpc GetPlans (GetPlansRequest) returns (PlanBatch);
+
+  // Report the real outcome of an executed plan.
+  rpc AcknowledgePlan (PlanAck) returns (PlanAckResult);
+
+  // Bidirectional session: the Java mod streams observations and receives
+  // plans on the same channel. This is the low-latency path used in-game.
+  rpc Session (stream ClientMessage) returns (stream ServerMessage);
+
+  // Inspection and administration.
+  rpc GetState (GetStateRequest) returns (EngineState);
+  rpc GetMetrics (GetMetricsRequest) returns (Metrics);
+  rpc Health (HealthRequest) returns (HealthResponse);
+  rpc ExportSnapshot (ExportRequest) returns (Snapshot);
+  rpc ImportSnapshot (ImportRequest) returns (ImportResult);
+  rpc Migrate (MigrateRequest) returns (MigrateResult);
+}
+
+// ---------------------------------------------------------------------------
+// Observations: facts that already exist in the physical world
+// ---------------------------------------------------------------------------
+
+message ObservationBatch {
+  // Engine tick the batch belongs to; the engine rejects stale batches.
+  uint64 engine_tick = 1;
+  // Minecraft world time in ticks and absolute day number.
+  int64 game_time = 2;
+  int32 game_day = 3;
+  // Chunks currently loaded on the server (the engine plans only for these
+  // chunks plus background chunks that are explicitly marked as unloaded).
+  repeated ChunkRef loaded_chunks = 4;
+  repeated Observation observations = 5;
+}
+
+message ChunkRef {
+  int32 chunk_x = 1;
+  int32 chunk_z = 2;
+  string dimension = 3;
+}
+
+message Observation {
+  // Monotonic sequence number of the connection; duplicates are ignored.
+  uint64 sequence = 1;
+  oneof body {
+    NpcObservation npc = 2;
+    StockObservation stock = 3;
+    MoneyObservation money = 4;
+    BuildingObservation building = 5;
+    PlotObservation plot = 6;
+    WorkProgressObservation work_progress = 7;
+    SettlementObservation settlement = 8;
+    ConstructionObservation construction = 9;
+    StorageBindingObservation storage_binding = 10;
+    TradeObservation trade = 11;
+  }
+}
+
+message NpcObservation {
+  string npc_id = 1;
+  string name = 2;
+  string gender = 3;
+  int32 age_years = 4;
+  string household_id = 5;
+  string profession = 6;
+  string enterprise_id = 7;
+  string workplace_id = 8;
+  string settlement_id = 9;
+  string state = 10;              // idle / working / sleeping / travelling / dead
+  double health = 11;
+  double hunger = 12;
+  double rest = 13;
+  double social = 14;
+  double safety = 15;
+  Location location = 16;
+  repeated ResourceAmount carried = 17;
+  // Agreed daily rate of the contract of the resident, in copper.
+  int64 wage_per_day = 18;
+  // Observed work ticks of the resident: the wage follows the real work.
+  int64 worked_ticks = 19;
+  // The ledger of the mod owns the wage of this resident: the engine must not
+  // pay it a second time.
+  bool wage_managed_by_mod = 20;
+}
+
+message Location {
+  string dimension = 1;
+  double x = 2;
+  double y = 3;
+  double z = 4;
+  string chunk_key = 5;
+}
+
+message StockObservation {
+  string stock_id = 1;            // warehouse / enterprise / settlement storage id
+  string owner_kind = 2;          // enterprise | settlement | household | bank
+  string owner_id = 3;
+  repeated ResourceAmount contents = 4;
+  int64 capacity = 5;
+  bool sealed = 6;                // sealed storage cannot be planned from
+}
+
+message MoneyObservation {
+  string account_id = 1;          // treasury | bank | npc | enterprise | settlement
+  string owner_kind = 2;
+  string owner_id = 3;
+  int64 amount = 4;               // copper units
+  bool sealed = 5;                // sealed accounts only receive physical transfers
+  string currency = 6;            // copper
+}
+
+message BuildingObservation {
+  string building_id = 1;
+  string kind = 2;                // townhall / bank / warehouse / mine / sawmill ...
+  string settlement_id = 3;
+  string enterprise_id = 4;
+  Location location = 5;
+  int32 level = 6;
+  bool operational = 7;
+  repeated string bound_storage = 8;
+  repeated string bound_workplace = 9;
+}
+
+message PlotObservation {
+  string plot_id = 1;
+  string settlement_id = 2;
+  int32 chunk_x = 3;
+  int32 chunk_z = 4;
+  string dimension = 5;
+  int64 area = 6;                 // square meters
+  int64 price = 7;
+  string owner_id = 8;
+  string lease_holder_id = 9;
+  int64 lease_expires_tick = 10;
+  string status = 11;             // free | reserved | leased | owned
+  string sign_binding_id = 12;
+}
+
+message WorkProgressObservation {
+  string npc_id = 1;
+  string task_id = 2;
+  string kind = 3;                // dig | chop | harvest | haul | craft ...
+  int32 progress = 4;
+  int32 required = 5;
+  string target_resource = 6;
+  int64 target_amount = 7;
+  string enterprise_id = 8;
+  bool blocked = 9;
+  string block_reason = 10;
+}
+
+message SettlementObservation {
+  string settlement_id = 1;
+  string name = 2;
+  string kind = 3;                // hamlet | village | town | city
+  string nation_id = 4;
+  int32 population = 5;
+  int32 rank_index = 6;
+  int32 plot_count = 7;
+  int32 plot_capacity = 8;
+  string founder_id = 9;
+  string mayor_id = 10;
+}
+
+message ConstructionObservation {
+  string site_id = 1;
+  string settlement_id = 2;
+  string blueprint = 3;
+  int32 delivered = 4;
+  int32 required = 5;
+  bool complete = 6;
+}
+
+message StorageBindingObservation {
+  string binding_id = 1;
+  string enterprise_id = 2;
+  string storage_kind = 3;        // raw_storage | cash_desk | house
+  string storage_id = 4;
+  string npc_id = 5;
+  bool active = 6;
+}
+
+message TradeObservation {
+  string trade_id = 1;
+  string settlement_id = 2;
+  string enterprise_id = 3;
+  string buyer_kind = 4;
+  string buyer_id = 5;
+  string seller_kind = 6;
+  string seller_id = 7;
+  repeated ResourceAmount goods = 8;
+  int64 money = 9;
+  bool completed = 10;
+}
+
+message ResourceAmount {
+  string resource = 1;            // e.g. minecraft:iron_ore, tfc:rock/gravel/basalt
+  int64 amount = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Plans: actions for Java to verify and execute
+// ---------------------------------------------------------------------------
+
+message PlanTickRequest {
+  uint64 engine_tick = 1;
+  int32 horizon = 2;              // number of ticks to plan ahead
+  bool include_background = 3;    // also plan chunks that are not loaded
+  repeated ChunkRef focus_chunks = 4;
+}
+
+message PlanBatch {
+  uint64 engine_tick = 1;
+  repeated Plan plans = 2;
+  repeated EngineEvent events = 3;
+}
+
+message Plan {
+  string plan_id = 1;
+  string dedup_key = 2;           // stable key; identical keys are never issued twice
+  uint64 issued_tick = 3;
+  uint64 expires_tick = 4;
+  PlanKind kind = 5;
+  oneof body {
+    AssignWorkPlan assign_work = 10;
+    DeliverGoodsPlan deliver_goods = 11;
+    PayWagePlan pay_wage = 12;
+    CollectTaxPlan collect_tax = 13;
+    TradePlan trade = 14;
+    ConstructionPlan construction = 15;
+    LogisticsPlan logistics = 16;
+    DevelopmentPlan development = 17;
+    BankPlan bank = 18;
+  }
+}
+
+enum PlanKind {
+  PLAN_KIND_UNSPECIFIED = 0;
+  PLAN_KIND_ASSIGN_WORK = 1;
+  PLAN_KIND_DELIVER_GOODS = 2;
+  PLAN_KIND_PAY_WAGE = 3;
+  PLAN_KIND_COLLECT_TAX = 4;
+  PLAN_KIND_TRADE = 5;
+  PLAN_KIND_CONSTRUCTION = 6;
+  PLAN_KIND_LOGISTICS = 7;
+  PLAN_KIND_DEVELOPMENT = 8;
+  PLAN_KIND_BANK = 9;
+}
+
+message AssignWorkPlan {
+  string npc_id = 1;
+  string task_id = 2;
+  string kind = 3;                // dig | chop | harvest | haul | craft | build
+  string enterprise_id = 4;
+  string workplace_id = 5;
+  string target_resource = 6;
+  int64 target_amount = 7;
+  Location location = 8;
+  string required_tool = 9;
+  int32 priority = 10;
+}
+
+message DeliverGoodsPlan {
+  string npc_id = 1;
+  string from_storage = 2;
+  string to_storage = 3;
+  repeated ResourceAmount resources = 4;
+  int32 priority = 5;
+}
+
+message PayWagePlan {
+  string npc_id = 1;
+  string enterprise_id = 2;
+  string from_account = 3;
+  string to_account = 4;
+  int64 amount = 5;
+  int64 arrears = 6;
+  bool is_hourly = 7;
+}
+
+message CollectTaxPlan {
+  string settlement_id = 1;
+  string nation_id = 2;
+  string from_account = 3;
+  string to_account = 4;
+  int64 amount = 5;
+  double rate = 6;
+}
+
+message TradePlan {
+  string settlement_id = 1;
+  string enterprise_id = 2;
+  string resource = 3;
+  int64 quantity = 4;
+  int64 unit_price = 5;
+  int64 max_total_price = 6;
+  string market = 7;
+  bool is_buy = 8;
+}
+
+message ConstructionPlan {
+  string site_id = 1;
+  string settlement_id = 2;
+  string blueprint = 3;
+  string enterprise_id = 4;
+  repeated ResourceAmount required = 5;
+  repeated ResourceAmount deliver = 6;
+  string enterprise_name = 7;
+}
+
+message LogisticsPlan {
+  string route_id = 1;
+  string mode = 2;                // land | sea
+  string from_node = 3;
+  string to_node = 4;
+  repeated ResourceAmount cargo = 5;
+  string carrier_id = 6;
+  int64 departure_tick = 7;
+  int64 arrival_tick = 8;
+}
+
+message DevelopmentPlan {
+  string enterprise_id = 1;
+  string settlement_id = 2;
+  string feature = 3;             // additional_levels | new_workplace | expansion
+  int64 cost = 4;
+  string description = 5;
+}
+
+message BankPlan {
+  string bank_id = 1;
+  BankAction action = 2;          // grant_loan | repay_loan | deposit_reserve | withdraw_reserve
+  string account_id = 3;
+  int64 amount = 4;
+  double interest_rate = 5;
+  int64 term_ticks = 6;
+}
+
+enum BankAction {
+  BANK_ACTION_UNSPECIFIED = 0;
+  BANK_ACTION_GRANT_LOAN = 1;
+  BANK_ACTION_REPAY_LOAN = 2;
+  BANK_ACTION_DEPOSIT_RESERVE = 3;
+  BANK_ACTION_WITHDRAW_RESERVE = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Acknowledgements, events, session
+// ---------------------------------------------------------------------------
+
+message PlanAck {
+  string plan_id = 1;
+  string dedup_key = 2;
+  bool applied = 3;
+  string reason = 4;              // why the plan was rejected
+  int64 actual_amount = 5;
+  repeated ResourceAmount resources = 6;
+  uint64 engine_tick = 7;
+}
+
+message PlanAckResult {
+  bool accepted = 1;
+  string dedup_key = 2;
+  bool duplicate = 3;
+  uint64 engine_tick = 4;
+}
+
+message ObservationAck {
+  uint64 accepted = 1;
+  uint64 duplicates = 2;
+  uint64 rejected = 3;
+  uint64 engine_tick = 4;
+  repeated string errors = 5;
+}
+
+message EngineEvent {
+  uint64 tick = 1;
+  string kind = 2;
+  string subject = 3;
+  string detail = 4;
+  int64 amount = 5;
+}
+
+message GetPlansRequest {
+  uint64 engine_tick = 1;
+  string plan_id = 2;
+}
+
+message ClientMessage {
+  oneof body {
+    ObservationBatch observations = 1;
+    PlanAck ack = 2;
+  }
+}
+
+message ServerMessage {
+  oneof body {
+    PlanBatch plans = 1;
+    EngineEvent event = 2;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State, metrics, administration
+// ---------------------------------------------------------------------------
+
+message GetStateRequest {
+  bool include_entities = 1;
+  bool include_ledger = 2;
+}
+
+message EngineState {
+  uint64 engine_tick = 1;
+  uint32 schema_version = 2;
+  int64 game_time = 3;
+  int32 game_day = 4;
+  int32 npc_count = 5;
+  int32 household_count = 6;
+  int32 enterprise_count = 7;
+  int32 settlement_count = 8;
+  int32 nation_count = 9;
+  int32 bank_count = 10;
+  int32 open_plans = 11;
+  int64 money_supply = 12;
+  int64 money_outstanding = 13;
+  repeated EntitySummary entities = 14;
+  repeated LedgerEntry ledger = 15;
+  int32 workers_busy = 16;
+  int32 workers_idle = 17;
+  int32 queue_depth = 18;
+  bool degraded = 19;             // true when the engine runs without Java input
+}
+
+message EntitySummary {
+  string kind = 1;
+  string id = 2;
+  string name = 3;
+  string parent = 4;
+  string state = 5;
+  int64 balance = 6;
+}
+
+message LedgerEntry {
+  uint64 tick = 1;
+  string kind = 2;
+  string from = 3;
+  string to = 4;
+  int64 amount = 5;
+  string proof = 6;               // observation id / plan id that backs the movement
+  bool balanced = 7;
+}
+
+message GetMetricsRequest {
+  bool reset = 1;
+}
+
+message Metrics {
+  uint64 ticks_total = 1;
+  uint64 ticks_simulated = 2;
+  uint64 observations_total = 3;
+  uint64 plans_issued = 4;
+  uint64 plans_acknowledged = 5;
+  uint64 plans_rejected = 6;
+  uint64 plans_duplicate = 7;
+  uint64 jobs_queued = 8;
+  uint64 jobs_completed = 9;
+  uint64 work_items = 10;
+  double average_tick_micros = 11;
+  double max_tick_micros = 12;
+  uint32 worker_threads = 13;
+  uint64 balance_violations = 14;
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  bool healthy = 1;
+  uint64 engine_tick = 2;
+  string version = 3;
+  string storage_state = 4;
+  bool degraded = 5;
+}
+
+message ExportRequest {
+  bool include_ledger = 1;
+}
+
+message Snapshot {
+  string json = 1;
+  uint32 schema_version = 2;
+  string checksum = 3;
+}
+
+message ImportRequest {
+  string json = 1;
+  bool dry_run = 2;
+}
+
+message ImportResult {
+  bool applied = 1;
+  string message = 2;
+  uint64 entities = 3;
+}
+
+message MigrateRequest {
+  uint32 target_version = 1;
+  bool dry_run = 2;
+}
+
+message MigrateResult {
+  bool applied = 1;
+  uint32 from_version = 2;
+  uint32 to_version = 3;
+  string message = 4;
+}

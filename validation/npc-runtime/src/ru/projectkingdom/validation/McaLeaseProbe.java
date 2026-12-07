@@ -5,6 +5,7 @@ import net.minecraftforge.fml.ModList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.schedule.Activity;
@@ -36,6 +37,13 @@ public final class McaLeaseProbe {
                 throw new AssertionError("Townstead dispatcher public API", error);
             }
         }
+        var originalProfession=resident.getVillagerData().getProfession();
+        ru.projectkingdom.npc.compat.KingdomMcaEmployment.synchronize(resident,true,
+            ru.projectkingdom.npc.compat.KingdomMcaEmployment.profession("miner"));
+        require(resident.getVillagerData().getProfession()==ru.projectkingdom.npc.compat.KingdomMcaEmployment.profession("miner"),
+            "native MCA displays actual registered Kingdom miner profession");
+        ru.projectkingdom.npc.compat.KingdomMcaEmployment.synchronize(resident,false,net.minecraft.world.entity.npc.VillagerProfession.NONE);
+        require(resident.getVillagerData().getProfession()==originalProfession,"dismissal restores native MCA profession");
         var brain = resident.getBrain();
         var schedule = brain.getSchedule();
         var job = GlobalPos.of(level.dimension(), new BlockPos(34, 200, 35));
@@ -50,10 +58,7 @@ public final class McaLeaseProbe {
         require(brain.getSchedule() == schedule, "actual MCA individual schedule remains live during lease");
         require(brain.getMemory(MemoryModuleType.WALK_TARGET).isEmpty(), "MCA walk target leased");
         if (townsteadTick != null) {
-            long before = TownsteadNpcCompatibility.deferredTicks();
-            invokeTownstead(townsteadTick, resident);
-            require(TownsteadNpcCompatibility.deferredTicks() == before + 1,
-                    "actual transformed Townstead dispatcher defers leased resident");
+            assertSelectiveGate(resident, true);
             require(KingdomMcaShiftArbiter.onShift(resident.getUUID()), "rested Townstead lease retained");
         }
         require(brain.getMemory(MemoryModuleType.JOB_SITE).orElseThrow().equals(job)
@@ -74,13 +79,53 @@ public final class McaLeaseProbe {
                         && brain.getMemory(MemoryModuleType.MEETING_POINT).orElseThrow().equals(meeting),
                 "actual MCA job/home/meeting POIs survive release");
         if (townsteadTick != null) {
-            long before = TownsteadNpcCompatibility.deferredTicks();
-            invokeTownstead(townsteadTick, resident);
-            require(TownsteadNpcCompatibility.deferredTicks() == before,
-                    "actual Townstead dispatcher resumes after lease release");
-            System.out.println("[NPC-AUTONOMOUS] PASS actual Townstead dispatcher defers only during lease; MCA family and 27-slot bag verified");
+            assertSelectiveGate(resident, false);
+            System.out.println("[NPC-AUTONOMOUS] PASS actual Townstead work gate releases after lease while native hunger continues; MCA family and 27-slot bag verified");
         }
         System.out.println("[NPC-AUTONOMOUS] PASS actual MCA lease preserves live individual schedule, POIs and active PANIC");
+    }
+
+    /** Exercise the transformed native dispatch loop directly, avoiding outer same-time dedup.
+     * Seed existing native exhaustion (no fabricated food), and restore only the tested needs. */
+    public static void assertSelectiveGate(Villager resident, boolean gated) {
+        try {
+            ClassLoader loader = resident.getClass().getClassLoader();
+            Class<?> mca = Class.forName("forge.net.conczin.mca.entity.VillagerEntityMCA", false, loader);
+            Class<?> states = Class.forName("com.aetherianartificer.townstead.villager.TownsteadVillagers", true, loader);
+            Object state = states.getMethod("get", mca).invoke(null, resident);
+            Object needs = state.getClass().getMethod("needs").invoke(state);
+            Class<?> n = needs.getClass();
+            int hunger = (Integer) n.getMethod("hunger").invoke(needs);
+            float saturation = (Float) n.getMethod("saturation").invoke(needs);
+            float exhaustion = (Float) n.getMethod("hungerExhaustion").invoke(needs);
+            Method setHunger = n.getMethod("setHunger", int.class);
+            Method setSaturation = n.getMethod("setSaturation", float.class);
+            Method setExhaustion = n.getMethod("setHungerExhaustion", float.class);
+            try {
+                setHunger.invoke(needs, 80);
+                setSaturation.invoke(needs, 0f);
+                setExhaustion.invoke(needs, 8f);
+                Method runSteps = Class.forName("com.aetherianartificer.townstead.tick.VillagerServerTickDispatcher", true, loader)
+                        .getDeclaredMethod("runSteps", mca, long.class, boolean.class);
+                runSteps.setAccessible(true);
+                long before = TownsteadNpcCompatibility.deferredTicks();
+                runSteps.invoke(null, resident, resident.level().getGameTime(), false);
+                long deferred = TownsteadNpcCompatibility.deferredTicks() - before;
+                require(gated ? deferred > 0 : deferred == 0,
+                        "actual native work/career gates " + (gated ? "yield" : "resume") + "; deferred=" + deferred);
+                int afterHunger = (Integer) n.getMethod("hunger").invoke(needs);
+                float afterExhaustion = (Float) n.getMethod("hungerExhaustion").invoke(needs);
+                require(afterHunger < 80 && afterExhaustion < 8f,
+                        "native hunger processes exhaustion while work gated=" + gated
+                                + "; hunger=" + afterHunger + " exhaustion=" + afterExhaustion);
+            } finally {
+                setHunger.invoke(needs, hunger);
+                setSaturation.invoke(needs, saturation);
+                setExhaustion.invoke(needs, exhaustion);
+            }
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError("Townstead native dispatch and live needs contract", error);
+        }
     }
 
     private static void invokeTownstead(Method tick, Object resident) {

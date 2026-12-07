@@ -28,6 +28,9 @@ public final class KingdomStateMaintenance {
         long now = System.currentTimeMillis();
         int touched = 0;
         touched += KingdomSettlementPermissions.get(server).expire(now);
+        // Единая система поселений: дубль чужой деревни против города Kingdom
+        // сливается с городом. Слияние идемпотентно и ничего не удаляет.
+        touched += ru.projectkingdom.settlement.KingdomSettlementUnifier.unify(server).merged();
         var states = KingdomStateData.get(server);
         var taxation = KingdomStateTaxation.get(server);
         for (var obligation : states.obligations()) {

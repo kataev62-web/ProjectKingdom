@@ -47,4 +47,9 @@ final class KingdomMineWorkplaceIntegrationTest {
         assertTrue(source("KingdomMineWork.java")
             .contains("KingdomMineCentralShaftPlan.entrance(area)"));
     }
+
+    @Test void tfcNaturalRawSandstoneIsMineableRock() {
+        assertTrue(KingdomMineWork.naturalRock("tfc:raw_sandstone/black"));
+        assertTrue(KingdomMineWork.naturalRock("tfc:raw_sandstone/red"));
+    }
 }

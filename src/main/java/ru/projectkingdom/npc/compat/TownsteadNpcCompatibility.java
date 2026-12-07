@@ -18,6 +18,11 @@ public final class TownsteadNpcCompatibility {
     public static void recordDeferral() { DEFERRED_TICKS.increment(); }
     public static long deferredTicks() { return DEFERRED_TICKS.sum(); }
 
+    /** Health and social systems must continue while native career/work systems yield. */
+    public static boolean deferNativeSystem(String system, boolean employed, boolean controlled) {
+        return (employed || controlled) && ("work".equals(system) || "careers".equals(system));
+    }
+
     private static final AtomicBoolean WARNED = new AtomicBoolean();
     private record Access(Method collapse, Method state, Method needs, Method rest) {}
     private static final ClassValue<Access> ACCESS = new ClassValue<>() {

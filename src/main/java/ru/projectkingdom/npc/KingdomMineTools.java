@@ -81,7 +81,7 @@ public final class KingdomMineTools {
         if(slot<0)return refuse("на складе сырья нет нужного инструмента");
         if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>6.25){
             lastReason="идёт за инструментом на склад сырья";
-            npc.getNavigation().moveTo(depot.getX()+.5,depot.getY(),depot.getZ()+.5,.75);
+            KingdomActionEngine.navigateMine(level,npc,worker,depot,.75);
             return false;
         }
         // The bag must have room before the depot is touched at all.

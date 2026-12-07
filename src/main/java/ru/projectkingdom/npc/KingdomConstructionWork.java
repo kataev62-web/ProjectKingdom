@@ -185,7 +185,8 @@ public final class KingdomConstructionWork {
         BlockPos pos=depotPosition(level,marker,owner);
         return pos==null?null:(Container)level.getBlockEntity(pos);
     }
-    static BlockPos depotPosition(ServerLevel level,BlockPos marker,java.util.UUID owner) {
+    /** The depot that stands next to the marker of the site; the engine needs it to deliver. */
+    public static BlockPos depotPosition(ServerLevel level,BlockPos marker,java.util.UUID owner) {
         var rights=KingdomTerritories.get(level.getServer());
         for(Direction direction:Direction.Plane.HORIZONTAL) {
             BlockPos adjacent=marker.relative(direction);

@@ -25,6 +25,8 @@
   "block.kingdomnpc.bank_core": "Банк",
   "block.kingdomnpc.central_warehouse_core": "Центральный склад",
   "block.kingdomnpc.city_market_core": "Городской рынок",
+  "block.kingdomnpc.house": "Жилой дом",
+        "block.kingdomnpc.market": "Р С‹РЅРѕРє",
   "block.kingdomnpc.land_office_core": "Земельное управление",
   "block.kingdomnpc.court_core": "Суд",
   "block.kingdomnpc.prison_core": "Тюрьма",
@@ -57,5 +59,16 @@
   "screen.kingdomnpc.land.debt": "Задолженность: %s меди",
   "screen.kingdomnpc.land.reservation_unavailable": "Резервирование аренды пока недоступно. Земля не продаётся.",
   "screen.kingdomnpc.land.reserve": "Зарезервировать аренду",
-  "screen.kingdomnpc.land.lease_selected": "Оплатить выбранный участок"
+  "screen.kingdomnpc.land.lease_selected": "Оплатить выбранный участок",
+  "entity.minecraft.villager.kingdomnpc.miner": "Шахтёр",
+  "entity.minecraft.villager.kingdomnpc.lumberjack": "Лесоруб",
+  "entity.minecraft.villager.kingdomnpc.builder": "Строитель",
+  "entity.minecraft.villager.kingdomnpc.geologist": "Геолог",
+  "entity.minecraft.villager.kingdomnpc.warehouse": "Кладовщик",
+  "entity.minecraft.villager.kingdomnpc.courier": "Курьер",
+  "entity.minecraft.villager.kingdomnpc.merchant": "Торговец",
+  "entity.minecraft.villager.kingdomnpc.baker": "Пекарь",
+  "entity.minecraft.villager.kingdomnpc.potter": "Гончар",
+  "entity.minecraft.villager.kingdomnpc.weaver": "Ткач",
+  "entity.minecraft.villager.kingdomnpc.tanner": "Кожевник"
 }

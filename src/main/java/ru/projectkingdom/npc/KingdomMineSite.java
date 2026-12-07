@@ -54,9 +54,11 @@ public final class KingdomMineSite {
         }else entrance=BlockPos.of(core.packedPos()).north();
         if(!level.hasChunkAt(entrance)||!level.hasChunkAt(entrance.below()))
             return new Inspection(false,entrance,"Загрузи участок входа в шахту");
-        if(!level.getBlockState(entrance).isAir()
-            ||!level.getBlockState(entrance.above()).isAir()
-            ||level.getBlockState(entrance.below()).isAir())
+        boolean central=settings.start(mineId)==KingdomMineSettings.Start.DOWN;
+        if((!central||settings.shaftLayer(mineId)==0)
+            &&((!central&&!level.getBlockState(entrance).isAir())
+                ||!level.getBlockState(entrance.above()).isAir()
+                ||level.getBlockState(entrance.below()).isAir()))
             return new Inspection(false,entrance,
                 "Освободи вход 1×2 с полом под ногами: "+entrance.toShortString());
         return new Inspection(true,entrance,"Рабочее место шахтёра готово");

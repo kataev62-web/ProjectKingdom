@@ -55,7 +55,7 @@ final class NpcVoiceInputContractTest {
     }
 
     @Test void officialRussianModelAndVoskRuntimeAreEmbeddedAndPinned() throws Exception {
-        Path model=Path.of("build/generated/voice/"
+        Path model=Path.of(System.getProperty("kingdom.buildDir","build"),"generated/voice/"
                 +"vosk-model-small-ru-0.22.zip");
         assertEquals(46236750L,Files.size(model));
         String checksum=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")

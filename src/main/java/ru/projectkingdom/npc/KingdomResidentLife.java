@@ -133,7 +133,7 @@ public final class KingdomResidentLife {
         if (server == null || worker == null) return Decision.none("нет жителя");
         if (worker.ageYears < 18) return Decision.none("житель ещё несовершеннолетний");
         var development = KingdomResidentDevelopment.get(server);
-        var career = KingdomNpcCareerPolicy.inspect(worker,
+        var career = KingdomNpcCareerPolicy.inspect(server, worker,
                 KingdomEnterpriseData.get(server));
         boolean employed = KingdomNpcWorkday.employed(server, worker);
         long savings = KingdomNpcCareerPolicy.physicalSavings(worker);
@@ -141,8 +141,12 @@ public final class KingdomResidentLife {
         // 1. Work: the contract comes first.
         if (!employed) {
             var vacancies = vacancies(server, worker);
-            if (vacancies.isEmpty())
+            if (vacancies.isEmpty()) {
+                // Without a contract the resident still runs the venture of its own.
+                var venture = KingdomResidentEnterprise.ventureOf(server, worker);
+                if (venture != null) return ventureDecision(server, venture, worker.job);
                 return Decision.none("нет вакансий с зарегистрированным ядром");
+            }
             var best = vacancies.get(0);
             return new Decision(Action.APPLY_FOR_VACANCY, best.enterprise(), best.job(),
                     "", 0, best.wage(), "ищет вакансию " + best.job());
@@ -168,7 +172,10 @@ public final class KingdomResidentLife {
                         "покупает " + missing + " на свои деньги");
             return Decision.none("не хватает денег на " + missing);
         }
-        // 4. The enterprise: the savings of a long working life become a plan.
+        // 4. The enterprise: the savings of a long working life become a plan and
+        //    the venture of the resident goes on with the real money of the world.
+        var venture = KingdomResidentEnterprise.ventureOf(server, worker);
+        if (venture != null) return ventureDecision(server, venture, currentJob);
         if (career != null && career.stage() == KingdomNpcCareerPolicy.Stage.READY_FOR_OFFERS
                 && savings >= career.initialGoal())
             return new Decision(Action.PROPOSE_ENTERPRISE, null, currentJob, "", 0, 0,
@@ -176,6 +183,15 @@ public final class KingdomResidentLife {
         // 5. The goals of the resident are kept alive.
         development.removeExpiredGoals(worker.entityId, day);
         return Decision.none("работает и копит");
+    }
+
+    /** The decision that continues the business cycle of the resident. */
+    static Decision ventureDecision(MinecraftServer server, KingdomResidentEnterprise.Venture venture,
+                                    String currentJob) {
+        var stage = KingdomResidentEnterprise.stageOf(server, venture);
+        String job = currentJob == null ? "" : currentJob;
+        return new Decision(Action.PROPOSE_ENTERPRISE, venture.enterprise(), job, "", 0, 0,
+                "ведёт предприятие: " + stage.name().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** The appropriate tool is available in either the active slot or the carried work view. */
@@ -261,6 +277,17 @@ public final class KingdomResidentLife {
                 return false;
             }
             case PROPOSE_ENTERPRISE -> {
+                // The cycle of the venture runs on the real money of the world:
+                // every step that cannot be paid is postponed with a reason.
+                for (var level : server.getAllLevels()) {
+                    if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+                    var entity = level.getEntity(worker.entityId);
+                    if (entity instanceof Villager resident && resident.isAlive()) {
+                        var step = KingdomResidentEnterprise.advance(server, level, resident, worker);
+                        if (step.changed()) return true;
+                    }
+                }
+                // Without a venture the resident only offers the plan: the city decides.
                 return recordRequest(development, worker.entityId, decision);
             }
             default -> {

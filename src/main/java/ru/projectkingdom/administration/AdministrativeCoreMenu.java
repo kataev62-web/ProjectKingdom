@@ -22,6 +22,7 @@ import ru.projectkingdom.npc.KingdomConstructionData;
 import ru.projectkingdom.npc.KingdomIdentityNames;
 import ru.projectkingdom.settlement.KingdomSettlementGrowth;
 import ru.projectkingdom.settlement.KingdomSettlementRanks;
+import ru.projectkingdom.settlement.KingdomSettlementSummary;
 
 public final class AdministrativeCoreMenu extends AbstractContainerMenu {
     /** A lease line of the bank section: plot, price and what the button does. */
@@ -46,6 +47,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
     private final List<LeaseRow> leaseRows;
     private final String growthSummary,growthRequirements;
     private final String founderName,mayorName;
+    /** The unified summary of the settlement: population, buildings, enterprises, territory. */
+    private final String settlementSummary;
 
     public AdministrativeCoreMenu(int id,Inventory inventory,FriendlyByteBuf buffer){
         this(id,inventory,buffer.readBlockPos(),buffer.readUUID(),AdministrativeKind.byId(buffer.readUtf(32)).orElseThrow(),
@@ -54,11 +57,11 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                 buffer.readLong(),buffer.readLong(),buffer.readLong(),buffer.readUtf(96),buffer.readLong(),readWarehouseRows(buffer),
                 MunicipalFoodView.read(buffer),KingdomTownHallCandidates.read(buffer),
                  buffer.readVarInt(),buffer.readBoolean(),buffer.readUtf(160),buffer.readUtf(160),buffer.readUtf(64),buffer.readUtf(64),
-                buffer.readBoolean(),readLeaseRows(buffer));
+                buffer.readBoolean(),readLeaseRows(buffer),buffer.readUtf(160));
     }
     private AdministrativeCoreMenu(int id,Inventory inventory,BlockPos corePos,UUID townId,AdministrativeKind kind,
                                    String townName,UUID founder,UUID mayor,boolean manager,boolean publicAccess){
-        this(id,inventory,corePos,townId,kind,townName,founder,mayor,manager,publicAccess,0,0,0,0,0,List.of(),false,false,0,0,0,0,0,"",0,List.of(),MunicipalFoodView.empty(),List.of(),0,false,"","","Не назначен","Не назначен",false,List.of());
+        this(id,inventory,corePos,townId,kind,townName,founder,mayor,manager,publicAccess,0,0,0,0,0,List.of(),false,false,0,0,0,0,0,"",0,List.of(),MunicipalFoodView.empty(),List.of(),0,false,"","","Не назначен","Не назначен",false,List.of(),"");
     }
     private AdministrativeCoreMenu(int id,Inventory inventory,BlockPos corePos,UUID townId,AdministrativeKind kind,
                                    String townName,UUID founder,UUID mayor,boolean manager,boolean publicAccess,
@@ -68,7 +71,7 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                                    List<String> warehouseRooms,MunicipalFoodView foodView,
                                     List<KingdomTownHallCandidates.Candidate> appointmentCandidates,
                                      int rankIndex,boolean canPromote,String growthSummary,String growthRequirements,String founderName,String mayorName,
-                                     boolean hallServices,List<LeaseRow> leaseRows){
+                                     boolean hallServices,List<LeaseRow> leaseRows,String settlementSummary){
         super(KingdomAdministrationRegistry.CORE_MENU.get(),id);this.inventory=inventory;this.corePos=corePos;this.townId=townId;
         this.kind=kind;this.townName=townName;this.founder=founder;this.mayor=mayor;this.manager=manager;this.publicAccess=publicAccess;
         this.bankAccount=bankAccount;this.bankReserve=bankReserve;this.treasuryBalance=treasuryBalance;this.treasuryReserve=treasuryReserve;this.historicalTreasury=historicalTreasury;
@@ -83,6 +86,7 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
         this.growthSummary=growthSummary;this.growthRequirements=growthRequirements;
         this.founderName=founderName;this.mayorName=mayorName;
         this.hallServices=hallServices;this.leaseRows=List.copyOf(leaseRows);
+        this.settlementSummary=settlementSummary==null?"":settlementSummary;
     }
     private static List<LeaseRow> readLeaseRows(FriendlyByteBuf buffer){
         int n=buffer.readVarInt();
@@ -194,15 +198,17 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
         List<LeaseRow> leaseRows=new ArrayList<>();
         if(core.kind()==AdministrativeKind.BANK||core.kind()==AdministrativeKind.TREASURY
                 ||core.kind()==AdministrativeKind.TOWN_HALL){
-            for(int page=0;page<8;page++){
+            for(int page=0;page<64;page++){
                 var plots=civics.townPlots(town.id(),page,32);
                 if(plots.isEmpty())break;
                 for(var plot:plots){
                     var offer=civics.leaseOffer(plot.dimension(),plot.x(),plot.z());
                     var contract=civics.leaseContract(plot.dimension(),plot.x(),plot.z());
-                    if(offer!=null&&(contract==null||!player.getUUID().equals(contract.tenant())))
+                    var reservation=civics.leaseReservation(plot.dimension(),plot.x(),plot.z(),System.currentTimeMillis());
+                    if(offer!=null&&reservation!=null&&player.getUUID().equals(reservation.tenant())
+                            &&civics.canAcceptLease(player.getUUID(),plot.dimension(),plot.x(),plot.z(),System.currentTimeMillis()))
                         leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),offer.priceCopper(),false,
-                                "Участок "+plot.x()+", "+plot.z()+" | аренда "+offer.priceCopper()+" мед."));
+                                "К оплате: "+plot.x()+", "+plot.z()+" | аренда "+offer.priceCopper()+" мед."));
                     if(contract!=null&&(player.getUUID().equals(contract.tenant())
                             ||player.getUUID().equals(contract.landlord())))
                         leaseRows.add(new LeaseRow(plot.dimension(),plot.x(),plot.z(),contract.paidCopper(),true,
@@ -219,6 +225,9 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                 :growth.requirements(KingdomSettlementGrowth.Rank.values()[rankIndex+1]);
         String founderName=KingdomIdentityNames.name(player.getServer(),founder);
         String mayorName=KingdomIdentityNames.name(player.getServer(),town.mayor());
+        // The unified summary of the settlement is visible in the town hall.
+        String settlementSummary=core.kind()==AdministrativeKind.TOWN_HALL
+                ?KingdomSettlementSummary.line(player.getServer(),town.id()):"";
         NetworkHooks.openScreen(player,new MenuProvider(){
             @Override public Component getDisplayName(){return Component.literal(core.kind().russianName());}
             @Override public AbstractContainerMenu createMenu(int id,Inventory inv,Player ignored){
@@ -227,7 +236,7 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
                         manager?historical:0L,rows,member,canJoin,taxDebt,walletCoins,
                         legacyBank,legacyTown,legacyPersonal,roomInfo,physicalCoins,warehouseRooms,foodView,
                          appointmentCandidates,rankIndex,canPromote,growthSummary,growthRequirements,founderName,mayorName,
-                        hallServices,leaseRows);
+                        hallServices,leaseRows,settlementSummary);
             }
         },buffer->{buffer.writeBlockPos(core.getBlockPos());buffer.writeUUID(town.id());buffer.writeUtf(core.kind().id(),32);
             buffer.writeUtf(town.name(),48);buffer.writeUUID(founder);buffer.writeUUID(town.mayor());buffer.writeBoolean(manager);buffer.writeBoolean(publicAccess);
@@ -250,7 +259,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
             for(var row:leaseRows){
                 buffer.writeUtf(row.dimension(),48);buffer.writeVarInt(row.x());buffer.writeVarInt(row.z());
                 buffer.writeLong(row.price());buffer.writeBoolean(row.renewal());buffer.writeUtf(row.label(),96);
-            }});
+            }
+            buffer.writeUtf(settlementSummary,160);});
     }
     public BlockPos corePos(){return corePos;}public UUID townId(){return townId;}public AdministrativeKind kind(){return kind;}public String townName(){return townName;}
     public UUID founder(){return founder;}public UUID mayor(){return mayor;}public boolean manager(){return manager;}public boolean publicAccess(){return publicAccess;}
@@ -279,6 +289,8 @@ public final class AdministrativeCoreMenu extends AbstractContainerMenu {
     public String growthSummary(){return growthSummary;}
     public String growthRequirements(){return growthRequirements;}
     public String founderName(){return founderName;}public String mayorName(){return mayorName;}
+    /** The unified summary of the settlement of the town. */
+    public String settlementSummary(){return settlementSummary;}
     public long municipalAccount(){return Math.max(0,Math.min(treasuryBalance,treasuryReserve));}
     @Override public ItemStack quickMoveStack(Player player,int slot){return ItemStack.EMPTY;}
     @Override public boolean stillValid(Player player){

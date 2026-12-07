@@ -4,6 +4,7 @@ import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
@@ -46,6 +47,38 @@ public final class KingdomResidentHome {
         if (!commitRegisteredHome(worker, before, after, level.dimension(), player.blockPosition(), validBed))
             return new Result(false, "MCA did not register a new free bed within 8 blocks; existing home kept");
         return new Result(true, "MCA bed registered for #" + worker.id + ": " + after.get().pos().toShortString());
+    }
+
+    /**
+     * A resident takes a real bed of a house.
+     *
+     * <p>The bed is a real sleeping place of the world, MCA keeps the claim of
+     * the bed and the Kingdom record keeps the coordinates of the same bed.
+     * Nothing is invented: an unloaded chunk or a block that is not a bed is
+     * refused.
+     */
+    public static Result assignBed(ServerLevel level, Villager resident,
+                                   KingdomNpcData.Worker worker, BlockPos bed) {
+        if (level == null || resident == null || worker == null || bed == null)
+            return new Result(false, "Кровать не найдена");
+        if (!level.hasChunkAt(bed)) return new Result(false, "Кровать не загружена");
+        if (!ru.projectkingdom.settlement.KingdomTavernImmigration.isSleepingPlace(level.getBlockState(bed)))
+            return new Result(false, "Это не изголовье кровати");
+        resident.getBrain().setMemory(MemoryModuleType.HOME,
+                GlobalPos.of(level.dimension(), bed.immutable()));
+        saveCoordinates(worker, bed);
+        return new Result(true, "Кровать занята: " + bed.toShortString());
+    }
+
+    /** The resident gives the bed back to the world. */
+    public static void forgetBed(KingdomNpcData.Worker worker, Villager resident) {
+        if (resident != null) resident.getBrain().eraseMemory(MemoryModuleType.HOME);
+        if (worker != null) {
+            worker.hasHome = false;
+            worker.homeX = 0;
+            worker.homeY = 0;
+            worker.homeZ = 0;
+        }
     }
 
     static boolean syncExistingHome(KingdomNpcData.Worker worker, Optional<GlobalPos> home,

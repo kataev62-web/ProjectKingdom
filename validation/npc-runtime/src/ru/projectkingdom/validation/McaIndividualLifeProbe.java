@@ -84,14 +84,7 @@ public final class McaIndividualLifeProbe {
                 require(!KingdomMcaShiftArbiter.onShift(day.getUUID()), "fatigue REST owns no lease");
                 require(KingdomResidentRestController.requiresRestControl(day), "native fatigue REST is held without movement lease");
                 if (net.minecraftforge.fml.ModList.get().isLoaded("townstead")) {
-                    ClassLoader loader = day.getClass().getClassLoader();
-                    Class<?> mca = Class.forName("forge.net.conczin.mca.entity.VillagerEntityMCA",false,loader);
-                    var dispatcher = Class.forName("com.aetherianartificer.townstead.tick.VillagerServerTickDispatcher",true,loader)
-                        .getMethod("tick",mca);
-                    long before = ru.projectkingdom.npc.compat.TownsteadNpcCompatibility.deferredTicks();
-                    dispatcher.invoke(null,day);
-                    require(ru.projectkingdom.npc.compat.TownsteadNpcCompatibility.deferredTicks() == before + 1,
-                        "actual Townstead dispatcher yields native fatigue REST without Kingdom movement lease");
+                    McaLeaseProbe.assertSelectiveGate(day, true);
                 }
                 require(day.getBrain().getSchedule() == daySchedule, "fatigue does not replace schedule");
                 pass("real MCA Residency bed registered; critical daytime fatigue releases work lease");
@@ -109,7 +102,7 @@ public final class McaIndividualLifeProbe {
                     require(worker.fatigueRestRequired, "fatigue hysteresis remains latched");
                     if (ticks - phaseTick == 600) pass("rest progress status="
                             + KingdomResidentRestController.status(day.getUUID()) + " energy=" + worker.energy
-                            + " actualSleepingTicks=" + sleepingTicks);
+                            + " actualSleepingTicks=" + sleepingTicks+" xyz="+day.position()+" activities="+day.getBrain().getActiveActivities()+" path="+day.getNavigation().getPath());
                     return;
                 }
                 require(sleepingTicks >= 100 && recoveredWhileSleeping, "observed real sleeping and energy gain");

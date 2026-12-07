@@ -66,7 +66,10 @@ public final class KingdomNpcMod {
         KingdomConstructionRegistry.register();
         KingdomAdministrationRegistry.register();
         KingdomSettlementRegistry.register();
+        ru.projectkingdom.housing.KingdomHousingRegistry.register();
+        ru.projectkingdom.trade.KingdomMarketRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
+        ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomNetwork.register();
         new KingdomFemaleOutfitSync();
         MinecraftForge.EVENT_BUS.register(new KingdomBookGuardian());
@@ -157,6 +160,7 @@ public final class KingdomNpcMod {
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public void onOwnedLivestockDrops(net.minecraftforge.event.entity.living.LivingDropsEvent event){
         KingdomTfcButcheryWork.onRealDrops(event);
+        KingdomProfessionWork.onRealDrops(event);
     }
 
     @SubscribeEvent public void chooseFarmCorner(PlayerInteractEvent.RightClickBlock event) {
@@ -402,6 +406,24 @@ public final class KingdomNpcMod {
 
     private static KingdomNpcData.Worker find(CommandSourceStack source, int id) {
         return KingdomNpcData.get(source.getServer()).workers.get(id);
+    }
+
+    /** Where the resident stands right now, "не загружен" when its chunk is not loaded. */
+    private static String position(CommandSourceStack source, KingdomNpcData.Worker worker) {
+        for (ServerLevel level : source.getServer().getAllLevels()) {
+            if (!worker.dimension.equals(level.dimension().location().toString())) continue;
+            var entity = level.getEntity(worker.entityId);
+            if (entity == null) continue;
+            var at = entity.blockPosition();
+            return level.dimension().location().toString() + " " + at.getX() + ", " + at.getY() + ", " + at.getZ();
+        }
+        return "не загружен";
+    }
+
+    /** The place of a bound warehouse of the resident. */
+    private static String warehouse(KingdomNpcData.Worker w, boolean bound, int x, int y, int z) {
+        if (!bound) return "не назначен";
+        return w.dimension + " " + x + ", " + y + ", " + z;
     }
 
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -875,14 +897,18 @@ public final class KingdomNpcMod {
         root.then(Commands.literal("stock").then(Commands.argument("id",IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if (w==null){reply(src,"NPC not found");return 0;}
-            reply(src,"#"+w.id+" virtual stock="+w.produced+", workdays="+w.workUnits+", XP="+w.skillXp);
+            reply(src,"#"+w.id+" virtual stock="+w.produced+", workdays="+w.workUnits+", XP="+w.skillXp
+                +" | склад сырья: "+warehouse(w,w.hasSource,w.sourceX,w.sourceY,w.sourceZ)
+                +" | склад продукции: "+warehouse(w,w.hasDestination,w.destX,w.destY,w.destZ)
+                +" | станция: "+warehouse(w,w.hasWorkstation,w.workX,w.workY,w.workZ));
             return 1;
         })));
         root.then(Commands.literal("needs").then(Commands.argument("id", IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if(w==null){reply(src,"NPC not found");return 0;}
             reply(src,"#"+w.id+" hunger="+w.hunger+" energy="+w.energy+" morale="+w.morale+" safety="+w.safety
-                +" housing="+w.hasHome+" settlement="+w.settlement+" family="+w.familyName);
+                +" housing="+w.hasHome+" settlement="+w.settlement+" family="+w.familyName
+                +" | позиция: "+position(src,w));
             return 1;
         })));
         root.then(Commands.literal("settlement").then(Commands.argument("id", IntegerArgumentType.integer(1))
@@ -905,14 +931,18 @@ public final class KingdomNpcMod {
                 var src=ctx.getSource();var p=player(src);var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
                 if(w==null){reply(src,"NPC missing");return 0;}
                 int amount=IntegerArgumentType.getInteger(ctx,"amount");
-                if(p.getInventory().countItem(Items.BREAD)<amount){reply(src,"Not enough bread");return 0;}
-                int remaining=amount;
-                for(int slot=0;slot<p.getInventory().getContainerSize()&&remaining>0;slot++){
-                    ItemStack stack=p.getInventory().getItem(slot);
-                    if(stack.is(Items.BREAD)){int take=Math.min(remaining,stack.getCount());stack.shrink(take);remaining-=take;}
+                var entity=p.serverLevel().getEntity(w.entityId);
+                if(!(entity instanceof Villager npc)||!npc.isAlive()||npc.distanceToSqr(p)>64){reply(src,"Подойди к жителю.");return 0;}
+                var held=p.getMainHandItem();
+                if(held.getCount()<amount||KingdomNpcNutrition.inspect(held)==null){reply(src,"Держи в руке нужное количество пригодной еды.");return 0;}
+                for(int n=0;n<amount;n++) {
+                    var actual=held.split(1);
+                    if(!KingdomNpcNutrition.eatPhysical(npc,w,actual)){
+                        held.grow(actual.getCount());p.getInventory().setChanged();reply(src,"Житель пока не может принять эту еду.");return 0;
+                    }
                 }
-                w.hunger=NpcLife.feed(w.hunger,amount);
-                KingdomNpcData.get(src.getServer()).setDirty();reply(src,"Fed NPC #"+w.id+" hunger="+w.hunger);return 1;
+                p.getInventory().setChanged();KingdomNpcData.get(src.getServer()).setDirty();
+                reply(src,"Житель накормлен настоящей едой. Сытость: "+w.hunger+"/100.");return 1;
             }))));
         root.then(Commands.literal("list").executes(ctx -> {
             var src = ctx.getSource();
@@ -1244,6 +1274,23 @@ public final class KingdomNpcMod {
 
     }
 
+    /** Register the existing native entity, never create a second villager. */
+    public static KingdomNpcData.Worker enrollResident(ServerPlayer player,Villager npc) {
+        if(player==null||npc==null||!npc.isAlive()||npc.level()!=player.level()
+                ||npc.distanceToSqr(player)>64||!player.hasLineOfSight(npc))return null;
+        var db=KingdomNpcData.get(player.getServer());
+        for(var worker:db.all())if(worker.entityId.equals(npc.getUUID()))return worker;
+        if(db.workers.size()>=MAX_NPCS)return null;
+        var worker=db.add(npc.getUUID(),npc.getName().getString(),player.level().dimension().location().toString(),
+                player.serverLevel().getDayTime()/TICKS_PER_DAY);
+        worker.originMod=KingdomMcaAdapter.isResident(npc)?"mca":"minecraft";
+        worker.ageYears=npc.isBaby()?10:25;
+        npc.setPersistenceRequired();
+        KingdomResidentSafety.recordSafe(worker,npc.blockPosition(),db);
+        KingdomResidentSafety.assignLocalCitizen(player.getServer(),player.serverLevel(),npc,worker,db);
+        db.setDirty();return worker;
+    }
+
     public static void openNpcMenu(ServerPlayer player, int npcId) {
         openNpcMenu(player,npcId,false);
     }
@@ -1260,18 +1307,7 @@ public final class KingdomNpcMod {
     }
 
     private static VillagerProfession profession(String job) {
-        return switch (job) {
-            case "farmer" -> VillagerProfession.FARMER;
-            case "smith" -> VillagerProfession.TOOLSMITH;
-            case "miner" -> VillagerProfession.MASON;
-            case "lumberjack" -> VillagerProfession.FLETCHER;
-            case "merchant" -> VillagerProfession.CARTOGRAPHER;
-            case "guard" -> VillagerProfession.ARMORER;
-            case "builder" -> VillagerProfession.MASON;
-            case "warehouse" -> VillagerProfession.CLERIC;
-            case "courier" -> VillagerProfession.LEATHERWORKER;
-            default -> VillagerProfession.NONE;
-        };
+        return ru.projectkingdom.npc.compat.KingdomMcaEmployment.profession(job);
     }
 
     /** A real death or explicit removal retires the identity. Unloading a chunk does not. */
@@ -1318,6 +1354,11 @@ public final class KingdomNpcMod {
                 var entity = level.getEntity(worker.entityId);
                 if (!(entity instanceof Villager resident) || !resident.isAlive()
                         || !KingdomMcaAdapter.isResident(resident)) continue;
+                ru.projectkingdom.npc.compat.KingdomMcaEmployment.synchronize(resident,worker);
+                var fullness=ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(resident);
+                if(fullness.isPresent() && worker.hunger!=fullness.getAsInt()) {
+                    worker.hunger=fullness.getAsInt();residents.setDirty();
+                }
                 var nativeState = KingdomMcaSchedule.inspect(resident, resident.getBrain().getSchedule());
                 if (KingdomResidentRestController.refresh(server, level, resident, worker,
                         nativeState.controlsAvailable() && !nativeState.manualOverride()
@@ -1333,6 +1374,7 @@ public final class KingdomNpcMod {
                             && KingdomNpcDuty.autonomousOrder(worker.order));
                 if (shift) {
                     KingdomMcaShiftArbiter.hold(resident);
+                    if("miner".equals(worker.job))KingdomActionEngine.maintainClimb(resident);
                     if (mode == KingdomResidentSchedule.Mode.EVACUATING) {
                         KingdomResidentRestController.evacuate(level, resident);
                         // A finished/blocked exit becomes native REST in this same
@@ -1429,7 +1471,8 @@ public final class KingdomNpcMod {
                 | KingdomTfcTanneryWork.tick(level,resident,w)
                 | KingdomTfcPotWork.tick(level,resident,w)
                 | KingdomTfcGrillWork.tick(level,resident,w)
-                | KingdomLivestockWork.tick(level,resident,w);
+                | KingdomLivestockWork.tick(level,resident,w)
+                | KingdomProfessionWork.tick(level,resident,w);
             if(w.skillXp>previousXp && development.skillsOf(w.entityId).getOrDefault(skillName,
                     new KingdomResidentDevelopment.Skill(skillName,0,0)).xp()==priorSkill)
                 development.award(w.entityId,skillName,Math.min(10,w.skillXp-previousXp));
@@ -1460,7 +1503,11 @@ public final class KingdomNpcMod {
         if (event.phase != TickEvent.Phase.END) return;
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
+        KingdomMinerVisuals.expire(server);
         KingdomResidentAutonomy.tick(server);
+        // A resident without a home takes a free place of a house of his
+        // settlement, otherwise he asks the tavern of the settlement.
+        ru.projectkingdom.housing.KingdomHousingAutonomy.tick(server);
         // Payroll debt is accrued and collected by the worker at the treasury, never auto-paid.
         // Physical AI decisions are refreshed each tick, independently of the economy.
         // Vanilla villager goals otherwise re-start navigation immediately after STOP.
@@ -1563,7 +1610,8 @@ public final class KingdomNpcMod {
                     // A resident in the middle of a physical action continues
                     // on every tick; a new action starts when its cadence is due.
                     boolean engaged=engagedBefore.contains(w.entityId);
-                    if(!engaged&&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
+                    if(!engaged&&!"miner".equals(w.job)&&!"lumberjack".equals(w.job)
+                            &&server.getTickCount()%KingdomLivingWorldService.workInterval(server,w)!=0)continue;
                     if(server.getTickCount()%1200==0)KingdomMcaSettlementBridge.synchronize(server,resident,w);
                     if(physicalWork(server,level,resident,w,true)) {
                         executed=true;
@@ -1653,7 +1701,11 @@ public final class KingdomNpcMod {
             if (NpcIdentity.advance(w,day)) changed=true;
             long lifeDays = NpcSimulation.elapsed(day,w.lastLifeDay);
             if(lifeDays>0){
-                w.hunger=NpcLife.stepHunger(w.hunger,lifeDays);
+                boolean nativeHunger=false;
+                for(var hungerLevel:server.getAllLevels())
+                    if(hungerLevel.getEntity(w.entityId) instanceof Villager hungerNpc
+                        && ru.projectkingdom.npc.compat.KingdomTownsteadNutrition.hunger(hungerNpc).isPresent())nativeHunger=true;
+                if(!nativeHunger)w.hunger=NpcLife.stepHunger(w.hunger,lifeDays);
                 boolean working=KingdomNpcWorkday.expendsEnergy(w.order,goal);
                 boolean mcaResident = false;
                 for (var lifeLevel : server.getAllLevels()) {
@@ -1779,28 +1831,38 @@ public final class KingdomNpcMod {
                             BlockPos site = KingdomNpcWorkday.site(server, level, w);
                             if (site != null) {
                                 var kind = KingdomNpcDuty.kind(w.job);
-                                // Builders, gatherers and workshops already have local movement.
-                                double handoff = switch (kind) {
-                                    case CONSTRUCTION -> 48.0 * 48.0;
-                                    // Workshop can visit its payroll counter up to 32 blocks
-                                    // from the station; do not fight its own pathfinding.
-                                    case WORKSHOP -> 40.0 * 40.0;
-                                    // Farmer decides which of multiple assigned plots needs attention.
-                                    // Generic commute must not override crop/warehouse navigation.
-                                    case FIELD -> ("lumberjack".equals(w.job) || "miner".equals(w.job))
-                                        ? Double.MAX_VALUE // Local forest/mine executor owns travel and depot routes.
-                                        : ("farmer".equals(w.job) || "breeder".equals(w.job))
-                                            ? 40.0 * 40.0 : 10.0 * 10.0;
-                                    case DELIVERY -> 10.0 * 10.0;
-                                    case SERVICE -> 4.0;
-                                    default -> 4.0;
-                                };
-                                if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
-                                        site.getZ() + 0.5) > handoff)
-                                    npc.getNavigation().moveTo(site.getX() + 0.5,
-                                        site.getY(), site.getZ() + 0.5, 0.8);
-                                else if (kind == KingdomNpcDuty.Kind.SERVICE)
-                                    npc.getNavigation().stop();
+                                if (kind == KingdomNpcDuty.Kind.SERVICE) {
+                                    // A service professional owns the exact place of his
+                                    // work: the guard holds the post, the merchant stands
+                                    // at the market, the keeper of the warehouse stands
+                                    // at his chest. The route may bring him to the
+                                    // enterprise, but it must never cancel the movement
+                                    // of the profession itself.
+                                    if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
+                                            site.getZ() + 0.5) > 16.0 * 16.0)
+                                        npc.getNavigation().moveTo(site.getX() + 0.5,
+                                            site.getY(), site.getZ() + 0.5, 0.8);
+                                } else {
+                                    // Builders, gatherers and workshops already have local movement.
+                                    double handoff = switch (kind) {
+                                        case CONSTRUCTION -> 48.0 * 48.0;
+                                        // Workshop can visit its payroll counter up to 32 blocks
+                                        // from the station; do not fight its own pathfinding.
+                                        case WORKSHOP -> 40.0 * 40.0;
+                                        // Farmer decides which of multiple assigned plots needs attention.
+                                        // Generic commute must not override crop/warehouse navigation.
+                                        case FIELD -> ("lumberjack".equals(w.job) || "miner".equals(w.job))
+                                            ? Double.MAX_VALUE // Local forest/mine executor owns travel and depot routes.
+                                            : ("farmer".equals(w.job) || "breeder".equals(w.job))
+                                                ? 40.0 * 40.0 : 10.0 * 10.0;
+                                        case DELIVERY -> 10.0 * 10.0;
+                                        default -> 4.0;
+                                    };
+                                    if (npc.distanceToSqr(site.getX() + 0.5, site.getY(),
+                                            site.getZ() + 0.5) > handoff)
+                                        npc.getNavigation().moveTo(site.getX() + 0.5,
+                                            site.getY(), site.getZ() + 0.5, 0.8);
+                                }
                             }
                         }
                     } else if ("follow".equals(w.order) && w.employer != null) {

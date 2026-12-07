@@ -409,10 +409,14 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
                         line(g,"Статус: "+menu.rankTitle(),58,123,INK);
                         line(g,font.plainSubstrByWidth(menu.growthSummary(),271),58,141,MUTED);
                         line(g,font.plainSubstrByWidth(menu.growthRequirements(),271),58,159,MUTED);
+                        // The unified summary of the settlement: population, plots, buildings, enterprises.
+                        String[] settlement=menu.settlementSummary().split(" \\| ");
+                        for(int i=0;i<settlement.length&&i<2;i++)
+                            line(g,font.plainSubstrByWidth(settlement[i],271),58,177+i*14,MUTED);
                     }else line(g,"Состояние: активно",58,126,MUTED);
                 }
                 if(menu.kind()==AdministrativeKind.TOWN_HALL&&!menu.manager())
-                    line(g,"Вкладка «Граждане» — вступление в город",58,181,MUTED);
+                    line(g,"Вкладка «Граждане» — вступление в город",58,205,MUTED);
             }
             case CITIZENS->{
                 if(menu.kind()==AdministrativeKind.TOWN_HALL&&!menu.manager()){

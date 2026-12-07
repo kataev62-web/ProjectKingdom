@@ -44,6 +44,19 @@ public final class KingdomResidentDevelopment extends SavedData {
         }
     }
 
+    /**
+     * One step of the business cycle of a resident.
+     *
+     * <p>The step keeps the real money it used: a rent that was paid, a raw
+     * material that was bought, a wage that was committed. The history is never
+     * rewritten and never invents a coin.
+     */
+    public record VentureStep(long day, String stage, UUID enterprise, long spent) {
+        public VentureStep {
+            Objects.requireNonNull(stage, "stage");
+        }
+    }
+
     /** A personal goal of a resident. */
     public record Goal(UUID resident, String kind, String target, long deadlineDay) {
         public Goal {
@@ -78,6 +91,8 @@ public final class KingdomResidentDevelopment extends SavedData {
     private final List<Inheritance> inheritances = new ArrayList<>();
     /** The purchases of the residents: who bought what and at which price. */
     private final List<String> purchases = new ArrayList<>();
+    /** The business cycle of the residents: the steps of their own enterprises. */
+    private final Map<UUID,List<VentureStep>> ventures = new LinkedHashMap<>();
 
     public static KingdomResidentDevelopment get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -138,6 +153,18 @@ public final class KingdomResidentDevelopment extends SavedData {
         for (int i = 0; i < purchaseList.size(); i++) {
             CompoundTag entry = purchaseList.getCompound(i);
             data.purchases.add(entry.getString("Line"));
+        }
+        ListTag ventureList = root.getList("Ventures", Tag.TAG_COMPOUND);
+        for (int i = 0; i < ventureList.size(); i++) {
+            CompoundTag entry = ventureList.getCompound(i);
+            if (!entry.hasUUID("Resident")) continue;
+            List<VentureStep> steps = data.ventures.computeIfAbsent(entry.getUUID("Resident"), id -> new ArrayList<>());
+            ListTag items = entry.getList("Steps", Tag.TAG_COMPOUND);
+            for (int k = 0; k < items.size(); k++) {
+                CompoundTag step = items.getCompound(k);
+                UUID enterprise = step.hasUUID("Enterprise") ? step.getUUID("Enterprise") : null;
+                steps.add(new VentureStep(step.getLong("Day"), step.getString("Stage"), enterprise, step.getLong("Spent")));
+            }
         }
         return data;
     }
@@ -214,6 +241,23 @@ public final class KingdomResidentDevelopment extends SavedData {
             purchaseList.add(tag);
         }
         root.put("Purchases", purchaseList);
+        ListTag ventureList = new ListTag();
+        for (var entry : ventures.entrySet()) {
+            CompoundTag resident = new CompoundTag();
+            resident.putUUID("Resident", entry.getKey());
+            ListTag steps = new ListTag();
+            for (VentureStep step : entry.getValue()) {
+                CompoundTag tag = new CompoundTag();
+                tag.putLong("Day", step.day());
+                tag.putString("Stage", step.stage());
+                if (step.enterprise() != null) tag.putUUID("Enterprise", step.enterprise());
+                tag.putLong("Spent", step.spent());
+                steps.add(tag);
+            }
+            resident.put("Steps", steps);
+            ventureList.add(resident);
+        }
+        root.put("Ventures", ventureList);
         return root;
     }
 
@@ -259,6 +303,29 @@ public final class KingdomResidentDevelopment extends SavedData {
         if (job == null || job.isBlank()) throw new IllegalArgumentException("the job is not usable");
         CareerStep step = new CareerStep(day, job, enterprise);
         careers.computeIfAbsent(resident, id -> new ArrayList<>()).add(step);
+        setDirty();
+        return step;
+    }
+
+    // --- business cycle ------------------------------------------------------
+
+    /** The business cycle of a resident. The history is never rewritten. */
+    public List<VentureStep> ventureOf(UUID resident) {
+        return List.copyOf(ventures.getOrDefault(resident, List.of()));
+    }
+
+    /**
+     * Records a step of the business cycle of a resident.
+     *
+     * <p>The step keeps the real money it used. A step without money is still a
+     * step, but it never claims that a coin was spent.
+     */
+    public VentureStep recordVentureStep(UUID resident, long day, String stage, UUID enterprise, long spent) {
+        Objects.requireNonNull(resident, "resident");
+        if (stage == null || stage.isBlank()) throw new IllegalArgumentException("the stage is not usable");
+        if (spent < 0) throw new IllegalArgumentException("the spent money is not usable");
+        VentureStep step = new VentureStep(day, stage, enterprise, spent);
+        ventures.computeIfAbsent(resident, id -> new ArrayList<>()).add(step);
         setDirty();
         return step;
     }

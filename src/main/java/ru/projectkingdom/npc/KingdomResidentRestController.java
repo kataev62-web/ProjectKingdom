@@ -142,6 +142,18 @@ public final class KingdomResidentRestController {
         return state != null && state.exit != null;
     }
 
+    /**
+     * Whether the resident may leave the rest of the Kingdom for its work.
+     *
+     * <p>The resident is awake, it is not tired any more and it is not in
+     * danger: the work of the Kingdom may own it again.
+     */
+    public static boolean mayResumeWork(Villager resident, KingdomNpcData.Worker worker) {
+        return resident != null && worker != null && !resident.isSleeping()
+                && !requiresRest(worker) && !evacuating(resident.getUUID())
+                && !physicalDanger(resident);
+    }
+
     /** Call only while the arbiter has granted the distinct evacuation lease. */
     public static void evacuate(ServerLevel level, Villager resident) {
         State state = STATES.get(resident.getUUID());
@@ -150,7 +162,9 @@ public final class KingdomResidentRestController {
             finishExit(resident, state, Status.EXIT_BLOCKED);
             return;
         }
-        var outcome = KingdomActionEngine.navigate(level, resident, state.exit, 0.75);
+        var worker=KingdomNpcData.get(level.getServer()).all().stream()
+            .filter(w->resident.getUUID().equals(w.entityId)).findFirst().orElse(null);
+        var outcome = KingdomActionEngine.navigateMine(level, resident, worker, state.exit, 0.75);
         if (outcome.done()) finishExit(resident, state, Status.SEEKING_BED);
         else if (outcome.failed()) finishExit(resident, state, Status.EXIT_BLOCKED);
     }

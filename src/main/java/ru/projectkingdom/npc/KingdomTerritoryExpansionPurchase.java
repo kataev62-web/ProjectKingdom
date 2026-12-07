@@ -122,9 +122,7 @@ public final class KingdomTerritoryExpansionPurchase {
         // The civic record is authoritative; the legacy ownership mirror is
         // repaired afterwards and never charged twice.
         for (var cell : candidates) {
-            var pos = new net.minecraft.core.BlockPos(cell.x() << 4, 64, cell.z() << 4);
             territory.claimByChunk(cell.dimension(), cell.x(), cell.z(), town.mayor());
-            territory.claim(server.overworld(), pos, town.mayor());
         }
         // The border of the state follows the city.
         var states = KingdomStateData.get(server);

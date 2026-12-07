@@ -79,6 +79,7 @@ public final class KingdomLandSignMenu extends ChestMenu {
     }
 
     private void redraw() {
+        KingdomLandSignHandler.refreshSign(viewer,binding);
         grid.clearContent();
         var civics = KingdomCivicsData.get(viewer.getServer());
         var plot = civics.plot(binding.dimension(), binding.chunkX(), binding.chunkZ());
@@ -87,18 +88,19 @@ public final class KingdomLandSignMenu extends ChestMenu {
         UUID owner = civics.plotOwner(binding.dimension(), binding.chunkX(), binding.chunkZ());
         boolean isOwner = viewer.getUUID().equals(owner);
         long price = PRICE_CHOICES[priceIndex];
+        var reservation=civics.leaseReservation(binding.dimension(),binding.chunkX(),binding.chunkZ(),System.currentTimeMillis());
 
         item(4, Items.MAP, "Участок: чанк " + binding.chunkX() + ", " + binding.chunkZ());
         item(3, Items.PAPER, "Границы: X " + binding.minBlockX() + "…" + binding.maxBlockX()
                 + ", Z " + binding.minBlockZ() + "…" + binding.maxBlockZ());
         item(5, Items.PAPER, "Площадь: " + binding.area() + " м² (16×16 блоков)");
-        item(10, Items.LEATHER, "Цена аренды: " + price + " медных");
+        item(10, Items.LEATHER, "Цена аренды: " + (offer!=null?offer.priceCopper():contract!=null?contract.paidCopper():price) + " медных");
         item(12, Items.HOPPER, "Следующая цена: " + PRICE_CHOICES[(priceIndex + 1) % PRICE_CHOICES.length]);
         if (isOwner && offer == null && contract == null) {
             item(19, Items.OAK_SIGN, "Предложить участок в аренду за " + price + " медных");
         }
         if (offer != null) {
-            item(20, Items.OAK_SIGN, "Принять аренду за " + offer.priceCopper() + " медных (оплата в банке)");
+            item(20, Items.OAK_SIGN, "Зарезервировать за " + offer.priceCopper() + " медных (оплата в банке)");
         }
         boolean tenant = contract != null && viewer.getUUID().equals(contract.tenant());
         if (contract != null && (tenant || viewer.getUUID().equals(contract.landlord()))) {
@@ -113,6 +115,7 @@ public final class KingdomLandSignMenu extends ChestMenu {
             item(14, Items.PAPER, Component.translatable("screen.kingdomnpc.land.debt", debt.copper()));
         String status = plot == null ? "Участок не принадлежит городу"
                 : contract != null ? "Сдан в аренду: " + KingdomIdentityNames.name(viewer.getServer(), contract.tenant())
+                : reservation != null ? "Зарезервирован до оплаты: "+KingdomIdentityNames.name(viewer.getServer(),reservation.tenant())
                 : offer != null ? "Есть предложение аренды за " + offer.priceCopper() + " медных"
                 : "Свободен";
         item(15, Items.BOOK, "Статус: " + status);
@@ -164,6 +167,13 @@ public final class KingdomLandSignMenu extends ChestMenu {
         }
         if (slot == 20 || slot == 21) {
             boolean renewal = slot == 21;
+            if(!renewal){
+                boolean reserved=civics.reserveLease(server.getUUID(),binding.dimension(),binding.chunkX(),binding.chunkZ(),System.currentTimeMillis());
+                server.sendSystemMessage(Component.literal(reserved
+                        ? "[Земля] Участок "+binding.label()+" зарезервирован на сутки. Оплатите аренду в разделе банка «Аренда»."
+                        : "[Земля] Участок занят или зарезервирован другим арендатором."));
+                redraw();return;
+            }
             var bank = KingdomBankData.get(server.getServer());
             if (!bank.atBranch(server)) {
                 server.sendSystemMessage(Component.literal("[Земля] Оплата аренды проходит через городской банк. "

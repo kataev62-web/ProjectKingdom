@@ -192,6 +192,14 @@ public final class KingdomPhysicalCash {
         apply(vault,plan);
         return true;
     }
+    /** Administrative deposit of real coins into a company till: the coins of the owner. */
+    public static boolean depositCoins(Container vault,long amount){
+        if(vault==null)return false;
+        List<ItemStack> plan=planDeposit(vault,amount);
+        if(plan==null)return false;
+        apply(vault,plan);
+        return true;
+    }
     /** Verify space before removing funds from a player's real wallet. */
     public static boolean deposit(ServerPlayer payer,Container vault,long amount){
         if(payer==null||KingdomCurrency.balance(payer)<amount)return false;

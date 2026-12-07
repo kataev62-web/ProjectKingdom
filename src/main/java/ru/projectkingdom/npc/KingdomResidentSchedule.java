@@ -68,6 +68,17 @@ public final class KingdomResidentSchedule {
     }
 
     /**
+     * Whether the resident leaves the rest of the Kingdom for its work.
+     *
+     * <p>The rest of the Kingdom ends when the resident wakes up and is no
+     * longer tired. The contract and the working place stay untouched: only
+     * the ownership of the resident changes.
+     */
+    public static boolean resumesWork(Mode previous, Mode current) {
+        return previous == Mode.KINGDOM_REST && current == Mode.KINGDOM_WORK;
+    }
+
+    /**
      * Whether the resident may work right now.
      *
      * <p>Every production executor asks this question first: during the rest
