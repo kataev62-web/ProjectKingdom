@@ -53,7 +53,7 @@ public final class KingdomLifeCommands {
         player.sendSystemMessage(Component.literal("[Мир духов] Начался бесплатный путь. Возвращение произойдёт через 3 игровых дня у прежнего тела.")); return 1;
     }
     private static int inherit(ServerPlayer heir, String rawUuid) {
-        UUID deceased = parse(rawUuid);
+        UUID deceased = resolvePlayer(heir, rawUuid);
         boolean transferred = deceased != null && KingdomLifeService.inheritEstate(heir.getServer(), deceased, heir.getUUID());
         heir.sendSystemMessage(Component.literal(transferred
                 ? "[Наследство] Переданы предприятия, личные банковские требования и частные имущественные права. Государственные должности не переходят по наследству."
@@ -61,8 +61,14 @@ public final class KingdomLifeCommands {
         return transferred ? 1 : 0;
     }
     private static int resurrect(ServerPlayer payer, String rawUuid) {
-        UUID ghost = parse(rawUuid);
+        UUID ghost = resolvePlayer(payer, rawUuid);
         return ghost != null && KingdomLifeService.resurrectAtTemple(payer, ghost) ? 1 : 0;
+    }
+    private static UUID resolvePlayer(ServerPlayer actor, String raw) {
+        UUID parsed = parse(raw);
+        if (parsed != null) return parsed;
+        ServerPlayer online = actor.getServer().getPlayerList().getPlayerByName(raw);
+        return online == null ? null : online.getUUID();
     }
     private static UUID parse(String raw) {
         try { return UUID.fromString(raw); } catch (IllegalArgumentException ex) { return null; }

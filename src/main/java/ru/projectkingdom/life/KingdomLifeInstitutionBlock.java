@@ -54,7 +54,8 @@ public final class KingdomLifeInstitutionBlock extends Block implements EntityBl
         if (actor.isShiftKeyDown() && kind != KingdomLifeRegistry.Kind.TEMPLE) {
             LivingEntity patient = facility.nearestInjuredVillager(actor, 6);
             if (facility.owner() != null && facility.owner().equals(actor.getUUID()) && patient == null) {
-                if (!facility.withdrawOwnerCash(actor)) actor.sendSystemMessage(Component.literal("[Лечебница] В кассе нет доступных монет для выдачи."));
+                if (actor.getHealth() < actor.getMaxHealth()) facility.treat(actor, actor);
+                else if (!facility.withdrawOwnerCash(actor)) actor.sendSystemMessage(Component.literal("[Лечебница] В кассе нет доступных монет для выдачи."));
             } else if (patient == null) actor.sendSystemMessage(Component.literal("[Лечебница] Рядом нет раненого жителя."));
             else facility.treat(actor, patient);
             return InteractionResult.CONSUME;
