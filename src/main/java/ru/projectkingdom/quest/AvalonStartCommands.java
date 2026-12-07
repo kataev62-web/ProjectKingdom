@@ -61,6 +61,7 @@ public final class AvalonStartCommands {
             var s=c.getSource().getServer();var id=UuidArgument.getUuid(c,"enterprise");var firms=KingdomEnterpriseData.get(s);
             var firm=firms.find(id);var core=firms.core(id);var resource=ResourceLocationArgument.getId(c,"item");
             if(firm==null||core==null||!core.active()||resource==null||!net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(resource)
+                    ||net.minecraft.core.registries.BuiltInRegistries.ITEM.get(resource)==net.minecraft.world.item.Items.AIR
                     ||ru.projectkingdom.npc.KingdomCurrency.value(new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(resource)))>0)
                 return reply(c.getSource(),false,"Нужны действующее предприятие и реальный товар (не монеты).");
             AvalonStartData.Work work;

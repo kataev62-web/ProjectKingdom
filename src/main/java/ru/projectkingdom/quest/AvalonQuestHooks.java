@@ -26,6 +26,7 @@ public final class AvalonQuestHooks {
     }
     /** Вызывать после подтверждения права, реального действия и, для WAGE_PAID, расчёта. */
     public static boolean recordVerified(ServerPlayer player, Fact fact) {
+        if(player.isCreative()||player.isSpectator())return false;
         return AvalonQuestData.get(server(player)).record(player.getUUID(), Objects.requireNonNull(fact).name());
     }
     /**
@@ -37,7 +38,9 @@ public final class AvalonQuestHooks {
     public static boolean recordVerified(MinecraftServer server, UUID player, Fact fact) {
         if (server == null || player == null || fact == null || !server.isSameThread()) return false;
         // A previously logged-in player may receive a real delivery or appointment offline.
-        if (server.getPlayerList().getPlayer(player)==null&&!AvalonStartData.get(server).known(player))return false;
+        var online=server.getPlayerList().getPlayer(player);
+        if(online!=null&&(online.isCreative()||online.isSpectator()))return false;
+        if(online==null&&!AvalonStartData.get(server).known(player))return false;
         return AvalonQuestData.get(server).record(player, fact.name());
     }
     public static boolean has(ServerPlayer player,Fact fact){return AvalonQuestData.get(server(player)).has(player.getUUID(),fact.name());}

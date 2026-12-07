@@ -58,10 +58,11 @@ public final class AvalonQuestCatalog {
     }
     public static Quest find(String id) { return BY_ID.get(id); }
     public static String hint(String id){return switch(id){
-        case "arrival","rest","meal","board","job","work","wage","smith","pottery","bread","mine","farm","herd","wood","patrol","port"->"Книга → Задания → Помощь и работа. Подойдите к нужной стойке.";
+        case "wage"->"Нужен кошелёк: 7 кожи и нить. Сдайте оплачиваемый подряд.";
+        case "arrival","rest","meal","board","job","work","smith","pottery","bread","mine","farm","herd","wood","patrol","port"->"Книга → Задания → Авалон. Подойдите к стойке.";
         case "tour"->"Откройте ратушу, банк и городской рынок Авалона.";
         case "bank"->"Откройте банк и внесите монеты из кошелька.";
-        case "wallet"->"ПКМ по собственному кошельку.";
+        case "wallet"->"Сшейте кошелёк из 7 кожи и нити; откройте ПКМ.";
         case "housing","land"->"Стойка таверны, меню недвижимости или карта земли.";
         case "enterprise","hire","payroll","expand"->"Откройте действующее ядро предприятия.";
         case "status","settlement","civil","military","tribute"->"Книга → Государство; ратуша или банк.";

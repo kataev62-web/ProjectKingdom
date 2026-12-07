@@ -150,6 +150,9 @@ public final class AvalonStartService {
         AvalonQuestHooks.recordVerified(p,EMPLOYED);
         return "Подряд заключён. Доставьте указанное количество в кассу предприятия, затем получите оплату.";
     }
+    @SubscribeEvent public void logout(PlayerEvent.PlayerLoggedOutEvent e){
+        if(e.getEntity() instanceof ServerPlayer p&&p.getServer()!=null)AvalonSeaData.get(p.getServer()).sample(p.getUUID(),null,null);
+    }
     @SubscribeEvent public void tick(TickEvent.PlayerTickEvent e){
         if(e.phase!=TickEvent.Phase.END||!(e.player instanceof ServerPlayer p)||!live(p))return;
         if(p.tickCount%20==0)AvalonSeaDelivery.tick(p);

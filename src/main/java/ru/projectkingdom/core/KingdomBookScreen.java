@@ -161,7 +161,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
                     var quest = visibleQuests().get(selectedQuest);
                     label(graphics, tr(quest.completed() ? "completed" : quest.locked() ? "locked" : "available"), page.x() + 10, y + 36);
                     wrapped(graphics, quest.title() + ": " + quest.objective(), page, y + 48);
-                    if(!quest.hint().isBlank())wrapped(graphics, quest.hint(), page, y + 100);
+                    if(!quest.hint().isBlank())wrapped(graphics, quest.hint(), page, y + 80);
                 } else {
                     wrapped(graphics, tr("empty"), page, y + 36);
                 }
@@ -223,7 +223,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
             graphics.drawString(font, KingdomFonts.readable(title), page.x() + 10, line, color, false);
         }
         centerText(graphics, tr("page", questPage + 1, QuestJournalPages.pageCount(quests.size())),
-                page.x() + page.width() / 2, page.bottom() - 24, INK);
+                page.x() + page.width() / 2, page.bottom() - 44, INK);
     }
 
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
