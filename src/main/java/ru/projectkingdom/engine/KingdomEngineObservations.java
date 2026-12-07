@@ -220,6 +220,8 @@ public final class KingdomEngineObservations {
                     .build());
         }
         for (KingdomCivicsData.Nation nation : civics.nations()) {
+            // The new state treasury aliases its capital, already observed above.
+            if (ru.projectkingdom.state.KingdomStateData.get(server).stateById(nation.id()) != null) continue;
             observations.add(Observation.newBuilder()
                     .setMoney(ru.projectkingdom.engine.proto.MoneyObservation.newBuilder()
                             .setAccountId("nation:" + nation.id() + ":treasury")
@@ -296,8 +298,7 @@ public final class KingdomEngineObservations {
                     plots++;
                 }
             }
-            observations.add(Observation.newBuilder()
-                    .setSettlement(ru.projectkingdom.engine.proto.SettlementObservation.newBuilder()
+            var settlement = ru.projectkingdom.engine.proto.SettlementObservation.newBuilder()
                             .setSettlementId(town.id().toString())
                             .setName(town.name())
                             .setKind("village")
@@ -305,9 +306,18 @@ public final class KingdomEngineObservations {
                             .setPopulation(population.getOrDefault(town.id().toString(), 0))
                             .setRankIndex(1)
                             .setPlotCount(plots)
-                            .setPlotCapacity(Math.max(64, plots))
-                            .build())
-                    .build());
+                            .setPlotCapacity(Math.max(64, plots));
+            var states = ru.projectkingdom.state.KingdomStateData.get(server);
+            var state = states.stateById(town.nation());
+            if (state != null && town.id().equals(state.capitalTown())) {
+                settlement.setStateName(state.name()).setStateTaxPerMille(
+                        ru.projectkingdom.state.KingdomStateTaxation.get(server).stateRate(server,state.id()));
+                for (var rel : states.relations(state.id())) {
+                    UUID other = state.id().equals(rel.left()) ? rel.right() : rel.left();
+                    settlement.putStateRelations(other.toString(),rel.relation().name());
+                }
+            }
+            observations.add(Observation.newBuilder().setSettlement(settlement).build());
         }
         return observations;
     }

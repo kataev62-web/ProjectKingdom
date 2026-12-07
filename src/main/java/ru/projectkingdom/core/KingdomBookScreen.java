@@ -29,6 +29,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
 
     private BookModel.Section selected = BookModel.Section.PLAYER;
     private AbstractButton worldAtlasButton;
+    private Button statePanelButton;
     private Button questPrevious, questNext;
     private int questPage, selectedQuest;
 
@@ -75,6 +76,11 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         worldAtlasButton.visible = selected == BookModel.Section.WORLD || selected == BookModel.Section.STATE;
         addRenderableWidget(worldAtlasButton);
         var rightPage = KingdomBookLayout.rightPage();
+        statePanelButton = addRenderableWidget(Button.builder(Component.literal("Управление государством"), b ->
+                KingdomNetwork.CHANNEL.sendToServer(new ru.projectkingdom.state.KingdomStatePanelPacket(menu.containerId,
+                        ru.projectkingdom.state.KingdomStatePanelPacket.Kind.OPEN, ru.projectkingdom.state.KingdomStatePanel.Tab.GOVERNMENT,0,-1,0,0,"")))
+                .bounds(leftPos + rightPage.x() + 10, topPos + rightPage.bottom() - 28, rightPage.width()-20, 20).build());
+        statePanelButton.visible = selected == BookModel.Section.STATE;
         int buttonY = topPos + rightPage.bottom() - 28;
         questPrevious = addRenderableWidget(Button.builder(Component.literal("◀"), button -> changeQuestPage(-1))
                 .bounds(leftPos + rightPage.x() + 10, buttonY, 20, 15).build());
@@ -308,6 +314,7 @@ public final class KingdomBookScreen extends AbstractContainerScreen<KingdomBook
         public void onPress() {
             selected = section;
             updateQuestButtons();
+            if(statePanelButton!=null)statePanelButton.visible=section==BookModel.Section.STATE;
             if (worldAtlasButton != null) worldAtlasButton.visible = section == BookModel.Section.WORLD || section == BookModel.Section.STATE;
         }
 

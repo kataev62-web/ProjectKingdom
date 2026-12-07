@@ -45,7 +45,7 @@ public final class KingdomStateService {
         NO_PERMISSION("Разрешение на эту точку не выдано или истекло."),
         ALREADY_BOUND("Поселение уже закреплено за этим городом."),
         NOT_OURS("Город не входит в это государство."),
-        NO_CAPITAL("У государства нет столицы.");
+        NO_CAPITAL("У государства нет столицы."), AGREEMENT_REQUIRED("Требуется согласие через меню государства.");
 
         private final String message;
         Result(String message) { this.message = message; }
@@ -122,6 +122,7 @@ public final class KingdomStateService {
             if (newRuler.equals(other.ruler()) && !other.id().equals(stateId))
                 return fail(Result.ALREADY_RULER);
         if (!states.transferPower(stateId, newRuler)) return fail(Result.NOT_AUTHORIZED);
+        KingdomCivicsData.get(server).mirrorNation(stateId, state.name(), newRuler);
         return new Outcome(Result.OK, stateId, "Власть государством передана новому правителю.");
     }
 
@@ -175,6 +176,7 @@ public final class KingdomStateService {
         if (player == null) return fail(Result.NOT_AUTHORIZED);
         if (!KingdomGovernanceRights.mayState(actor.getServer(), actor.getUUID(), stateId,
                 KingdomGovernanceRights.Permission.MANAGE_CITIZENSHIP)) return fail(Result.NOT_AUTHORIZED);
+        if (player.equals(states.stateById(stateId).ruler())) return fail(Result.NOT_AUTHORIZED);
         states.revokeCitizenship(stateId, player);
         return new Outcome(Result.OK, stateId, "Гражданство отозвано, должности сняты.");
     }
@@ -188,7 +190,8 @@ public final class KingdomStateService {
         if (states.stateById(stateId) == null) return fail(Result.NO_STATE);
         if (law == null || value == null) return fail(Result.INVALID_VALUE);
         if (!KingdomGovernanceRights.mayState(actor.getServer(), actor.getUUID(), stateId,
-                KingdomGovernanceRights.Permission.SET_LAWS)) return fail(Result.NOT_AUTHORIZED);
+                law == KingdomStateLaws.Law.TAXATION ? KingdomGovernanceRights.Permission.SET_TAXES
+                        : KingdomGovernanceRights.Permission.SET_LAWS)) return fail(Result.NOT_AUTHORIZED);
         if (!states.setLaw(stateId, law, value, System.currentTimeMillis()))
             return fail(Result.INVALID_VALUE);
         return new Outcome(Result.OK, stateId, "Закон «" + law.title() + "» изменён.");
@@ -206,8 +209,9 @@ public final class KingdomStateService {
         if (!KingdomGovernanceRights.mayState(actor.getServer(), actor.getUUID(), stateId,
                 KingdomGovernanceRights.Permission.DIPLOMACY)) return fail(Result.NOT_AUTHORIZED);
         if (states.relationKind(stateId, otherState) == relation) return fail(Result.SAME_RELATION);
-        states.setRelation(stateId, otherState, relation, System.currentTimeMillis());
-        return new Outcome(Result.OK, stateId, "Отношения установлены: " + relation.name() + ".");
+        if (relation != KingdomStateData.Relation.WAR) return fail(Result.AGREEMENT_REQUIRED);
+        String result = KingdomStateGovernment.propose(actor, stateId, otherState, relation, 0, null);
+        return new Outcome("Война объявлена.".equals(result) ? Result.OK : Result.INVALID_VALUE, stateId, result);
     }
 
     // ------------------------------------------------------- поселения
@@ -221,23 +225,9 @@ public final class KingdomStateService {
         if (states.stateById(stateId) == null) return fail(Result.NO_STATE);
         var town = civics.townById(townId);
         if (town == null) return fail(Result.NO_TOWN);
-        if (townId.equals(states.stateById(stateId).capitalTown())) return fail(Result.NOT_AUTHORIZED);
-        if (!KingdomGovernanceRights.mayState(server, actor.getUUID(), stateId,
-                KingdomGovernanceRights.Permission.MANAGE_CITIZENSHIP)) return fail(Result.NOT_AUTHORIZED);
-        if (townId.equals(town.id()) && town.nation() != null && !town.nation().equals(stateId)) {
-            // Changing the affiliation of a city is a decision of its own
-            // mayor and of the state that receives it.
-            if (!actor.getUUID().equals(town.mayor())) return fail(Result.NOT_AUTHORIZED);
-        }
-        civics.mirrorNation(stateId, states.stateById(stateId).name(),
-                states.stateById(stateId).ruler());
-        if (!civics.setNation(townId, stateId)) return fail(Result.ALREADY_BOUND);
-        for (int page = 0; page < 64; page++) {
-            var batch = civics.townPlots(townId, page, 32);
-            if (batch.isEmpty()) break;
-            for (var plot : batch) states.claimBorder(plot.dimension(), plot.x(), plot.z(), stateId);
-            if (batch.size() < 32) break;
-        }
+        if (!actor.getUUID().equals(town.mayor()) || !KingdomGovernanceRights.mayState(server, actor.getUUID(), stateId,
+                KingdomGovernanceRights.Permission.MANAGE_CITIZENSHIP)) return fail(Result.AGREEMENT_REQUIRED);
+        if (!KingdomStateGovernment.transfer(server, townId, null, stateId)) return fail(Result.NOT_AUTHORIZED);
         return new Outcome(Result.OK, stateId, "Город присоединён к государству.");
     }
 
@@ -254,13 +244,7 @@ public final class KingdomStateService {
         if (townId.equals(state.capitalTown())) return fail(Result.NOT_AUTHORIZED);
         if (!actor.getUUID().equals(state.ruler()) && !actor.getUUID().equals(town.mayor()))
             return fail(Result.NOT_AUTHORIZED);
-        civics.setNation(townId, null);
-        for (int page = 0; page < 64; page++) {
-            var batch = civics.townPlots(townId, page, 32);
-            if (batch.isEmpty()) break;
-            for (var plot : batch) states.releaseBorder(plot.dimension(), plot.x(), plot.z(), stateId);
-            if (batch.size() < 32) break;
-        }
+        if (!KingdomStateGovernment.transfer(server, townId, stateId, null)) return fail(Result.NOT_OURS);
         return new Outcome(Result.OK, stateId, "Город вышел из состава государства.");
     }
 
@@ -300,6 +284,7 @@ public final class KingdomStateService {
         if (state == null) return fail(Result.NO_STATE);
         if (!actor.getUUID().equals(state.ruler())) return fail(Result.NOT_AUTHORIZED);
         if (!states.renameState(stateId, name)) return fail(Result.NAME_TAKEN);
+        KingdomCivicsData.get(actor.getServer()).mirrorNation(stateId, states.stateById(stateId).name(), state.ruler());
         return new Outcome(Result.OK, stateId, "Название государства изменено.");
     }
 

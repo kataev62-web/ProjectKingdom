@@ -51,6 +51,7 @@ public final class KingdomGovernanceRights {
         FOUND_STATE("основать государство"),
         TRANSFER_POWER("передавать власть"),
         DIPLOMACY("вести дипломатию"),
+        MANAGE_ARMY("управлять армией"),
         SET_RELATIONS("менять отношения между государствами");
         private final String title;
         Permission(String title) { this.title = title; }
@@ -124,6 +125,7 @@ public final class KingdomGovernanceRights {
             case MANAGE_TREASURY -> states.office(stateId, KingdomStateData.Office.TREASURER);
             case APPOINT_OFFICIALS, MANAGE_CITIZENSHIP ->
                     states.office(stateId, KingdomStateData.Office.CHANCELLOR);
+            case MANAGE_ARMY -> states.office(stateId, KingdomStateData.Office.MINISTER_OF_WAR);
             case DIPLOMACY, SET_RELATIONS -> null;
             default -> null;
         };

@@ -159,6 +159,9 @@ pub fn observation_from_proto(observation: &pb::Observation) -> Option<Observati
                 plot_capacity: settlement.plot_capacity.max(0) as u32,
                 founder_id: non_empty(settlement.founder_id.clone()),
                 mayor_id: non_empty(settlement.mayor_id.clone()),
+                state_name: non_empty(settlement.state_name.clone()),
+                state_tax_per_mille: settlement.state_tax_per_mille.clamp(0, 1000) as u32,
+                state_relations: settlement.state_relations.clone().into_iter().collect(),
             })
         }
         pb::observation::Body::Construction(construction) => {
@@ -286,6 +289,9 @@ pub fn observation_to_proto(observation: &Observation) -> pb::Observation {
                 plot_capacity: settlement.plot_capacity as i32,
                 founder_id: settlement.founder_id.clone().unwrap_or_default(),
                 mayor_id: settlement.mayor_id.clone().unwrap_or_default(),
+                state_name: settlement.state_name.clone().unwrap_or_default(),
+                state_tax_per_mille: settlement.state_tax_per_mille as i32,
+                state_relations: settlement.state_relations.clone().into_iter().collect(),
             })
         }
         Observation::Construction(construction) => {
@@ -763,6 +769,9 @@ pub fn sample_settlement_observation(id: &str, name: &str, kind: &str) -> pb::Ob
         plot_capacity: 64,
         founder_id: None,
         mayor_id: None,
+        state_name: None,
+        state_tax_per_mille: 0,
+        state_relations: Default::default(),
     }))
 }
 
