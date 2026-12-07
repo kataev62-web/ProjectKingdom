@@ -1,0 +1,239 @@
+[
+  {
+    "name": "ancientwarfare-0.2.9-kingdom-serverfix.jar",
+    "sha256": "99ad79a40f230a0016cfcd394c6b08d29420a5c597044a8e23f235f6b4bba40f",
+    "side": "both"
+  },
+  {
+    "name": "animal-feeder-plus-forge-1.20.1-1.2.0.jar",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/8746/859/animal-feeder-plus-forge-1.20.1-1.2.0.jar",
+    "sha256": "10ec0eba588fea758350d25ad27ebf5e8f08d94ea4d4b66498edd10c8b1d55f3"
+  },
+  {
+    "name": "architectury-9.2.14-forge.jar",
+    "url": "https://cdn.modrinth.com/data/lhGA9TYQ/versions/1MKTLiiG/architectury-9.2.14-forge.jar",
+    "sha256": "218b471d0b8a1f6cda14cfc1beb9eeb0df54304500acc6c5613d9b88ec65d9af",
+    "side": "both"
+  },
+  {
+    "name": "astikorcartsredux-1.2.5.jar",
+    "url": "https://cdn.modrinth.com/data/mnLFouB0/versions/I8Wr3Oid/astikorcartsredux-1.2.5.jar",
+    "sha256": "3da8eb296f82fc2dda85a0f7d7d10a568e34c2ce8f763574827853edd672e5f6",
+    "side": "both"
+  },
+  {
+    "name": "automodpack-mc1.20.1-forge-4.0.7.jar",
+    "url": "https://cdn.modrinth.com/data/k68glP2e/versions/KcBYU5P0/automodpack-mc1.20.1-forge-4.0.7.jar",
+    "sha256": "bfdabd369db011d028308cb380d184f602b89c643184e4b677f3864fdc641b2d",
+    "side": "both"
+  },
+  {
+    "name": "axiomata-forge-0.1.0-beta.10+1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/VHAvNpmA/versions/5T8ZY02e/axiomata-forge-0.1.0-beta.10%2B1.20.1.jar",
+    "sha256": "2c319d18814d14e7a19f88ad6c89cd3bb57c0a9affbe232af054d011af7021f2",
+    "side": "both"
+  },
+  {
+    "name": "badpackets-forge-0.4.3.jar",
+    "url": "https://cdn.modrinth.com/data/ftdbN0KK/versions/aXZqpNgH/badpackets-forge-0.4.3.jar",
+    "sha256": "b621a8e31727324a6010adbfb84fd4dbb78b3c7d87e5a9aebfb4e3223448f1e3",
+    "side": "both"
+  },
+  {
+    "name": "blockui-1.20.1-1.0.194-snapshot.jar",
+    "sha256": "80f613d9b41753411c290c01b215672c149c51222e993f124dcd1e7720e9de32",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/7606/230/blockui-1.20.1-1.0.194-snapshot.jar"
+  },
+  {
+    "name": "create-1.20.1-6.0.8.jar",
+    "url": "https://cdn.modrinth.com/data/LNytGWDc/versions/8amzvn9x/create-1.20.1-6.0.8.jar",
+    "sha256": "6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0",
+    "side": "both"
+  },
+  {
+    "name": "currents_of_trade-1.0.7+forge-1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/U0fBWqO3/versions/ZgplCoy7/currents_of_trade-1.0.7%2Bforge-1.20.1.jar",
+    "sha256": "b9e369e0b0ff98e6bb384dc88bd89914e2b504a06bf3b5bfbf4f7f2f23106efc",
+    "side": "both"
+  },
+  {
+    "name": "DistantHorizons-3.3.3-1.20.1-fabric-forge.jar",
+    "url": "https://cdn.modrinth.com/data/uCdwusMi/versions/6UnEfsRQ/DistantHorizons-3.3.3-1.20.1-fabric-forge.jar",
+    "sha256": "a537a71171d935540b56b7598d0de2c106f6f5026336c713d89a1d9ea0ea14e3",
+    "side": "client"
+  },
+  {
+    "name": "domum_ornamentum-1.20.1-1.0.304-snapshot-universal.jar",
+    "sha256": "3a5e8495da3acb3b331393d5131cef03068ee5df2164828e9c22a472f071455f",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/8765/962/domum_ornamentum-1.20.1-1.0.304-snapshot-universal.jar"
+  },
+  {
+    "name": "embeddium-0.3.31+mc1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/sk9rgfiA/versions/UTbfe5d1/embeddium-0.3.31%2Bmc1.20.1.jar",
+    "sha256": "eed3d1325f2acc2fd4e69bb495e5ccb91d962126ac5330f0582ebc2a3daf47fb",
+    "side": "client"
+  },
+  {
+    "name": "Firmalife-1.20.1-2.1.28.jar",
+    "url": "https://cdn.modrinth.com/data/5bKeBHw2/versions/eVFkBSwz/Firmalife-1.20.1-2.1.28.jar",
+    "sha256": "d6379c5536360feeb9c7b2334764917c8441762a28b08edc2ce2122c55d17737",
+    "side": "both"
+  },
+  {
+    "name": "forge-1.20.1-47.4.10-installer.jar",
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar",
+    "sha256": "1912760b4cb6b803d8a826de603c9076b1da71ec2765e9a1f8c1ca78f65278e3",
+    "side": "installer"
+  },
+  {
+    "name": "geckolib-forge-1.20.1-4.8.6.jar",
+    "url": "https://cdn.modrinth.com/data/8BmcQJ2H/versions/l8N3pwg6/geckolib-forge-1.20.1-4.8.6.jar",
+    "sha256": "6a7b96faf47ff6f925a0934795a3a61fca098fb82881f5be5b48bb6e18ab4019",
+    "side": "both"
+  },
+  {
+    "name": "ingeniumapi-1.0.2-FORGE-MC-1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/bhnA6sV8/versions/ACcUSzgo/ingeniumapi-1.0.2-FORGE-MC-1.20.1.jar",
+    "sha256": "f3f1a8efc2d9064b4e8f1f0b3592271038584c9822226261aed0f2b86bb2a3a8",
+    "side": "both"
+  },
+  {
+    "name": "legendarysurvivaloverhaul-1.20.1-2.4.7.jar",
+    "url": "https://cdn.modrinth.com/data/TQr3t8Sb/versions/BsBOQNzX/legendarysurvivaloverhaul-1.20.1-2.4.7.jar",
+    "sha256": "bae7c07ff9ac62e1b1045207a311c412b09b110651ebbb701a69994cac79a60e",
+    "side": "both"
+  },
+  {
+    "name": "mcaconversations-1.8.2.jar",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/9400/137/mcaconversations-1.8.2.jar",
+    "sha256": "29d7c84d87ac9ed9e4e5c4a317ef4b48c8ccfe953950660f0b15dcc5639efbb1"
+  },
+  {
+    "name": "mcacrime-0.7.7.jar",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/9064/610/mcacrime-0.7.7.jar",
+    "sha256": "85a35086622782f793b98ea867bc7203a92cfd6bcd56b8531ddd32ddf8677536"
+  },
+  {
+    "name": "mcareputation-0.6.2.jar",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/9400/164/mcareputation-0.6.2.jar",
+    "sha256": "6902bf9051652da4a906001df7379dabe9b5aa12ae13cc10ab4156b77ca147a1"
+  },
+  {
+    "name": "minecraft-comes-alive-7.7.1-beta.5+1.20.1-universal.jar",
+    "url": "https://cdn.modrinth.com/data/1W98a849/versions/KJixRMB5/minecraft-comes-alive-7.7.1-beta.5%2B1.20.1-universal.jar",
+    "sha256": "0661e8d59918143f1d6c89d279dbdd7c2772b64ac51806394b2ba291c1449771",
+    "side": "both"
+  },
+  {
+    "name": "multipiston-1.20-0.0.47-snapshot.jar",
+    "sha256": "ea41ccf857b3dd9cb7b1128f982fa138f1a62fdb6a4995adbd99eff963d71721",
+    "side": "both"
+  },
+  {
+    "name": "Patchouli-1.20.1-85-FORGE.jar",
+    "url": "https://cdn.modrinth.com/data/nU0bVIaL/versions/94dtOLgZ/Patchouli-1.20.1-85-FORGE.jar",
+    "sha256": "05f7b5d52f6b8f0fd7f8b4822fa07a192d1394d83a264309c9d221d6d4fd21c5",
+    "side": "both"
+  },
+  {
+    "name": "recruits-1.20.1-1.15.2.jar",
+    "url": "https://cdn.modrinth.com/data/WOg9lm4u/versions/2zXpVxK4/recruits-1.20.1-1.15.2.jar",
+    "sha256": "4b53c1b752e886ba10985aad2df30d668971810230eb77867e07428a21d1af7f",
+    "side": "both"
+  },
+  {
+    "name": "recruitsvillages-1.1.0.jar",
+    "url": "https://cdn.modrinth.com/data/TLtnScVf/versions/DhD8obdv/recruitsvillages-1.1.0.jar",
+    "side": "both",
+    "sha256": "55a7da1802360bbc18337ad190b826a1a2292f3038c623ab09f926bb0746dda8"
+  },
+  {
+    "name": "siegeworks-forge-0.1.0-beta.11+1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/ipPcxTnH/versions/LGfkp2J9/siegeworks-forge-0.1.0-beta.11%2B1.20.1.jar",
+    "sha256": "a28c86bfc4082172a2c1fa15c87c682c58b3b17051924d66fb95ed399284d0d5",
+    "side": "both"
+  },
+  {
+    "name": "smallships-2.0.1-forge-1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/rGWEHQrP/versions/GeiBNJCi/smallships-2.0.1-forge-1.20.1.jar",
+    "sha256": "6d748870dc5c3e554ad7d5caf702f13235d4526ffc958627705f72ebbb20d971",
+    "side": "both"
+  },
+  {
+    "name": "spark-1.10.53-forge.jar",
+    "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/4FXHDE9F/spark-1.10.53-forge.jar",
+    "sha256": "eba275ba9bb0cb5b542913c3138c6eeff6a752898266d63d125d185f26ac99ed",
+    "side": "server"
+  },
+  {
+    "name": "structurize-1.20.1-1.0.818.jar",
+    "sha256": "42524cf5ebb2152ee07d412e9c9e10e311fee9768d0dabbaedb093304d7bbb9c",
+    "side": "both"
+  },
+  {
+    "name": "TerraFirmaCraft-Forge-1.20.1-3.2.26.jar",
+    "url": "https://cdn.modrinth.com/data/JaCEZUhg/versions/XJqVIULL/TerraFirmaCraft-Forge-1.20.1-3.2.26.jar",
+    "sha256": "93ea2fb5a1188f4dc64092fc9159ccaddd95bb5e8ae4f3c4a9e409ea5ff90de8",
+    "side": "both"
+  },
+  {
+    "name": "tfcgenviewer-1.20.1-1.2.1.jar",
+    "url": "https://cdn.modrinth.com/data/yp9Ot3YC/versions/156xZRck/tfcgenviewer-1.20.1-1.2.1.jar",
+    "sha256": "d611c9b482d5d74644285e742345c8514f2046a5de6883db603818cfd5dcc1fc",
+    "side": "client"
+  },
+  {
+    "name": "tfcgroomer-1.20.1-0.2.4.jar",
+    "url": "https://www.cursemaven.com/curse/maven/tfc-grooming-station-1003785/7606013/tfc-grooming-station-1003785-7606013.jar",
+    "sha256": "cef6712f0f231750793c454d261284e60965def0fe991878c1199c29c971c93b",
+    "side": "both"
+  },
+  {
+    "name": "townstead-0.8.0-1.20.1.jar",
+    "url": "https://cdn.modrinth.com/data/A4ZpjU2k/versions/b8VnGFDu/townstead-0.8.0-1.20.1.jar",
+    "sha256": "bc7e292397bf769ae334a63bfcc84abbcfeb54ab65cbe50794a022acb33c1035",
+    "side": "both"
+  },
+  {
+    "name": "towntalk-1.20.1-1.1.0.jar",
+    "sha256": "7ba6ab6ff1422b9175c3a7f232309db2c82d3ca3787547c79da7839cd78c262f",
+    "side": "both",
+    "url": "https://mediafilez.forgecdn.net/files/5355/511/towntalk-1.20.1-1.1.0.jar"
+  },
+  {
+    "name": "voicechat-forge-1.20.1-2.6.24.jar",
+    "url": "https://cdn.modrinth.com/data/9eGKb6K1/versions/lWvbAZ3P/voicechat-forge-1.20.1-2.6.24.jar",
+    "sha256": "72fd45aa54616000be2808054258455d0c965897a27608299762f7957ff9ffdd",
+    "side": "both"
+  },
+  {
+    "name": "worldedit-mod-7.2.15.jar",
+    "url": "https://cdn.modrinth.com/data/1u6JkXh5/versions/Wrlqaul6/worldedit-mod-7.2.15.jar",
+    "sha256": "17db6b3e94f52d25426684663e1e1846823cbb7907f1c365ac329e5bc7bfaf2c",
+    "side": "both"
+  },
+  {
+    "name": "wthit-1.20.1-forge-8.21.1.jar",
+    "url": "https://cdn.modrinth.com/data/6AQIaxuO/versions/hCPaSf8E/wthit-1.20.1-forge-8.21.1.jar",
+    "sha256": "70b3d01f7d1ae9cdb7cb743ad4aefef4b21f5ccfdfbf3157e9c455de3400c0f3",
+    "side": "both"
+  },
+  {
+    "name": "xaerominimap-forge-1.20.1-26.6.0.jar",
+    "url": "https://cdn.modrinth.com/data/1bokaNcj/versions/dB6E0CY9/xaerominimap-forge-1.20.1-26.6.0.jar",
+    "sha256": "9b39cd06094d7631c8614d172d0ba8399c71c981530af417f12a7909fcb855bd",
+    "side": "client"
+  },
+  {
+    "name": "xaeroworldmap-forge-1.20.1-1.47.0.jar",
+    "url": "https://cdn.modrinth.com/data/NcUtCpym/versions/KtEupJvB/xaeroworldmap-forge-1.20.1-1.47.0.jar",
+    "sha256": "88c6d844163c95a94d92bc6d87d9011cc840bd6207c3099a81b113d4450a3f6b",
+    "side": "client"
+  }
+]

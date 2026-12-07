@@ -20,6 +20,7 @@ public enum EnterpriseKind {
     CLINIC("clinic", "Лечебница", "Лечебница", false),
     TEMPLE("temple", "Храм", "Храм", false),
     MILITARY_HOSPITAL("military_hospital", "Военный госпиталь", "Военный госпиталь", false),
+    PORT("port", "Торговый порт", "Порт", false),
     LEGACY("legacy", "Старое предприятие", "Предприятие", false);
 
     private final String id;

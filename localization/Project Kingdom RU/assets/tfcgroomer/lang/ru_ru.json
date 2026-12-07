@@ -1,0 +1,18 @@
+{
+  "block.tfcgroomer.bismuth_bronze_grooming_station": "Станок ухода из висмутовой бронзы",
+  "block.tfcgroomer.black_bronze_grooming_station": "Станок ухода из чёрной бронзы",
+  "block.tfcgroomer.black_steel_grooming_station": "Станок ухода из чёрной стали",
+  "block.tfcgroomer.blue_steel_grooming_station": "Станок ухода из синей стали",
+  "block.tfcgroomer.bronze_grooming_station": "Станок ухода из бронзы",
+  "block.tfcgroomer.copper_grooming_station": "Станок ухода из меди",
+  "block.tfcgroomer.grooming_station": "Станок ухода",
+  "block.tfcgroomer.red_steel_grooming_station": "Станок ухода из красной стали",
+  "block.tfcgroomer.steel_grooming_station": "Станок ухода из стали",
+  "block.tfcgroomer.wrought_iron_grooming_station": "Станок ухода из кованого железа",
+  "config.jade.plugin_tfcgroomer.grooming_station": "Станок ухода",
+  "gui.tfcgroomer.enable_breeding": "Разрешить размножение",
+  "tfcgroomer.grooming_station.range": "Радиус: %s",
+  "tfcgroomer.tooltip.breedDisabled": "Размножение отключено",
+  "tfcgroomer.tooltip.breedEnabled": "Размножение включено",
+  "tfcgroomer.tooltip.toggleBreeding": "Переключить размножение"
+}

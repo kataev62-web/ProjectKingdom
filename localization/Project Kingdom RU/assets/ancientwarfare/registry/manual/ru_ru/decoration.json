@@ -1,0 +1,430 @@
+{
+ "type": "manual_content",
+ "lang": "ru_ru",
+ "category": "decoration",
+ "content": [
+  {
+   "content_type": "heading",
+   "text": "VIII. Декоративные блоки",
+   "level": 1
+  },
+  {
+   "content_type": "text",
+   "text": "Нажмите на пункт списка ниже, чтобы перейти к нему."
+  },
+  {
+   "content_type": "toc_list",
+   "items": [
+    {
+     "text": "Столы, сиденья и троны",
+     "category_link": "decoration",
+     "anchor": "entry_067"
+    },
+    {
+     "text": "Костры и жаровни",
+     "category_link": "decoration",
+     "anchor": "entry_068"
+    },
+    {
+     "text": "Алтарные покровы и свечи",
+     "category_link": "decoration",
+     "anchor": "entry_069"
+    },
+    {
+     "text": "Алтари и золотой идол",
+     "category_link": "decoration",
+     "anchor": "entry_070"
+    },
+    {
+     "text": "Тотемы и компоненты идолов",
+     "category_link": "decoration",
+     "anchor": "entry_071"
+    },
+    {
+     "text": "Надгробия",
+     "category_link": "decoration",
+     "anchor": "entry_072"
+    },
+    {
+     "text": "Гробы, урна и корзина добычи",
+     "category_link": "decoration",
+     "anchor": "entry_073"
+    },
+    {
+     "text": "Клетки, стойки и колья",
+     "category_link": "decoration",
+     "anchor": "entry_074"
+    },
+    {
+     "text": "Стопки медных, серебряных, золотых и древних монет",
+     "category_link": "decoration",
+     "anchor": "entry_075"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Декоративные блоки обставляют города, лагеря, культовые места и кладбища. Большинство даёт только внешний вид и столкновения; у немногих есть освещение, контейнер или взаимодействие со стопками монет — используйте их по назначению."
+  },
+  {
+   "content_type": "heading",
+   "text": "Столы, сиденья и троны",
+   "level": 2,
+   "anchor": "entry_067"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:table"
+    },
+    {
+     "name": "ancientwarfare:chair"
+    },
+    {
+     "name": "ancientwarfare:stool"
+    },
+    {
+     "name": "ancientwarfare:bench"
+    },
+    {
+     "name": "ancientwarfare:scissor_seat"
+    },
+    {
+     "name": "ancientwarfare:tribal_stool"
+    },
+    {
+     "name": "ancientwarfare:tribal_chair"
+    },
+    {
+     "name": "ancientwarfare:wooden_throne"
+    },
+    {
+     "name": "ancientwarfare:golden_throne"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Столы, стулья, табуреты, скамьи, раскладные кресла, племенная мебель и троны обставляют помещения. Проверяйте направление и оставляйте место для высокой или многосоставной мебели."
+  },
+  {
+   "content_type": "text",
+   "text": "У обычных сидений пока нет взаимодействия с посадкой. Троны не дают власти править, а мебель не становится автоматически рабочей площадкой NPC. Их главное назначение — декоративное."
+  },
+  {
+   "content_type": "heading",
+   "text": "Костры и жаровни",
+   "level": 2,
+   "anchor": "entry_068"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:fire_pit"
+    },
+    {
+     "name": "ancientwarfare:fire_pit_log"
+    },
+    {
+     "name": "ancientwarfare:fire_pit_square"
+    },
+    {
+     "name": "ancientwarfare:brazier_flame"
+    },
+    {
+     "name": "ancientwarfare:brazier_ember"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Получение: костёр, бревенчатый костёр и квадратный костёр изготавливаются на верстаке без требований к исследованиям. Другие варианты этой группы не используют эти прямые рецепты."
+  },
+  {
+   "content_type": "text",
+   "text": "Костры, бревенчатый костёр, квадратный костёр и пламенеющие жаровни дают яркий декоративный свет. Жаровни с угольками светят слабее — для лагерей и помещений."
+  },
+  {
+   "content_type": "text",
+   "text": "Эти блоки, похожие на светящиеся, излучают свет по своим настройкам; универсального способа «зажечь» их кремнём и камнем нет. Они не являются топливом для генераторов Стирлинга или кухонных машин."
+  },
+  {
+   "content_type": "heading",
+   "text": "Алтарные покровы и свечи",
+   "level": 2,
+   "anchor": "entry_069"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:altar_short_cloth"
+    },
+    {
+     "name": "ancientwarfare:altar_long_cloth"
+    },
+    {
+     "name": "ancientwarfare:altar_candle"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Короткие и длинные алтарные покровы и алтарные свечи украшают алтари. Шаблоны или данные предмета могут нести сведения о внешнем виде. Сохраняйте выбранный стиль, а не считайте все варианты одинаковыми."
+  },
+  {
+   "content_type": "text",
+   "text": "Алтарные свечи дают свет, а покровы в основном декоративные. Они не исследуют, не колдуют, не меняют отношения фракций и не запускают воскрешение NPC."
+  },
+  {
+   "content_type": "heading",
+   "text": "Алтари и золотой идол",
+   "level": 2,
+   "anchor": "entry_070"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:altar_lectern"
+    },
+    {
+     "name": "ancientwarfare:altar_sun"
+    },
+    {
+     "name": "ancientwarfare:golden_idol"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Алтарные кафедры, солнечные алтари и золотой идол подходят для религиозных или церемониальных сцен. Размещайте их с учётом направления здания и оставляйте место сверху для высоких идолов."
+  },
+  {
+   "content_type": "text",
+   "text": "Это не Исследовательские станции и не зачаровальные сооружения. Названия вроде «алтарь» или «идол» не подразумевают систем жертвоприношений, призыва или усилений."
+  },
+  {
+   "content_type": "heading",
+   "text": "Тотемы и компоненты идолов",
+   "level": 2,
+   "anchor": "entry_071"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:orc_totem_1"
+    },
+    {
+     "name": "ancientwarfare:orc_totem_2"
+    },
+    {
+     "name": "ancientwarfare:orc_totem_2_lit"
+    },
+    {
+     "name": "ancientwarfare:goblin_totem_1"
+    },
+    {
+     "name": "ancientwarfare:goblin_totem_2"
+    },
+    {
+     "name": "ancientwarfare:goblin_totem_2_lit"
+    },
+    {
+     "name": "ancientwarfare:totem_part_base"
+    },
+    {
+     "name": "ancientwarfare:totem_part_mid"
+    },
+    {
+     "name": "ancientwarfare:totem_part_top"
+    },
+    {
+     "name": "ancientwarfare:totem_part_wings"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Получение: основание, середина и верх тотема изготавливаются на верстаке без требований к исследованиям. Другие варианты этой группы не используют эти прямые рецепты."
+  },
+  {
+   "content_type": "text",
+   "text": "Тотемы орков и гоблинов имеют обычные и светящиеся варианты. Многосоставные декорации включают основание, середину, верх и крылья тотема, а также компоненты Ирминсуля, слоновьего идола и идола Xoltec."
+  },
+  {
+   "content_type": "text",
+   "text": "Соберите подходящие компоненты в полную декорацию; завершённая форма не превращает её в машину. Светящиеся и обычные варианты — разные позиции, поэтому читайте их названия."
+  },
+  {
+   "content_type": "heading",
+   "text": "Надгробия",
+   "level": 2,
+   "anchor": "entry_072"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:gravestone_1"
+    },
+    {
+     "name": "ancientwarfare:gravestone_2"
+    },
+    {
+     "name": "ancientwarfare:gravestone_3"
+    },
+    {
+     "name": "ancientwarfare:gravestone_4"
+    },
+    {
+     "name": "ancientwarfare:gravestone_5"
+    },
+    {
+     "name": "ancientwarfare:gravestone_6"
+    },
+    {
+     "name": "ancientwarfare:gravestone_7"
+    },
+    {
+     "name": "ancientwarfare:gravestone_8"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Восемь видов надгробий украшают кладбища и руины. Выберите форму и установите её с нужным направлением. Они не хранят вещи погибшего игрока и не записывают задания по воскрешению NPC."
+  },
+  {
+   "content_type": "text",
+   "text": "Для воскрешения союзных NPC используйте систему Ратуши и жреца из Главы V, а не надгробие на месте смерти."
+  },
+  {
+   "content_type": "heading",
+   "text": "Гробы, урна и корзина добычи",
+   "level": 2,
+   "anchor": "entry_073"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:wooden_coffin"
+    },
+    {
+     "name": "ancientwarfare:stone_coffin"
+    },
+    {
+     "name": "ancientwarfare:urn"
+    },
+    {
+     "name": "ancientwarfare:loot_basket"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Деревянные и каменные гробы, урна и корзина добычи — контейнеры, которые можно открыть и хранить в них настоящие предметы. Они совмещают декоративный вид с хранением."
+  },
+  {
+   "content_type": "text",
+   "text": "Внешний вид контейнера добычи не означает бесконечное обновление наград. Разберите содержимое до того, как снимать или перемещать контейнер. Это не автоматически складское хранилище; о распознавании склада см. Главу IV."
+  },
+  {
+   "content_type": "heading",
+   "text": "Клетки, стойки и колья",
+   "level": 2,
+   "anchor": "entry_074"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:iron_cage"
+    },
+    {
+     "name": "ancientwarfare:gibbet"
+    },
+    {
+     "name": "ancientwarfare:wooden_post"
+    },
+    {
+     "name": "ancientwarfare:stretching_rack"
+    },
+    {
+     "name": "ancientwarfare:stake"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Примечание о получении: у этой группы сейчас нет прямого рецепта готового предмета ни в обычном верстаке, ни в Инженерной станции. Не считайте, что её можно изготовить напрямую."
+  },
+  {
+   "content_type": "text",
+   "text": "Железные клетки, клетки-виселицы, деревянные стойки, стойки и колья украшают тюрьмы, лагеря и места казни. Некоторые занимают несколько частей пространства; оставьте место под всю конструкцию."
+  },
+  {
+   "content_type": "text",
+   "text": "Их внешний вид не даёт полноценной системы захвата, заключения или допроса. Установка клетки рядом с NPC не меняет его фракцию или поведение."
+  },
+  {
+   "content_type": "heading",
+   "text": "Стопки медных, серебряных, золотых и древних монет",
+   "level": 2,
+   "anchor": "entry_075"
+  },
+  {
+   "content_type": "item",
+   "items": [
+    {
+     "name": "ancientwarfare:coin_stack_copper"
+    },
+    {
+     "name": "ancientwarfare:coin_stack_silver"
+    },
+    {
+     "name": "ancientwarfare:coin_stack_gold"
+    },
+    {
+     "name": "ancientwarfare:coin_stack_ancient"
+    }
+   ]
+  },
+  {
+   "content_type": "text",
+   "text": "Получение: верстак; без требований к исследованиям."
+  },
+  {
+   "content_type": "text",
+   "text": "Стопки монет позволяют размещать и извлекать соответствующие монеты. Каждый уровень вмещает восемь монет — от 8 до 64 в стопке. Нажмите правой кнопкой, держа в руке не менее восьми подходящих монет, чтобы добавить уровень к неполной стопке, израсходовав восемь монет."
+  },
+  {
+   "content_type": "text",
+   "text": "Нажмите правой кнопкой с пустой рукой или с неподходящим предметом, чтобы извлечь восемь монет; стопка исчезает, когда из неё забраны последние восемь. Разрушение тоже возвращает подходящие монеты. Стопки не создают деньги и не конвертируются между четырьмя валютами."
+  }
+ ]
+}

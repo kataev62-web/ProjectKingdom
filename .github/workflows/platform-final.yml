@@ -1,0 +1,95 @@
+name: Kingdom platform
+on:
+  push:
+    branches: [alla/kingdom-platform-final]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: chmod +x gradlew && ./gradlew --no-daemon build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-forge
+          path: build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar
+          if-no-files-found: error
+      - run: sudo apt-get update -qq && sudo apt-get install -y protobuf-compiler
+      - working-directory: engine
+        run: cargo test --workspace --locked && cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kingdom-engine-linux-x86_64
+          path: engine/target/release/kingdom-engine
+  forge-bootstrap:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify the official Forge server installer
+        run: |
+          mkdir -p "$RUNNER_TEMP/forge"
+          cd "$RUNNER_TEMP/forge"
+          curl --fail --retry 3 -o installer.jar https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
+          jq -r '.artifacts[] | select(.id=="forge-current") | .sha256 + "  installer.jar"' "$GITHUB_WORKSPACE/scripts/npc-unified-life/dependencies.lock.json" | sha256sum -c -
+          java -jar installer.jar --installServer
+          test -f libraries/net/minecraftforge/forge/1.20.1-47.4.10/unix_args.txt
+          python - <<'PY'
+          import pathlib, zipfile, json, hashlib
+          with zipfile.ZipFile('installer.jar') as z, zipfile.ZipFile('forge-libraries.zip', 'w', zipfile.ZIP_STORED) as out:
+              published = {}
+              for doc in ['install_profile.json', 'version.json']:
+                  for lib in json.loads(z.read(doc))['libraries']:
+                      a = lib.get('downloads', {}).get('artifact', {})
+                      if a.get('url') and a['path'].startswith('net/minecraftforge/'):
+                          published[a['path']] = a['sha1']
+              for name, digest in sorted(published.items()):
+                  file = pathlib.Path('libraries', name)
+                  assert hashlib.sha1(file.read_bytes()).hexdigest() == digest
+                  out.write(file, name)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-bootstrap-libraries
+          path: ${{ runner.temp }}/forge/forge-libraries.zip
+  windows-launcher:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r platform/launcher/requirements.txt pyinstaller==6.16.0
+      - name: Build Windows launcher
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name ProjectKingdom --paths platform --paths platform/launcher --paths localization --hidden-import install_ru --collect-all minecraft_launcher_lib --add-data "platform/launcher/assets;assets" platform/launcher/windows_entry.py
+      - name: Open launcher settings and verify the frozen imports
+        shell: pwsh
+        run: |
+          $child = Start-Process dist/ProjectKingdom.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($child.ExitCode -ne 0) { exit $child.ExitCode }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectKingdom-Windows-launcher
+          path: dist/ProjectKingdom.exe
+          if-no-files-found: error
+  platform-tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python platform/test_platform.py

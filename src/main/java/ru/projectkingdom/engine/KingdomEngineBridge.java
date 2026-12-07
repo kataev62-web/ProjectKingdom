@@ -1,6 +1,9 @@
 package ru.projectkingdom.engine;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import ru.projectkingdom.engine.proto.ObservationAck;
@@ -29,7 +32,9 @@ public final class KingdomEngineBridge {
     private final ObservationCollector collector;
     private final KingdomEngineExecutor executor;
     private final KingdomEngineStatus status = new KingdomEngineStatus();
-    private final AtomicReference<PlanBatch> receivedPlans = new AtomicReference<>();
+    private final ConcurrentLinkedQueue<PlanBatch> receivedPlans = new ConcurrentLinkedQueue<>();
+    private final Set<String> acknowledgementsInFlight = ConcurrentHashMap.newKeySet();
+    private final ConcurrentLinkedQueue<PlanAck> confirmed = new ConcurrentLinkedQueue<>();
     private final AtomicReference<ObservationAck> lastAck = new AtomicReference<>();
     /** Plans that were already executed: the same plan is never executed twice. */
     private final java.util.Set<String> processedPlans =
@@ -51,7 +56,7 @@ public final class KingdomEngineBridge {
         this.transport = transport;
         this.collector = collector;
         this.executor = executor;
-        this.journal = journal;
+        this.journal = journal == null ? new KingdomEnginePlanJournal() : journal;
     }
 
     public KingdomEngineStatus status() {
@@ -63,7 +68,15 @@ public final class KingdomEngineBridge {
         if (!config.enabled()) {
             return;
         }
-        applyReceivedPlans(serverTick);
+        for (PlanAck ack; (ack = confirmed.poll()) != null;) {
+            journal.confirmed(ack);
+        }
+        if (serverTick % 20 == 0) {
+            journal.pending().forEach(ack -> sendReceipt(ack, serverTick));
+        }
+        for (PlanBatch batch; (batch = receivedPlans.poll()) != null;) {
+            applyReceivedPlans(batch, serverTick);
+        }
         readObservationResult(serverTick);
         if (serverTick - lastObservationTick >= config.observeIntervalTicks()) {
             lastObservationTick = serverTick;
@@ -108,7 +121,7 @@ public final class KingdomEngineBridge {
                 status.recordFailure("plan request failed: " + error, serverTick);
                 return;
             }
-            receivedPlans.set(batch);
+            receivedPlans.add(batch);
             status.recordSuccess(batch.getEngineTick(), serverTick);
             status.countPlansReceived(batch.getPlansCount());
         });
@@ -124,12 +137,13 @@ public final class KingdomEngineBridge {
         }
     }
 
-    private void applyReceivedPlans(long serverTick) {
-        PlanBatch batch = receivedPlans.getAndSet(null);
-        if (batch == null) {
-            return;
-        }
+    private void applyReceivedPlans(PlanBatch batch, long serverTick) {
         for (ru.projectkingdom.engine.proto.Plan plan : batch.getPlansList()) {
+            PlanAck outstanding = journal.pending(plan.getPlanId());
+            if (outstanding != null) {
+                sendReceipt(outstanding, serverTick);
+                continue;
+            }
             if (alreadyExecuted(plan.getPlanId())) {
                 // The same plan was already executed: a repeated delivery must not
                 // repeat the operation in the world. The engine is told that the
@@ -160,12 +174,24 @@ public final class KingdomEngineBridge {
             } else {
                 status.countRejected();
             }
-            transport.acknowledgePlan(ack).whenComplete((result, error) -> {
-                if (error != null) {
-                    status.recordFailure("acknowledge failed: " + error, serverTick);
-                }
-            });
+            journal.queue(ack);
+            sendReceipt(ack, serverTick);
         }
+    }
+
+    private void sendReceipt(PlanAck ack, long serverTick) {
+        String id = ack.getPlanId();
+        if (!acknowledgementsInFlight.add(id)) {
+            return;
+        }
+        transport.acknowledgePlan(ack).whenComplete((result, error) -> {
+            if (error == null && (result.getAccepted() || result.getDuplicate())) {
+                confirmed.add(ack);
+            } else if (error != null) {
+                status.recordFailure("acknowledge failed: " + error, serverTick);
+            }
+            acknowledgementsInFlight.remove(id);
+        });
     }
 
     /** True when the plan was executed before, also before a restart of the server. */

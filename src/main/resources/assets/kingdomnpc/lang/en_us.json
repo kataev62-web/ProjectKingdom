@@ -24,5 +24,7 @@
   "item.kingdomnpc.clinic": "Clinic",
   "item.kingdomnpc.temple": "Temple",
   "item.kingdomnpc.military_hospital": "Military Hospital",
-  "item.kingdomnpc.bandage": "Bandage"
+  "item.kingdomnpc.bandage": "Bandage",
+  "block.kingdomnpc.port": "Kingdom Port",
+  "item.kingdomnpc.port": "Kingdom Port"
 }
