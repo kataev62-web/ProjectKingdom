@@ -59,8 +59,10 @@ public final class KingdomPortBlock extends Block implements EntityBlock {
     }
     @Override public void onRemove(BlockState state, Level level, BlockPos pos, BlockState next, boolean moving) {
         if (!state.is(next.getBlock()) && level instanceof ServerLevel server
-                && level.getBlockEntity(pos) instanceof KingdomPortBlockEntity port)
+                && level.getBlockEntity(pos) instanceof KingdomPortBlockEntity port) {
             Containers.dropContents(server, pos, port);
+            Containers.dropContents(server, pos, port.cashbox());
+        }
         super.onRemove(state, level, pos, next, moving);
     }
     @Override public List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
