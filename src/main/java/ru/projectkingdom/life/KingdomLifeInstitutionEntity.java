@@ -56,7 +56,14 @@ public final class KingdomLifeInstitutionEntity extends BlockEntity implements C
             case MILITARY_HOSPITAL -> EnterpriseKind.MILITARY_HOSPITAL;
         };
     }
-    public UUID owner() { return owner; }
+    /** The enterprise ledger remains authoritative after a legal inheritance transfer. */
+    public UUID owner() {
+        if (enterprise != null && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            var firm = KingdomEnterpriseData.get(serverLevel.getServer()).find(enterprise);
+            if (firm != null) return firm.owner();
+        }
+        return owner;
+    }
     public UUID enterprise() { return enterprise; }
     public UUID staff() { return staff; }
     public Container cashbox() { return cashbox; }
@@ -70,7 +77,7 @@ public final class KingdomLifeInstitutionEntity extends BlockEntity implements C
                 level.dimension().location().toString(), worldPosition);
         setChanged(); return true;
     }
-    public boolean canManage(Player player) { return player != null && owner != null && owner.equals(player.getUUID()); }
+    public boolean canManage(Player player) { return player != null && owner() != null && owner().equals(player.getUUID()); }
     public boolean acceptPhysicalDonation(ServerPlayer donor, ItemStack held) {
         if (held.isEmpty()) return false;
         if (cashbox.canPlaceItem(0, held)) {
