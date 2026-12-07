@@ -57,14 +57,15 @@ def install(root, env):
     cache = live / ".kingdom/cache"
     cache.mkdir(parents=True, exist_ok=True)
     args_file = live / f"libraries/net/minecraftforge/forge/{FORGE}/unix_args.txt"
-    if not args_file.is_file():
+    patched = args_file.parent / f"forge-{FORGE}-server.jar"
+    if not args_file.is_file() or not patched.is_file():
         local = cache / installer["name"]
         with tempfile.TemporaryDirectory(dir=cache) as t:
             temp = Path(t) / local.name
             get_file(installer, temp, inputs)
             os.replace(temp, local)
         subprocess.run([java17(), "-jar", str(local), "--installServer"], cwd=live, check=True)
-        if not args_file.exists():
+        if not args_file.is_file() or not patched.is_file():
             raise RuntimeError("Установщик Forge не создал unix_args.txt")
     synchronize(live, entries(pack, "server"), inputs, migrate_mods=True)
     (live / "bin/kingdom-engine").chmod(0o755)
@@ -170,6 +171,23 @@ def serve(root):
                     if waiting:
                         request = waiting[0]
                         cmd = request.read_text().strip()
+                        if cmd in ("tps", "engine-status"):
+                            path = logs / "minecraft.log"
+                            offset = path.stat().st_size
+                            game.stdin.write(b"spark tps\n" if cmd == "tps" else b"engine info\n")
+                            game.stdin.flush()
+                            lines = []
+                            for _ in range(30):
+                                time.sleep(0.2)
+                                with path.open("rb") as log:
+                                    log.seek(offset)
+                                    lines = log.read().decode(errors="replace").splitlines()
+                                if any("CPU usage" in line or "Tick durations" in line or "Kingdom Engine:" in line for line in lines):
+                                    break
+                            atomic(request.with_suffix(".done"), "\n".join(lines).encode() or "Нет ответа сервера".encode())
+                            request.unlink(missing_ok=True)
+                            request = None
+                            continue
                         if cmd == "stop":
                             stop_event.set()
                             break
@@ -221,7 +239,7 @@ def command(root, action):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("install", "update", "serve", "stop", "backup", "restore", "status"))
+    p.add_argument("action", choices=("install", "update", "serve", "stop", "backup", "restore", "status", "tps", "engine-status"))
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--environment", choices=DEFAULTS)
     p.add_argument("--archive", type=Path)
@@ -230,7 +248,7 @@ def main():
     if a.action != "install" and not (root / "instance.json").is_file():
         p.error("Экземпляр не установлен")
     lock = root / ".supervisor.lock"
-    if a.action in ("stop", "backup", "status"):
+    if a.action in ("stop", "backup", "status", "tps", "engine-status"):
         try:
             with exclusive(lock):
                 if a.action == "backup":

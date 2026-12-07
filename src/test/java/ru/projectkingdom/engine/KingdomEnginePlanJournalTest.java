@@ -33,6 +33,24 @@ import ru.projectkingdom.engine.proto.PlanTickRequest;
  */
 final class KingdomEnginePlanJournalTest {
 
+    @Test void unconfirmedReceiptIsRetriedAfterRestartWithoutReapplyingThePlan() {
+        PlanAck ack = PlanAck.newBuilder().setPlanId("payment-42").setDedupKey("payroll-42")
+                .setApplied(true).setReason("physical transfer complete").setEngineTick(83).build();
+        KingdomEnginePlanJournal journal = new KingdomEnginePlanJournal();
+        journal.remember(ack.getPlanId());
+        journal.queue(ack);
+        KingdomEnginePlanJournal restored = KingdomEnginePlanJournal.load(journal.save(new CompoundTag()));
+        assertEquals(ack, restored.pending(ack.getPlanId()));
+        FakeTransport transport = new FakeTransport();
+        KingdomEngineBridge bridge = new KingdomEngineBridge(config(), transport,
+                tick -> ObservationBatch.newBuilder().setEngineTick(tick).build(),
+                new KingdomEngineExecutor(new CountingWorld()), restored);
+        bridge.tick(0L);
+        bridge.tick(1L);
+        assertTrue(restored.pending().isEmpty());
+        assertTrue(restored.contains(ack.getPlanId()));
+    }
+
     /** Transport of the test: answers with one prepared plan. */
     private static final class FakeTransport implements KingdomEngineTransport {
         PlanBatch nextPlans = PlanBatch.newBuilder().setEngineTick(1L).build();

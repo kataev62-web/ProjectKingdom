@@ -57,3 +57,5 @@ python3 platform/pack.py --cache /srv/kingdom-authorized-mods --mod build/libs/k
 ```
 
 Кэш содержит исходные JAR из разрешённой папки сборки. Все файлы сопоставляются с `mods.lock.json`. Для JAR с зафиксированным HTTPS-источником упаковщик может сам скачать недостающие данные. Режим `--offline` вкладывает проверенные моды. Первичная установка лицензируемых файлов Minecraft требует доступа к источникам Mojang и Forge.
+
+Команды `python3 server.py tps --root /srv/kingdom-test` и `python3 server.py engine-status --root /srv/kingdom-test` читают ответ действующего сервера. При наличии собственного `kingdom-pack-integration-1.0.0.jar` укажите его сборщику через `--site-mod`. Его SHA-256 войдёт в оба манифеста, а AutoModpack опубликует его клиентам.
