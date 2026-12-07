@@ -100,12 +100,21 @@ impl EngineStorage for FileStorage {
         {
             let mut file = fs::File::create(&temporary).map_err(|error| io_error(&temporary, error))?;
             file.write_all(&payload).map_err(|error| io_error(&temporary, error))?;
-            file.flush().map_err(|error| io_error(&temporary, error))?;
+            file.sync_all().map_err(|error| io_error(&temporary, error))?;
         }
-        fs::rename(&temporary, &self.snapshot_path())
-            .map_err(|error| io_error(&self.snapshot_path(), error))?;
-        fs::write(self.checksum_path(), checksum.as_bytes())
-            .map_err(|error| io_error(&self.checksum_path(), error))?;
+        // The pending digest lets a restart distinguish a completed atomic replace
+        // from corruption, including the window before the canonical digest moves.
+        let pending = self.dir.join("snapshot.sha256.next");
+        let mut digest = fs::File::create(&pending).map_err(|error| io_error(&pending, error))?;
+        digest.write_all(checksum.as_bytes()).map_err(|error| io_error(&pending, error))?;
+        digest.sync_all().map_err(|error| io_error(&pending, error))?;
+        drop(digest);
+        fs::rename(&temporary, self.snapshot_path()).map_err(|error| io_error(&temporary, error))?;
+        #[cfg(unix)]
+        fs::File::open(&self.dir).and_then(|dir| dir.sync_all()).map_err(|e| io_error(&self.dir, e))?;
+        fs::rename(&pending, self.checksum_path()).map_err(|error| io_error(&pending, error))?;
+        #[cfg(unix)]
+        fs::File::open(&self.dir).and_then(|dir| dir.sync_all()).map_err(|e| io_error(&self.dir, e))?;
         Ok(())
     }
 
@@ -118,7 +127,8 @@ impl EngineStorage for FileStorage {
         if let Ok(expected) = fs::read_to_string(self.checksum_path()) {
             let expected = expected.trim();
             let actual = checksum(&payload);
-            if expected != actual {
+            let pending = fs::read_to_string(self.dir.join("snapshot.sha256.next")).ok();
+            if expected != actual && pending.as_deref() != Some(actual.as_str()) {
                 return Err(StorageError::Corrupt {
                     message: format!("checksum mismatch: expected {}, got {}", expected, actual),
                 });

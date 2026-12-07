@@ -76,5 +76,7 @@
   "item.kingdomnpc.clinic": "Лечебница",
   "item.kingdomnpc.temple": "Храм",
   "item.kingdomnpc.military_hospital": "Военный госпиталь",
-  "item.kingdomnpc.bandage": "Бинт"
+  "item.kingdomnpc.bandage": "Бинт",
+  "block.kingdomnpc.port": "Порт Королевства",
+  "item.kingdomnpc.port": "Порт Королевства"
 }

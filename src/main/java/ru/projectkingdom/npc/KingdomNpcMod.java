@@ -68,6 +68,7 @@ public final class KingdomNpcMod {
         KingdomSettlementRegistry.register();
         ru.projectkingdom.trade.KingdomMarketRegistry.register();
         ru.projectkingdom.life.KingdomLifeRegistry.register();
+        ru.projectkingdom.maritime.KingdomPortRegistry.register();
         KingdomCreativeTabs.register(FMLJavaModLoadingContext.get().getModEventBus());
         ru.projectkingdom.npc.compat.KingdomMcaProfessions.register(FMLJavaModLoadingContext.get().getModEventBus());
         KingdomNetwork.register();
@@ -81,6 +82,7 @@ public final class KingdomNpcMod {
         MinecraftForge.EVENT_BUS.register(this);
         MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.life.KingdomLifeService());
         MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.life.KingdomLifeEvents());
+        MinecraftForge.EVENT_BUS.register(new ru.projectkingdom.maritime.KingdomMaritimeEvents());
     }
 
     /** Register rooms even if another mod's block-use handler canceled the click.

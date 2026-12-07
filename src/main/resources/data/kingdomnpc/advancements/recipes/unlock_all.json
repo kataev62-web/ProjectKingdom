@@ -33,7 +33,8 @@
       "kingdomnpc:clinic",
       "kingdomnpc:temple",
       "kingdomnpc:military_hospital",
-      "kingdomnpc:bandage"
+      "kingdomnpc:bandage",
+      "kingdomnpc:port"
     ]
   }
 }
