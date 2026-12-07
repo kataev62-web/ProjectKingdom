@@ -19,6 +19,9 @@ public final class KingdomBookRegistry {
     public static final RegistryObject<MenuType<KingdomBookMenu>> PLAYER_BOOK_MENU = MENUS.register("player_book",
             () -> IForgeMenuType.create(KingdomBookMenu::new));
 
+    public static final RegistryObject<MenuType<ru.projectkingdom.state.KingdomStateMenu>> STATE_MENU = MENUS.register("state_panel",
+            () -> IForgeMenuType.create(ru.projectkingdom.state.KingdomStateMenu::new));
+
     private KingdomBookRegistry() {}
 
     public static void register(IEventBus bus) {

@@ -739,7 +739,7 @@ public final class KingdomMainMenu extends ChestMenu {
                     var zones=KingdomCivicsData.Zone.values();var next=zones[(plot.zone().ordinal()+1)%zones.length];
                     say(db.zone(viewer.getUUID(),dim,cx,cz,next)?"Зона: "+next:"Нет прав мэра");draw();}
                 if(slot==15){openBank(viewer);break;}
-                if(slot==16){say(db.townPaysNation(viewer.getUUID(),1)?"1 единица переведена в казну нации":"Нужны права мэра, нация и средства в казне");draw();break;}
+                if(slot==16){say("Дань доставляется физическими монетами: книга Kingdom → Государство → Казна.");draw();break;}
                 if(slot==17){
                     var town=db.townOf(viewer.getUUID());
                     if(town==null){say("Нет города");break;}

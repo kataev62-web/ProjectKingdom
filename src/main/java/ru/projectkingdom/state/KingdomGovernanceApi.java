@@ -42,8 +42,12 @@ public final class KingdomGovernanceApi {
     /** Государство игрока. */
     public static UUID stateOf(MinecraftServer server, UUID player) {
         if (server == null || player == null) return null;
-        var civics = KingdomCivicsData.get(server);
-        var town = civics.townOf(player);
+        var states = KingdomStateData.get(server);
+        for (var state : states.states()) if (state.ruler().equals(player)) return state.id();
+        for (var state : states.states()) if (states.offices(state.id()).stream().anyMatch(o -> o.holder().equals(player))) return state.id();
+        var town = KingdomCivicsData.get(server).townOf(player);
+        if (town != null && states.stateById(town.nation()) != null) return town.nation();
+        for (var state : states.states()) if (states.isCitizen(state.id(), player)) return state.id();
         return town == null ? null : town.nation();
     }
 

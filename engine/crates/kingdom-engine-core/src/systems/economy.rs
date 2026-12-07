@@ -271,6 +271,8 @@ fn collect_taxes(state: &mut EngineState, ctx: &mut StepContext, events: &mut Ve
     for settlement_id in settlement_ids {
         let Some(settlement) = state.settlements.get(&settlement_id) else { continue };
         let Some(nation_id) = settlement.nation.clone() else { continue };
+        // Physical tribute is handled by the world authority, never by a simulated ledger transfer.
+        if state.nations.get(&nation_id).map(|n| n.world_authority).unwrap_or(false) { continue; }
         let rate = settlement.tax_rate;
         if rate <= 0.0 || settlement.treasury.is_zero() {
             continue;

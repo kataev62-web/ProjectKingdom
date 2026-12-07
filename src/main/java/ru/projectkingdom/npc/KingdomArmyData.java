@@ -17,6 +17,11 @@ public final class KingdomArmyData extends SavedData {
     public Unit create(UUID owner,String name) {
         Unit u=new Unit(UUID.randomUUID(),owner,name,Order.HOLD);units.put(u.id(),u);setDirty();return u;
     }
+    /** Called by the state military register after checking command authority. */
+    public boolean transferRegistered(UUID id,UUID owner) {
+        Unit u=units.get(id);if(u==null||owner==null)return false;
+        units.put(id,new Unit(id,owner,u.name(),u.order()));setDirty();return true;
+    }
     public boolean order(UUID id,UUID owner,Order order) {
         Unit u=units.get(id);if(u==null||!u.owner().equals(owner))return false;
         units.put(id,new Unit(u.id(),u.owner(),u.name(),order));setDirty();return true;

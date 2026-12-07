@@ -207,6 +207,33 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
             settlement.founder = observed.founder_id.clone().map(NpcId::external);
             settlement.mayor = observed.mayor_id.clone().map(NpcId::external);
             settlement.territory_chunks = observed.plot_count;
+            if let (Some(nation_id), Some(name)) = (&observed.nation_id, &observed.state_name) {
+                use crate::domain::world::{NationState, Relation, RelationKind};
+                let nid = NationId::external(nation_id.clone());
+                let capital_account = format!("settlement:{}:treasury", id.as_str());
+                let balance = state.ledger.balance_of(&capital_account);
+                let legacy = format!("nation:{}:treasury", nation_id);
+                if !state.ledger.balance_of(&legacy).is_zero() {
+                    state.ledger.reconcile(state.engine_tick, &legacy, Money::ZERO, &fingerprint(observation));
+                }
+                state.ledger.set_sealed(&legacy, true);
+                let tick = state.engine_tick;
+                let nation = state.nations.entry(nid.clone()).or_insert_with(|| NationState::new(nid, name.clone()));
+                nation.name = name.clone();
+                nation.capital = Some(id.clone());
+                nation.world_authority = true;
+                nation.treasury = balance;
+                nation.tax_rate = observed.state_tax_per_mille.min(1000) as f64 / 1000.0;
+                nation.diplomacy = observed.state_relations.iter().filter_map(|(other, value)| {
+                    let kind = match value.as_str() {
+                        "NEUTRAL" => RelationKind::Neutral, "TRADE" => RelationKind::Trade,
+                        "ALLY" => RelationKind::Alliance, "WAR" => RelationKind::War,
+                        "ARMISTICE" => RelationKind::Armistice, "VASSAL" => RelationKind::Vassal,
+                        _ => return None,
+                    };
+                    Some((NationId::external(other.clone()), Relation { kind, since_tick: tick, trust: 0.0 }))
+                }).collect();
+            }
             Ok(id.as_str().to_string())
         }
         Observation::Construction(observed) => {

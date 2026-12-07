@@ -207,6 +207,8 @@ pub enum RelationKind {
     Trade,
     Alliance,
     War,
+    Armistice,
+    Vassal,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -232,6 +234,8 @@ pub struct NationState {
     pub id: NationId,
     pub name: String,
     pub capital: Option<SettlementId>,
+    #[serde(default)]
+    pub world_authority: bool,
     pub settlements: Vec<SettlementId>,
     pub treasury: Money,
     pub tax_rate: f64,
@@ -248,6 +252,7 @@ impl NationState {
             id,
             name: name.into(),
             capital: None,
+            world_authority: false,
             settlements: Vec::new(),
             treasury: Money::ZERO,
             tax_rate: 0.05,
