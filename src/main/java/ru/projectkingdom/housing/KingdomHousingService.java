@@ -307,6 +307,7 @@ public final class KingdomHousingService {
             return Outcome.fail("Рядом с кроватью нет свободного личного сундука.");
         }
         var storage = KingdomResidentHomeStorage.get(server);
+        var previousBinding = storage.binding(worker.entityId);
         if (!storage.bindHousing(worker.entityId, worker.employer, dimension, bed, chest)) {
             KingdomResidentHome.restore(worker, resident, previous);
             return Outcome.fail("Этот сундук уже закреплён за другим жителем.");
@@ -324,9 +325,57 @@ public final class KingdomHousingService {
         var updated = home.withResident(new KingdomHousingData.Resident(worker.entityId, slot, expiry))
                 .withExpiry(expiry);
         apply(server, level, updated);
+        // A move frees the place of the resident in his former house and
+        // carries his belongings to the new personal chest: nothing is lost.
+        releaseFormerHome(server, level, worker, home);
+        if (previousBinding != null && !previousBinding.chest().equals(chest))
+            moveGoods(level, previousBinding.chest(), chest);
         KingdomNpcData.get(server).setDirty();
         return Outcome.ok("Житель поселился: место " + (slot + 1) + ", аренда оплачена ("
                 + home.priceCopper() + " мед. за " + home.days() + " дн.).");
+    }
+
+    /**
+     * The place of the resident in his former house is free again.
+     *
+     * <p>The bed of the former house returns to the house: the capacity of a
+     * house is never lost by a move.
+     */
+    static void releaseFormerHome(MinecraftServer server, ServerLevel level,
+                                  KingdomNpcData.Worker worker, KingdomHousingData.Home current) {
+        if (server == null || worker == null) return;
+        for (var home : KingdomHousingData.get(server).homes()) {
+            if (current != null && home.id().equals(current.id())) continue;
+            if (home.resident(worker.entityId) == null) continue;
+            apply(server, level, home.withoutResident(worker.entityId));
+        }
+    }
+
+    /**
+     * The belongings of a resident move to his new personal chest.
+     *
+     * <p>Nothing is lost: a chest that is full keeps the rest of the goods.
+     */
+    static void moveGoods(ServerLevel level, BlockPos from, BlockPos to) {
+        if (level == null || from == null || to == null || from.equals(to)) return;
+        var source = KingdomResidentHomeStorage.chest(level, from);
+        var target = KingdomResidentHomeStorage.chest(level, to);
+        if (source == null || target == null || source == target) return;
+        for (int slot = 0; slot < source.getContainerSize(); slot++) {
+            var stack = source.getItem(slot);
+            if (stack.isEmpty()) continue;
+            boolean moved = false;
+            for (int targetSlot = 0; targetSlot < target.getContainerSize(); targetSlot++) {
+                if (!target.getItem(targetSlot).isEmpty()) continue;
+                target.setItem(targetSlot, stack.copy());
+                source.removeItem(slot, stack.getCount());
+                moved = true;
+                break;
+            }
+            if (!moved) break;
+        }
+        source.setChanged();
+        target.setChanged();
     }
 
     /**

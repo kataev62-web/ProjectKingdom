@@ -67,8 +67,23 @@ final class KingdomResidentHomeBindingTest {
         assertEquals(200, resident.homeZ);
     }
 
-    @Test void oneBunkBelongsToOneResidentOfAnySettlement() {
-        var registry = new KingdomNpcData();
+    @Test void aMoveFreesThePlaceInTheFormerHouse() {
+        var who = java.util.UUID.randomUUID();
+        var bed = new BlockPos(1, 64, 1);
+        var home = new ru.projectkingdom.housing.KingdomHousingData.Home(
+                java.util.UUID.randomUUID(), "minecraft:overworld", new BlockPos(0, 64, 0),
+                null, "0d79794e-4733-428d-8dbf-9e41ce327c13", 1,
+                java.util.List.of(new ru.projectkingdom.housing.KingdomHousingData.Resident(who, 0, 0L)),
+                0, 7, java.util.List.of(bed), null, 0L);
+        assertEquals(0, ru.projectkingdom.housing.KingdomHousingService.freeSlots(home),
+                "место жителя занято");
+        var released = home.withoutResident(who);
+        assertNull(released.resident(who), "житель больше не числится в прежнем доме");
+        assertEquals(1, ru.projectkingdom.housing.KingdomHousingService.freeSlots(released),
+                "кровать прежнего дома снова свободна");
+    }
+
+    @Test void oneBunkBelongsToOneResidentOfAnySettlement() {        var registry = new KingdomNpcData();
         var first = registry.add(java.util.UUID.randomUUID(), "Первый", "minecraft:overworld", 0L);
         var second = registry.add(java.util.UUID.randomUUID(), "Второй", "minecraft:overworld", 0L);
         var bunk = new BlockPos(10, 64, 10);
