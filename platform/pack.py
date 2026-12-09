@@ -70,7 +70,9 @@ def make(args):
                 for name in ("pkfiles.py", "profiles.py", "server.py", "backups.py", "README_RU.md", "connection.json"):
                     z.write(HERE / name, name)
                 for path in (HERE / "launcher").rglob("*"):
-                    if path.is_file() and "__pycache__" not in path.parts:
+                    # The build of the executable leaves its temporary folders in
+                    # the launcher directory: they never belong to the release.
+                    if path.is_file() and not {"__pycache__", "build", "dist"} & set(path.parts):
                         z.write(path, path.relative_to(HERE))
                 z.write(HERE.parent / "localization/install_ru.py", "install_ru.py")
                 for row in [*records, installer]:
