@@ -207,6 +207,13 @@ tasks.register('mergeEngineServices') {
     }
 }
 
+tasks.named('processResources') {
+    dependsOn tasks.named('verifyVoskModel')
+    // The model of the voice lives in the installed mod: the client speaks
+    // without a separate download.
+    from(voskModel) { into 'assets/kingdomnpc/voice' }
+}
+
 jar {
     dependsOn configurations.voiceRuntime
     dependsOn tasks.named('mergeEngineServices')
