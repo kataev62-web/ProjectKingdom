@@ -26,18 +26,20 @@ public final class KingdomMineStructureWork {
 
     /** The reason of the last refusal of a structure. */
     public static String lastReason() { return lastReason; }
+    /**
+     * The exact materials of the mine.
+     *
+     * <p>The materials are recognized by the tags of Minecraft and of
+     * TerraFirmaCraft, never by a part of a name: the fence of TFC lives in
+     * the namespace of the planks ({@code tfc:wood/planks/oak_fence}) and a
+     * fence is not a deck.
+     */
     private static boolean plank(ItemStack s){
-        if(s.isEmpty()||!(s.getItem() instanceof BlockItem))return false;
-        String id=BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
-        return id.startsWith("minecraft:")&&id.endsWith("_planks")
-            ||id.startsWith("tfc:wood/planks/");
+        return !s.isEmpty()&&s.is(net.minecraft.tags.ItemTags.PLANKS);
     }
     /** A laid deck cell is infrastructure, not untouched mineable ore. */
     public static boolean isDeckBlock(BlockState state) {
-        if (state == null || state.isAir()) return false;
-        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
-        return (id.startsWith("minecraft:") && id.endsWith("_planks"))
-            || id.startsWith("tfc:wood/planks/");
+        return state != null && !state.isAir() && state.is(net.minecraft.tags.BlockTags.PLANKS);
     }
     private static boolean available(ItemStack s,boolean ladder){
         return ladder?s.is(Items.LADDER):plank(s);
@@ -265,13 +267,10 @@ public final class KingdomMineStructureWork {
         return Result.BUILT;
     }
     public static boolean isFence(BlockState state){
-        return state.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
-            ||state.getBlock() instanceof net.minecraft.world.level.block.FenceBlock
-                &&!state.is(Blocks.NETHER_BRICK_FENCE);
+        return state!=null&&state.is(net.minecraft.tags.BlockTags.WOODEN_FENCES);
     }
     private static boolean fenceItem(ItemStack stack){
-        return !stack.isEmpty()&&stack.getItem() instanceof BlockItem item
-            &&isFence(item.getBlock().defaultBlockState());
+        return !stack.isEmpty()&&stack.is(net.minecraft.tags.ItemTags.WOODEN_FENCES);
     }
     public static Result fenceAt(ServerLevel level,Villager npc,KingdomNpcData.Worker w,BlockPos at){
         lastReason="";
