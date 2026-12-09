@@ -560,6 +560,10 @@ public final class KingdomAdminOperations {
                             var level = ctx.getSource().getLevel();
                             var storage = KingdomResidentHomeStorage.get(server);
                             storage.unbind(worker.entityId);
+                            // The place of the resident is free again: the capacity
+                            // of a house is never lost by the release of a resident.
+                            ru.projectkingdom.housing.KingdomHousingService.releaseFormerHome(
+                                    server, level, worker, null);
                             if (level.getEntity(worker.entityId) instanceof net.minecraft.world.entity.npc.Villager resident)
                                 KingdomResidentHome.forgetBed(worker, resident);
                             else {

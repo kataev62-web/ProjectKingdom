@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -28,6 +29,10 @@ import ru.projectkingdom.settlement.KingdomTavernImmigration;
  */
 public final class KingdomHousingAutonomy {
     private KingdomHousingAutonomy() {}
+
+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger();
+    /** The last reason of a refused settlement: one line of the log per resident. */
+    private static final Map<UUID, String> FAILURES = new ConcurrentHashMap<>();
 
     private static final Map<MinecraftServer, Cursor> CURSORS = new WeakHashMap<>();
 
@@ -104,8 +109,13 @@ public final class KingdomHousingAutonomy {
                     // The place of his own is a permanent home now.
                     worker.homeIsTemporary = false;
                     KingdomNpcData.get(server).setDirty();
+                    FAILURES.remove(worker.entityId);
                     notify(server, level, npc, worker, outcome.message());
+                } else {
+                    report(worker, "не поселился: " + outcome.message());
                 }
+            } else {
+                report(worker, "в доме нет свободного места.");
             }
             return;
         }
@@ -113,7 +123,10 @@ public final class KingdomHousingAutonomy {
         // No place in a house: the tavern of the settlement takes the resident in.
         if (worker.hasHome) return;
         var bed = KingdomTavernImmigration.freeTavernBed(server, town, worker.entityId);
-        if (bed == null) return;
+        if (bed == null) {
+            report(worker, "в поселении нет ни свободного места в доме, ни койки таверны.");
+            return;
+        }
         boolean changed = !worker.hasHome || worker.homeX != bed.getX()
                 || worker.homeY != bed.getY() || worker.homeZ != bed.getZ();
         worker.hasHome = true;
@@ -125,6 +138,14 @@ public final class KingdomHousingAutonomy {
         // The message of the settlement goes to the chat only when the place of
         // the resident really changed: a resident never repeats the same line.
         if (changed) notify(server, level, npc, worker, "Житель поселился в таверне: койка " + bed.toShortString() + ".");
+    }
+
+    /** The reason of a refused settlement goes to the log of the server, one line per resident. */
+    private static void report(KingdomNpcData.Worker worker, String reason) {
+        if (worker == null) return;
+        String previous = FAILURES.put(worker.entityId, reason);
+        if (reason.equals(previous)) return;
+        LOGGER.warn("[Kingdom] The resident #{} is not settled: {}", worker.id, reason);
     }
 
     /** The identity of the settlement of a resident. */

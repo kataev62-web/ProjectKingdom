@@ -48,6 +48,17 @@ final class KingdomHousingServiceTest {
                 "the rent never creates coins");
     }
 
+    @Test void aRealBedIsEnoughForAHomeOfAResident() throws Exception {
+        String service = Files.readString(
+                Path.of("src/main/java/ru/projectkingdom/housing/KingdomHousingService.java"));
+        assertFalse(service.contains("Рядом с кроватью нет свободного личного сундука."),
+                "the common chest of the house and the chest of an enterprise never stop the settlement");
+        assertTrue(service.contains("findPersonalChest("),
+                "the free chest near the bed becomes the personal chest of the resident");
+        assertTrue(service.contains("storage.bindHousing("),
+                "the personal chest of the resident is bound to his bed");
+    }
+
     @Test void theResidentialBlockAndTheSelfSettlementAreWired() throws Exception {
         String mod = Files.readString(Path.of("src/main/java/ru/projectkingdom/npc/KingdomNpcMod.java"));
         assertTrue(mod.contains("KingdomHousingRegistry.register()"));

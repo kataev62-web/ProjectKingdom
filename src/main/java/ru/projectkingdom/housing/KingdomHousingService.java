@@ -301,17 +301,15 @@ public final class KingdomHousingService {
         var bedResult = KingdomResidentHome.assignBed(level, resident, worker, bed);
         if (!bedResult.assigned()) return Outcome.fail(bedResult.message());
 
+        // A real bed is enough for a home of a resident: the personal chest is
+        // bound when a free chest stands near the bed. The common chest of the
+        // house and the chest of an enterprise are never the chest of a
+        // resident, their place near the bed does not stop the settlement.
         var chest = findPersonalChest(level, home, bed, worker.entityId);
-        if (chest == null) {
-            KingdomResidentHome.restore(worker, resident, previous);
-            return Outcome.fail("Рядом с кроватью нет свободного личного сундука.");
-        }
         var storage = KingdomResidentHomeStorage.get(server);
         var previousBinding = storage.binding(worker.entityId);
-        if (!storage.bindHousing(worker.entityId, worker.employer, dimension, bed, chest)) {
-            KingdomResidentHome.restore(worker, resident, previous);
-            return Outcome.fail("Этот сундук уже закреплён за другим жителем.");
-        }
+        if (chest != null && !storage.bindHousing(worker.entityId, worker.employer, dimension, bed, chest))
+            chest = null; // the chest near the bed belongs to another resident already
 
         long now = System.currentTimeMillis();
         var paid = payRent(server, level, home, resident, worker, now);
@@ -328,21 +326,23 @@ public final class KingdomHousingService {
         // A move frees the place of the resident in his former house and
         // carries his belongings to the new personal chest: nothing is lost.
         releaseFormerHome(server, level, worker, home);
-        if (previousBinding != null && !previousBinding.chest().equals(chest))
+        if (chest != null && previousBinding != null && !previousBinding.chest().equals(chest))
             moveGoods(level, previousBinding.chest(), chest);
         KingdomNpcData.get(server).setDirty();
         return Outcome.ok("Житель поселился: место " + (slot + 1) + ", аренда оплачена ("
-                + home.priceCopper() + " мед. за " + home.days() + " дн.).");
+                + home.priceCopper() + " мед. за " + home.days() + " дн.)."
+                + (chest == null ? " Личного сундука рядом с кроватью нет." : ""));
     }
 
     /**
      * The place of the resident in his former house is free again.
      *
      * <p>The bed of the former house returns to the house: the capacity of a
-     * house is never lost by a move.
+     * house is never lost by a move. A null current house releases the place of
+     * the resident in every house of the kingdom.
      */
-    static void releaseFormerHome(MinecraftServer server, ServerLevel level,
-                                  KingdomNpcData.Worker worker, KingdomHousingData.Home current) {
+    public static void releaseFormerHome(MinecraftServer server, ServerLevel level,
+                                         KingdomNpcData.Worker worker, KingdomHousingData.Home current) {
         if (server == null || worker == null) return;
         for (var home : KingdomHousingData.get(server).homes()) {
             if (current != null && home.id().equals(current.id())) continue;
