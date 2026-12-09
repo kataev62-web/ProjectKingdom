@@ -44,9 +44,12 @@ public final class KingdomMcaImmigration {
         if (!ModList.get().isLoaded("mca")) return false;
         boolean changed = silenceRuntime();
         changed |= patchFile();
-        if (changed)
-            LogUtils.getLogger().info("[Kingdom] The arrivals of MCA at the inns are closed: "
-                    + "the Kingdom settles the residents of the settlement itself.");
+        // The state is reported on every start of the server: the operator
+        // sees that the arrivals of MCA are closed, even when the settings of
+        // MCA were already closed by a previous run.
+        LogUtils.getLogger().info("[Kingdom] The arrivals of MCA at the inns are closed: "
+                + "the Kingdom settles the residents of the settlement itself"
+                + (changed ? "." : " (the settings of MCA were already closed)."));
         return changed;
     }
 

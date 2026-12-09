@@ -133,7 +133,7 @@ function Stop-AcceptServer([string]$logFile) {
 # Сколько жителей MCA есть рядом с точкой: одна строка на одного жителя.
 function Villager-Count([int]$cx = 0, [int]$cz = 0, [int]$radius = 0) {
     $total = 0
-    foreach ($kind in @('mca:male_villager', 'mca:female_villager')) {
+    foreach ($kind in @('minecraft:villager', 'mca:male_villager', 'mca:female_villager')) {
         if ($radius -gt 0) {
             $out = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} as @e[type={3},distance=..{4}] run data get entity @s Pos" -f $cx, 70, $cz, $kind, $radius)
         } else {
