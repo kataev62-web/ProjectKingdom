@@ -8,7 +8,9 @@
     "TownsteadShiftTickMixin",
     "TownsteadFatigueWakeMixin",
     "TownsteadShiftWorkMixin",
-    "KingdomMcaTradeMixin"
+    "KingdomMcaTradeMixin",
+    "KingdomMcaWorkplaceMixin",
+    "KingdomMcaGuardMixin"
   ],
   "injectors": {
     "defaultRequire": 1
