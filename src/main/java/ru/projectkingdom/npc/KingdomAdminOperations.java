@@ -592,7 +592,8 @@ public final class KingdomAdminOperations {
                                         + ", жильё: " + housing(ctx.getSource().getServer(), worker)
                                         + ", сумка: " + (worker.physicalBag ? "своя" : "нет")
                                         + ", сытость " + worker.hunger + ", жажда " + worker.thirst
-                                        + ", энергия " + worker.energy);
+                                        + ", энергия " + worker.energy
+                                        + ", груз предприятия: " + cargo(worker));
                                 return 1;
                             }
                             var civics = KingdomCivicsData.get(ctx.getSource().getServer());
@@ -661,6 +662,23 @@ public final class KingdomAdminOperations {
             if (stack == null || stack.isEmpty()) continue;
             if (text.length() > 0) text.append(", ");
             text.append(KingdomResidentInventory.itemId(stack)).append(" x").append(stack.getCount());
+        }
+        return text.length() == 0 ? "пусто" : text.toString();
+    }
+
+    /**
+     * The goods of the enterprise that the resident really carries.
+     *
+     * <p>The record survives the restart of the server, so the operator sees the
+     * same cargo before and after the restart.</p>
+     */
+    private static String cargo(KingdomNpcData.Worker worker) {
+        if (worker == null || worker.enterpriseCargo == null || worker.enterpriseCargo.isEmpty()) return "пусто";
+        StringBuilder text = new StringBuilder();
+        for (var held : worker.enterpriseCargo) {
+            if (held == null) continue;
+            if (text.length() > 0) text.append(", ");
+            text.append(held.itemId()).append(" x").append(held.count());
         }
         return text.length() == 0 ? "пусто" : text.toString();
     }
