@@ -699,8 +699,9 @@ public final class KingdomGraphicAtlasScreen extends Screen {
     }
 
     private void shortText(GuiGraphics gui, String text, int x, int y) {
-        if (text.length() > 23) text = text.substring(0, 22) + "…";
-        gui.drawString(font, Component.literal(text), x, y, INK, false);
+        // The name is cut by its real width, not by the number of letters.
+        gui.drawString(font, Component.literal(font.plainSubstrByWidth(text, gridWidth - 13)),
+                x, y, INK, false);
     }
 
     private void renderTiles(GuiGraphics gui) {
@@ -794,8 +795,7 @@ public final class KingdomGraphicAtlasScreen extends Screen {
             for (int[] old : drawn)
                 if (Math.abs(px - old[0]) < 80 && Math.abs(py - old[1]) < 16) overlap = true;
             if (overlap) continue;
-            String name = caption.getKey();
-            if (name.length() > 22) name = name.substring(0, 21) + "…";
+            String name = font.plainSubstrByWidth(caption.getKey(), gridWidth - 13);
             int w = Math.min(gridWidth - 4, font.width(name) + 9);
             px = Math.max(gridX + w / 2 + 2, Math.min(gridX + gridWidth - w / 2 - 2, px));
             gui.fill(px - w / 2, py - 5, px + w / 2, py + 7, 0xD334281F);

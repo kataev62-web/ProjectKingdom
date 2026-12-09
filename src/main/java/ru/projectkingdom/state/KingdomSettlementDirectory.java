@@ -29,7 +29,8 @@ import net.minecraft.world.level.saveddata.SavedData;
  */
 public final class KingdomSettlementDirectory extends SavedData {
     public static final String KEY = "kingdom_settlement_directory_v1";
-    public static final int DATA_VERSION = 1;
+    /** Version 2 adds the level of a settlement; version 1 saves load unchanged. */
+    public static final int DATA_VERSION = 2;
 
     /** Источник поселения. */
     public enum Source {
@@ -58,6 +59,8 @@ public final class KingdomSettlementDirectory extends SavedData {
     private final Map<UUID, Integer> population = new LinkedHashMap<>();
     private final Map<UUID, Integer> buildings = new LinkedHashMap<>();
     private final Map<UUID, Set<String>> borderChunks = new LinkedHashMap<>();
+    /** The level of a settlement: the town hall of the Kingdom reports it. */
+    private final Map<UUID, String> levels = new LinkedHashMap<>();
     /** The duplicates that were merged into a legal settlement of a town. */
     private final Map<UUID, UUID> merged = new LinkedHashMap<>();
     private transient MinecraftServer runtimeServer;
@@ -141,6 +144,45 @@ public final class KingdomSettlementDirectory extends SavedData {
     public Set<String> reportedBorders(UUID id) {
         Set<String> chunks = borderChunks.get(id);
         return chunks == null ? Set.of() : Set.copyOf(chunks);
+    }
+
+    /** Уровень поселения: хутор, деревня, посёлок или город. */
+    public String level(UUID id) {
+        String value = levels.get(id);
+        return value == null ? "" : value;
+    }
+
+    /**
+     * Синхронизация названия поселения: одно поселение — одно название.
+     *
+     * <p>Ратуша Kingdom — центр управления, поэтому её название становится
+     * названием поселения во всех источниках, включая карту и чертёж MCA.
+     */
+    public boolean rename(UUID settlementId, String name) {
+        Entry entry = entries.get(settlementId);
+        if (entry == null || name == null) return false;
+        String clean = name.strip();
+        if (clean.isEmpty() || clean.equals(entry.name())) return false;
+        entries.put(settlementId, new Entry(entry.id(), entry.source(), entry.externalId(), clean,
+                entry.dimension(), entry.chunkX(), entry.chunkZ(), entry.townId(),
+                entry.stateId(), entry.registeredAt()));
+        setDirty();
+        return true;
+    }
+
+    /**
+     * Синхронизация уровня поселения.
+     *
+     * <p>Уровень считается по реальным данным — числу жителей, зданий и
+     * территории, — и не выдаётся вместе с названием извне.
+     */
+    public boolean reportLevel(UUID settlementId, String level) {
+        if (settlementId == null || !entries.containsKey(settlementId)) return false;
+        String clean = level == null ? "" : level.strip();
+        if (clean.isEmpty()) return false;
+        if (clean.equals(levels.put(settlementId, clean))) return false;
+        setDirty();
+        return true;
     }
 
     // ------------------------------------------------------------ изменение
@@ -329,6 +371,7 @@ public final class KingdomSettlementDirectory extends SavedData {
                 for (int b = 0; b < borders.size(); b++) keys.add(borders.getString(b));
                 data.borderChunks.put(id, keys);
             }
+            if (row.contains("Level")) data.levels.put(id, row.getString("Level"));
         }
         // The merges are restored before the aliases: an alias of a merged
         // duplicate may only point to its legal settlement.
@@ -363,6 +406,7 @@ public final class KingdomSettlementDirectory extends SavedData {
             row.putLong("At", entry.registeredAt());
             if (population.containsKey(entry.id())) row.putInt("Population", population.get(entry.id()));
             if (buildings.containsKey(entry.id())) row.putInt("Buildings", buildings.get(entry.id()));
+            if (levels.containsKey(entry.id())) row.putString("Level", levels.get(entry.id()));
             Set<String> borders = borderChunks.get(entry.id());
             if (borders != null && !borders.isEmpty()) {
                 ListTag list = new ListTag();
