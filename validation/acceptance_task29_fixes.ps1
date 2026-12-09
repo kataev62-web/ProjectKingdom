@@ -300,8 +300,32 @@ if ($candidates.Count -gt 0) {
     $needs = $pick.needs
     $needs -match 'позиция:\s*(\S+)\s+(-?\d+),\s*(-?\d+),\s*(-?\d+)' | Out-Null
     $hx = [int]$matches[2]; $hy = [int]$matches[3]; $hz = [int]$matches[4]
-    $ox = $hx + 8; $oz = $hz + 8
     $ground = $hy
+
+    # Склады предприятий: сундук предприятия никогда не становится личным
+    # сундуком жителя, поэтому площадка дома ставится в стороне от них.
+    $cores = @()
+    foreach ($hit in [regex]::Matches($enterprises, 'ядро: (?:активно|приостановлено) minecraft:overworld (-?\d+), (-?\d+), (-?\d+)')) {
+        $cores += @{ x = [int]$hit.Groups[1].Value; z = [int]$hit.Groups[3].Value }
+    }
+
+    # Площадка дома: не ближе двенадцати блоков от ядра любого предприятия.
+    function Area-Far-From-Enterprises([int]$areaX, [int]$areaZ) {
+        foreach ($core in $cores) {
+            $cx = [Math]::Max($areaX, [Math]::Min($core.x, $areaX + 8))
+            $cz = [Math]::Max($areaZ, [Math]::Min($core.z, $areaZ + 6))
+            $dx = $core.x - $cx
+            $dz = $core.z - $cz
+            if (($dx * $dx + $dz * $dz) -lt 144) { return $false }
+        }
+        return $true
+    }
+
+    $ox = $hx + 8; $oz = $hz + 8
+    foreach ($shift in @(@(0, 0), @(16, 0), @(0, 16), @(16, 16), @(-16, 0), @(0, -16), @(-16, -16), @(24, 0), @(0, 24), @(24, 24), @(-24, 0), @(0, -24), @(-24, -24))) {
+        $candidateX = $hx + 8 + [int]$shift[0]; $candidateZ = $hz + 8 + [int]$shift[1]
+        if (Area-Far-From-Enterprises $candidateX $candidateZ) { $ox = $candidateX; $oz = $candidateZ; break }
+    }
 
     Write-Report ""
     Write-Report "[приёмка] площадка дома: $ox, $ground, $oz"
