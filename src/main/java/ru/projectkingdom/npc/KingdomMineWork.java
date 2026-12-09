@@ -41,13 +41,26 @@ public final class KingdomMineWork {
             || "minecraft:tuff".equals(id) || "minecraft:andesite".equals(id)
             || "minecraft:diorite".equals(id) || "minecraft:granite".equals(id)
             || id.startsWith("minecraft:") && id.endsWith("_ore")
+            // TFC 3.x keeps every stone family under tfc:rock/<family>/<type>:
+            // raw is the natural stone, the others are its worked forms.
+            // TFC 3.2 stores sandstone in its own registry path rather than
+            // under tfc:rock/raw/<family>; those strata are still natural rock.
+            || id.startsWith("tfc:raw_sandstone/")
             || id.startsWith("tfc:rock/raw/")
+            || id.startsWith("tfc:rock/hardened/")
+            || id.startsWith("tfc:rock/smooth/")
+            || id.startsWith("tfc:rock/cobble/")
+            || id.startsWith("tfc:rock/loose/")
+            || id.startsWith("tfc:rock/mossy_loose/")
+            || id.startsWith("tfc:rock/mossy_cobble/")
+            || id.startsWith("tfc:ore/")
+            || id.startsWith("tfc:deposit/")
             || KingdomTfcFieldRules.ore(id);
     }
 
     static boolean safeToBreak(ServerLevel level, BlockPos pos,
                                        KingdomNpcData.Worker worker) {
-        if (!level.hasChunkAt(pos) || pos.getY() <= level.getMinBuildHeight() + 1
+        if (worker == null || worker.employer == null || !level.hasChunkAt(pos) || pos.getY() <= level.getMinBuildHeight() + 1
             || pos.getY() >= level.getMaxBuildHeight() - 3
             || !worker.employer.equals(KingdomTerritories.get(level.getServer()).owner(level,pos)))
             return false;
@@ -58,7 +71,8 @@ public final class KingdomMineWork {
             || !state.getFluidState().isEmpty() || level.getBlockEntity(pos)!=null
             || state.getDestroySpeed(level,pos)<0) return false;
         if (!KingdomMineTools.matches(worker.fieldTool,needed)
-            || !worker.fieldTool.isCorrectToolForDrops(state)) return false;
+            || state.requiresCorrectToolForDrops()
+                && !worker.fieldTool.isCorrectToolForDrops(state)) return false;
         // Never deliberately open a liquid pocket or let loose gravel/sand fall.
         for (var direction : net.minecraft.core.Direction.values()) {
             BlockPos neighbor=pos.relative(direction);
@@ -93,32 +107,34 @@ public final class KingdomMineWork {
             || !binding.dimension().equals(worker.dimension)) {status(level,worker,"Нет действующей шахты");return false;}
         BlockPos core=BlockPos.of(binding.packedPos());
         if (!level.hasChunkAt(core)) return false;
+        KingdomActionEngine.pickup(level,npc,worker,2.5);
         int carried=KingdomMineCargo.minedCount(worker);
         // Construction stock is not finished ore. Deposit on cargo threshold,
         // and let the shared physical route bring the miner back to the depot.
-        if (carried >= 64) {
+        if (carried >= 64 || (carried>0&&worker.mineStatus.startsWith("Доставка добычи"))) {
             status(level,worker,"Доставка добычи на склад");
             return NpcFieldWork.deposit(level,npc,worker);
         }
-        // Central shaft selects shovel or pickaxe from the actual target block.
-        // Requiring a pickaxe first would block a soil-only start with a shovel.
-        if(KingdomMineSettings.get(level.getServer()).start(id)
-                ==KingdomMineSettings.Start.FORWARD
-            &&!NpcFieldWork.borrowTool(level,npc,worker)) {
-            status(level,worker,"Нужна исправная кирка на складе сырья");
-            return false;
-        }
-
         var settings=KingdomMineSettings.get(level.getServer());
         var start=settings.start(id);
         var area=settings.shaft(id);
         boolean central=start==KingdomMineSettings.Start.DOWN;
+        // New Forward routes use the configured full section. Already-started
+        // legacy worlds retain their original route and physical excavation.
+        if(!central&&!settings.started(id)&&settings.tunnels(id).isEmpty()){
+            UUID route=UUID.nameUUIDFromBytes((id+":forward").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            settings.addTunnel(id,new KingdomMineSettings.Tunnel(route,core.north(),0,
+                settings.heading(id),3,3,KingdomMineGalleryPlan.MAIN_LENGTH),1);
+        }
         BlockPos entrance=central && area!=null
             ?KingdomMineCentralShaftPlan.entrance(area):core.north();
+        // The entrance is the first cell of the surface layer: the miner digs
+        // it himself. Only the headroom above it and the ground under his feet
+        // have to be ready before the work starts.
         if(!level.hasChunkAt(entrance)
-            ||!level.getBlockState(entrance).isAir()
-            ||!level.getBlockState(entrance.above()).isAir()
-            ||level.getBlockState(entrance.below()).isAir()) {
+            ||(!central||settings.shaftLayer(id)==0)
+                &&(!level.getBlockState(entrance.above()).isAir()
+                    ||level.getBlockState(entrance.below()).isAir())) {
             status(level,worker,"Нужен свободный вход 1×2 с опорой под ногами: "
                 +entrance.toShortString());
             return false;
@@ -129,12 +145,42 @@ public final class KingdomMineWork {
             status(level,worker,"Выдели ствол 7×7–12×12 через блок предприятия «Шахта»");
             return false;
         }
-        var anchors=central?java.util.List.<BlockPos>of()
-            :KingdomMineLevelPlan.anchors(core,start);
         int requestedLevels=settings.levels(id);
         var heading=settings.heading(id);
-        var excavation=central?KingdomMineCentralShaftPlan.cells(
-            core,area,requestedLevels,heading):KingdomMineLevelPlan.cells(core,start);
+        // The central shaft is dug layer by layer: the whole horizontal layer
+        // of the surveyed footprint is cleared before the next one starts.
+        if (central) {
+            // Complete the selected horizon (including its deck), then execute
+            // queued galleries on that horizon without waiting for all 25 layers.
+            var readyRoutes=settings.tunnels(id).stream()
+                .filter(route->settings.shaftLayer(id)>KingdomMineStructurePlan.deckReadyAfter(
+                    (route.floor()+1)*KingdomMineSettings.LEVEL_INTERVAL,
+                    requestedLevels*KingdomMineSettings.LEVEL_INTERVAL))
+                .filter(route->settings.tunnelDistance(id,route.id())<route.length())
+                .toList();
+            if(!readyRoutes.isEmpty()){
+                boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,readyRoutes);
+                if(changed)settings.markStarted(id);
+                return changed;
+            }
+            boolean changed = KingdomMineLayerWork.tick(level,npc,worker,area,requestedLevels,heading);
+            if (changed) settings.markStarted(id);
+            if (!changed && "Все слои шахты пройдены".equals(worker.mineStatus)
+                    && KingdomMineCargo.minedCount(worker) > 0) {
+                status(level, worker, "Доставка добычи: остаток после проходки");
+                return NpcFieldWork.deposit(level,npc,worker);
+            }
+            return changed;
+        }
+        if(!settings.tunnels(id).isEmpty()){
+            boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
+            if(changed)settings.markStarted(id);
+            if(!changed && worker.mineStatus.startsWith("Тоннели пройдены") && KingdomMineCargo.minedCount(worker)>0)
+                return NpcFieldWork.deposit(level,npc,worker);
+            return changed;
+        }
+        var anchors=KingdomMineLevelPlan.anchors(core,start);
+        var excavation=KingdomMineLevelPlan.cells(core,start);
         for (var cell : excavation) {
             BlockPos floorCell=cell.target();
             BlockPos previous=cell.approach();
@@ -268,21 +314,25 @@ public final class KingdomMineWork {
                     else status(level,worker,"Идёт к месту добычи");
                     return false;
                 }
-                BlockState state=level.getBlockState(target);
-                var drops=Block.getDrops(state,level,target,level.getBlockEntity(target),
-                    npc,worker.fieldTool);
-                if (!NpcFieldWork.canFit(worker,drops)) {status(level,worker,"Сумка переполнена");return false;}
-                if (!level.setBlock(target,Blocks.AIR.defaultBlockState(),3)) return false;
+                // The break goes through the executor: the Forge break event
+                // comes first, so that TFC and every other mod may refuse the
+                // block. A direct replacement with air would skip the
+                // collapse rules and the protection of the world.
+                ItemStack realTool=KingdomActionEngine.toolOf(npc,worker,needed);
+                if(realTool.isEmpty()){
+                    status(level,worker,"Нет исправного инструмента в сумке жителя");
+                    return false;
+                }
+                var outcome=KingdomActionEngine.breakBlock(level,npc,worker,target,realTool);
+                if(!outcome.done()){
+                    status(level,worker,outcome.message());
+                    return false;
+                }
                 settings.markStarted(id);
-                for (ItemStack stack:drops) NpcFieldWork.put(worker,stack);
-                worker.fieldTool.hurt(1,level.random,null);
-                if (worker.fieldTool.isEmpty() || worker.fieldTool.getDamageValue()
-                    >=worker.fieldTool.getMaxDamage()) worker.fieldTool=ItemStack.EMPTY;
+                // The confirmed work raises the skill of the resident.
+                KingdomResidentDevelopment.get(level.getServer())
+                    .award(worker.entityId,"mining",1);
                 status(level,worker,"Добывает породу на глубине Y="+target.getY());
-                worker.fieldHarvested+=drops.stream().mapToInt(ItemStack::getCount).sum();
-                worker.skillXp++;
-                worker.energy=Math.max(0,worker.energy-1);
-                KingdomNpcData.get(level.getServer()).setDirty();
                 return true;
             }
             // At each two-block descent checkpoint build a real ladder, then

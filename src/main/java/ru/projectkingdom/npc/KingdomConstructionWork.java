@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.DirectionalPlaceContext;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -59,6 +61,12 @@ public final class KingdomConstructionWork {
 
     public static Step placeNext(MinecraftServer server, ServerLevel level,
                                  KingdomConstructionData.Project project) {
+        return placeNext(server,level,project,null);
+    }
+
+    /** Supplied material is the NPC's persisted, physically extracted one-item cargo. */
+    static Step placeNext(MinecraftServer server, ServerLevel level,
+                          KingdomConstructionData.Project project, Container suppliedMaterial) {
         Step next = next(server, project);
         if (next.result() != Result.PLACED) return next;
         if (project.status() == KingdomConstructionData.Status.CANCELLED)
@@ -103,7 +111,7 @@ public final class KingdomConstructionWork {
         if (!occupying.isAir() && !canClearObstacle(level, target, occupying))
             return new Step(Result.OBSTACLE, target, next.material());
 
-        Container depot = depot(level, marker);
+        Container depot = suppliedMaterial!=null?suppliedMaterial:depot(level, marker, project.owner());
         if (depot == null) return new Step(Result.NO_DEPOT, target, next.material());
         Item item = block.asItem();
         int slot = -1;
@@ -126,16 +134,30 @@ public final class KingdomConstructionWork {
         }
         if (!desired.canSurvive(level, target))
             return new Step(Result.OBSTACLE, target, next.material());
-        ItemStack material = depot.removeItem(slot, 1);
-        if (material.isEmpty()) return new Step(Result.NO_MATERIALS, target, next.material());
-        boolean changed = level.setBlock(target, desired, 3);
+        // Invoke the item's native placement path: mod blocks retain their placement,
+        // support and collision rules and onPlace/setPlacedBy hooks. A copied stack is
+        // consumed by BlockItem; the real depot/cargo is charged only on verified success.
+        ItemStack material = depot.getItem(slot).copyWithCount(1);
+        var properties=new net.minecraft.nbt.CompoundTag();
+        for(var property:desired.getProperties())
+            properties.putString(property.getName(),propertyValue(desired,property));
+        material.addTagElement("BlockStateTag",properties);
+        boolean changed = block.asItem() instanceof BlockItem nativeItem
+            && nativeItem.place(new DirectionalPlaceContext(level,target,Direction.DOWN,
+                material,Direction.UP)).consumesAction();
         if (!changed || !level.getBlockState(target).equals(desired)) {
-            // Some mods rewrite or discard states on neighbour updates.
-            // Never acknowledge a completed cell when the expected block is absent.
-            if (changed && level.getBlockState(target).is(desired.getBlock()))
-                level.setBlock(target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-            restoreMaterial(depot, slot, material, target);
+            // Refused placement never consumes the actual material. Remove only this
+            // attempted block, without drops, so a rewritten state cannot mint goods.
+            if (!level.getBlockState(target).isAir()) {
+                net.minecraft.world.Clearable.tryClear(level.getBlockEntity(target));
+                level.setBlock(target, Blocks.AIR.defaultBlockState(), 3);
+            }
             return new Step(Result.OBSTACLE, target, next.material());
+        }
+        ItemStack charged = depot.removeItem(slot, 1);
+        if(charged.isEmpty()) {
+            level.setBlock(target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+            return new Step(Result.NO_MATERIALS,target,next.material());
         }
         depot.setChanged();
         advance(server, project);
@@ -153,17 +175,25 @@ public final class KingdomConstructionWork {
         return state.getFluidState().isEmpty();
     }
 
-    private static void restoreMaterial(Container depot, int slot, ItemStack removed, BlockPos target) {
-        ItemStack current = depot.getItem(slot);
-        if (current.isEmpty()) {
-            depot.setItem(slot, removed);
-        } else if (ItemStack.isSameItemSameTags(current, removed)
-                && current.getCount() + removed.getCount() <= current.getMaxStackSize()) {
-            current.grow(removed.getCount());
-        } else {
-            throw new IllegalStateException("Kingdom: cannot restore building material at " + target);
+    private static <T extends Comparable<T>> String propertyValue(BlockState state,
+            net.minecraft.world.level.block.state.properties.Property<T> property) {
+        return property.getName(state.getValue(property));
+    }
+
+    /** Only a loaded and authorised adjacent depot can supply this order. */
+    static Container depot(ServerLevel level,BlockPos marker,java.util.UUID owner) {
+        BlockPos pos=depotPosition(level,marker,owner);
+        return pos==null?null:(Container)level.getBlockEntity(pos);
+    }
+    /** The depot that stands next to the marker of the site; the engine needs it to deliver. */
+    public static BlockPos depotPosition(ServerLevel level,BlockPos marker,java.util.UUID owner) {
+        var rights=KingdomTerritories.get(level.getServer());
+        for(Direction direction:Direction.Plane.HORIZONTAL) {
+            BlockPos adjacent=marker.relative(direction);
+            if(level.hasChunkAt(adjacent)&&rights.usable(level,adjacent,owner,"raw")
+                    &&level.getBlockEntity(adjacent) instanceof Container)return adjacent;
         }
-        depot.setChanged();
+        return null;
     }
 
     private static void advance(MinecraftServer server, KingdomConstructionData.Project project) {
@@ -172,13 +202,4 @@ public final class KingdomConstructionWork {
         KingdomConstructionData.get(server).advance(project.id(), 1, design.blocks().size());
     }
 
-    private static Container depot(ServerLevel level, BlockPos marker) {
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            BlockPos adjacent = marker.relative(direction);
-            if (!level.hasChunkAt(adjacent)) continue;
-            BlockEntity be = level.getBlockEntity(adjacent);
-            if (be instanceof Container container) return container;
-        }
-        return null;
-    }
 }

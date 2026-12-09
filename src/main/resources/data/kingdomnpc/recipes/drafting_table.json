@@ -10,10 +10,10 @@
       "tag": "minecraft:planks"
     },
     "C": {
-      "item": "minecraft:crafting_table"
+      "item": "tfc:wood/planks/oak_workbench"
     },
     "B": {
-      "item": "minecraft:book"
+      "item": "minecraft:paper"
     }
   },
   "result": {

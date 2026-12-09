@@ -16,7 +16,7 @@ import ru.projectkingdom.npc.KingdomTerritories;
 public final class KingdomSettlementFounding {
     public enum Result {
         CREATED, BAD_NAME, NOT_OWNER, ALREADY_FOUNDER, NEED_FREE_LAND, TOO_CLOSE,
-        OUTSIDE_WORLD, NOT_OVERWORLD, BROKEN_BLOCK, REGISTER_ERROR
+        OUTSIDE_WORLD, NOT_OVERWORLD, BROKEN_BLOCK, REGISTER_ERROR, PERMISSION_REQUIRED
     }
     private KingdomSettlementFounding(){}
 
@@ -75,6 +75,12 @@ public final class KingdomSettlementFounding {
         for(var plot:civic.mapPlots(dimension))
             if(Math.abs((long)plot.x()-cx)<=3 && Math.abs((long)plot.z()-cz)<=3)
                 return Result.TOO_CLOSE;
+        // Near a city the administration of that city must allow the founding.
+        // Far from every city the permission is not needed, but the duty of
+        // the tribute remains.
+        var permission=ru.projectkingdom.state.KingdomStateService
+            .checkFoundingPermission(player,dimension,cx,cz);
+        if(!permission.ok())return Result.PERMISSION_REQUIRED;
         // Repair only a truly EMPTY legacy ghost town. Check before reserving
         // the chunk in the legacy claim mirror to avoid orphan claims on refusal.
         if(recoverGhost && (!civic.townPlots(oldTown.id(),0,1).isEmpty()
@@ -103,8 +109,23 @@ public final class KingdomSettlementFounding {
             ((AdministrativeCoreBlockEntity)placed).bind(founded.id(),player.getUUID(),AdministrativeKind.TOWN_HALL);
         }else ((KingdomSettlementCharterEntity)placed).establish(founded.id());
         KingdomSettlementRanks.get(server).initializeHamlet(founded.id());
+        // The charter buys the whole hamlet territory at once: 64 chunks
+        // around the founding plot instead of a single 16x16 square. Free
+        // land is joined, foreign land is never taken.
+        var territory=ru.projectkingdom.state.KingdomSettlementExpansion
+            .apply(server,founded.id(),ru.projectkingdom.settlement.KingdomSettlementGrowth.Rank.HAMLET);
+        // A settlement founded on the land of a state belongs to that state.
+        var states=ru.projectkingdom.state.KingdomStateData.get(server);
+        var stateOfLand=states.borderOwner(dimension,cx,cz);
+        if(stateOfLand!=null&&states.stateById(stateOfLand)!=null)
+            civic.setNation(founded.id(),stateOfLand);
+        // The permanent settlement identifier is stable for the whole life of
+        // the settlement.
+        var directory=ru.projectkingdom.state.KingdomSettlementDirectory.get(server);
+        directory.register(founded.id(),title,dimension,cx,cz,founded.id(),System.currentTimeMillis());
         player.sendSystemMessage(Component.literal("[Kingdom] Основан хутор «"+title+
-                "». Стартовая земля 16×16 зарегистрирована. Постройте здания и расширяйтесь через карту."));
+                "». Территория хутора: "+territory.added()+" чанков из 64. Постройте здания и расширяйтесь через карту."));
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.SETTLEMENT_FOUNDED);
         return Result.CREATED;
     }
     public static String notice(Result result){
@@ -119,6 +140,7 @@ public final class KingdomSettlementFounding {
             case NOT_OVERWORLD -> "Поселение можно основать только в обычном мире.";
             case BROKEN_BLOCK -> "Ратуша не найдена, уже привязана или вы слишком далеко.";
             case REGISTER_ERROR -> "Не удалось зарегистрировать поселение. Проверьте сервер.";
+            case PERMISSION_REQUIRED -> "Рядом есть город: нужно его разрешение на основание поселения.";
         };
     }
 }

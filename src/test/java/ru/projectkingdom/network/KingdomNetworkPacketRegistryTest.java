@@ -21,8 +21,8 @@ class KingdomNetworkPacketRegistryTest {
             count++;
         }
         assertTrue(count>=21);
-        assertTrue(source.contains("private static final String PROTOCOL=\"13-mine-volume\""),
-                "Admin UI, recorded voice and current menus require matching packet version 13-mine-volume");
+        assertTrue(source.contains("private static final String PROTOCOL=\"16-avalon-v1\""),
+                "Admin UI, recorded voice and current menus require matching packet version 16-avalon-v1");
         assertTrue(source.contains("40,NpcVoiceRequestPacket.class"));
         assertTrue(source.contains("41,NpcSpeechPacket.class"));
     }

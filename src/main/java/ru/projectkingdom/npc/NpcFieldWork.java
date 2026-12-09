@@ -26,6 +26,11 @@ import java.util.UUID;
  */
 public final class NpcFieldWork {
     private NpcFieldWork() {}
+
+    static boolean residentFood(ItemStack stack){
+        return stack!=null&&!stack.isEmpty()
+            &&(stack.getItem().isEdible()||KingdomNpcNutrition.hasFoodCapability(stack));
+    }
     public static final int MAX_CARRIED = 9 * 64;
     private static final int RADIUS = 6;
 
@@ -45,6 +50,9 @@ public final class NpcFieldWork {
     }
     static void put(KingdomNpcData.Worker w, ItemStack item) {
         if(item.isEmpty())return;
+        // The goods that the Kingdom itself hands over are the cargo of the
+        // enterprise; the personal belongings of the resident never are.
+        if(!KingdomResidentInventory.isPersonalBelonging(item))KingdomProfessionWork.markCargo(w,item);
         ItemStack remaining=item.copy();
         for(ItemStack stack:w.fieldInventory)if(ItemStack.isSameItemSameTags(stack,remaining)){
             int add=Math.min(stack.getMaxStackSize()-stack.getCount(),remaining.getCount());
@@ -118,7 +126,7 @@ public final class NpcFieldWork {
         if(w.employer==null || !w.hasSource)return false;
         BlockPos pos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,w.employer,"raw"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
+        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
         BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
         for(int i=0;i<c.getContainerSize();i++){
             ItemStack stack=c.getItem(i);
@@ -137,7 +145,7 @@ public final class NpcFieldWork {
         BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
         if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,
                 KingdomNpcFarmOwner.workOwner(level,w),"finished"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
+        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
         BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
         boolean moved=false;
         java.util.Set<String> reservedSeeds=new java.util.HashSet<>();
@@ -147,8 +155,20 @@ public final class NpcFieldWork {
                     if(field.enabled() && !field.seedId().isBlank())reservedSeeds.add(field.seedId());
         for(int inv=0;inv<w.fieldInventory.size();){
             ItemStack s=w.fieldInventory.get(inv);
+            // The finished warehouse is for saleable production, not resident
+            // rations. Leave vanilla and TFC food (including spoiled TFC food,
+            // whose capability is still present) in the resident's own bag.
+            if(!KingdomProfessionWork.isCargo(w,s)){
+                inv++;continue; // The belongings of the resident are not the goods of the enterprise.
+            }
+            if(residentFood(s)){
+                inv++;continue;
+            }
             if("miner".equals(w.job) && KingdomMineCargo.isSupply(s)) {
                 inv++;continue; // Torches and TFC beams stay in the miner's supply bag.
+            }
+            if("lumberjack".equals(w.job)&&KingdomTfcForestry.usableAxe(s)){
+                inv++;continue; // Keep real spare logging axes in the work bag.
             }
             if(reservedSeeds.contains(BuiltInRegistries.ITEM.getKey(s.getItem()).toString())
                     || ("lumberjack".equals(w.job)

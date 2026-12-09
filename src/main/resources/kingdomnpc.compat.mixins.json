@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "ru.projectkingdom.npc.compat.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "KingdomBrainScheduleMixin",
+    "TownsteadShiftTickMixin",
+    "TownsteadFatigueWakeMixin",
+    "TownsteadShiftWorkMixin",
+    "KingdomMcaTradeMixin",
+    "KingdomMcaWorkplaceMixin",
+    "KingdomMcaGuardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "KingdomMcaScreenMixin"
+  ]
+}

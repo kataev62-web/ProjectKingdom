@@ -15,6 +15,8 @@ import ru.projectkingdom.administration.KingdomAdministrationRegistry;
 import ru.projectkingdom.network.NpcSpeechClientBridge;
 import ru.projectkingdom.settlement.KingdomSettlementRegistry;
 import ru.projectkingdom.settlement.KingdomSettlementScreen;
+import ru.projectkingdom.maritime.KingdomPortRegistry;
+import ru.projectkingdom.maritime.KingdomPortScreen;
 import ru.projectkingdom.npc.voice.client.NpcVoiceClient;
 import ru.projectkingdom.npc.voice.client.NpcVoiceKeyHandler;
 
@@ -25,9 +27,11 @@ public final class KingdomBookClient {
         event.enqueueWork(() -> NpcSpeechClientBridge.install(NpcVoiceClient::acceptSpeech));
         event.enqueueWork(NpcVoiceKeyHandler::warmUp);
         event.enqueueWork(() -> MenuScreens.register(KingdomBookRegistry.PLAYER_BOOK_MENU.get(), KingdomBookScreen::new));
+        event.enqueueWork(() -> MenuScreens.register(KingdomBookRegistry.STATE_MENU.get(), ru.projectkingdom.state.KingdomStateScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomEconomyRegistry.PURSE_MENU.get(), MoneyPurseScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomEnterpriseRegistry.CORE_MENU.get(), EnterpriseCoreScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomAdministrationRegistry.CORE_MENU.get(), AdministrativeCoreScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomSettlementRegistry.MENU.get(), KingdomSettlementScreen::new));
+        event.enqueueWork(() -> MenuScreens.register(KingdomPortRegistry.MENU.get(), KingdomPortScreen::new));
     }
 }

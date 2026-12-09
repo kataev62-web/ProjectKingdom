@@ -10,7 +10,7 @@
       "tag": "minecraft:planks"
     },
     "I": {
-      "item": "minecraft:bread"
+      "item": "tfc:food/wheat_bread"
     }
   },
   "result": {

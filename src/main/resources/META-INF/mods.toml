@@ -7,6 +7,11 @@ version="0.1.0-stage0-voice3.3"
 displayName="Project Kingdom NPC"
 authors="Project Kingdom"
 description='''Project Kingdom game core: launcher identity boundary, permanent player Book, Avalon spawn policy and isolated feature modules.'''
+# The compatibility mixins are registered the documented Forge way as well as
+# through the manifest attribute: the buttons of the Kingdom in the menu of MCA
+# and the protection of the profession of a resident depend on them.
+[[mixins]]
+config="kingdomnpc.compat.mixins.json"
 [[dependencies.kingdomnpc]]
 modId="forge"
 mandatory=true
@@ -18,4 +23,17 @@ modId="minecraft"
 mandatory=true
 versionRange="[1.20.1,1.20.2)"
 ordering="NONE"
+side="BOTH"
+
+[[dependencies.kingdomnpc]]
+modId="mcacrime"
+mandatory=false
+versionRange="[0.7.7,)"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.kingdomnpc]]
+modId="mcareputation"
+mandatory=false
+versionRange="[0.6.2,)"
+ordering="AFTER"
 side="BOTH"

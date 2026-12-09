@@ -2,10 +2,15 @@ name: Build Project Kingdom
 
 on:
   push:
-    branches: [main, feature/vanilla-female-skirt-bust-20261026]
+    branches: [main, feature/vanilla-female-skirt-bust-20261026, nika/shaft-deck-fix-wave2]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_verified_test_jar:
+        description: 'Publish the exact server-verified task15 JAR'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -13,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -26,12 +33,80 @@ jobs:
       - name: Build and test
         run: |
           chmod +x gradlew
-          ./gradlew test build --no-daemon
+          ./gradlew clean test build assembleNpcRuntimeValidation --no-daemon
           python3 03_verify_project.py
+
+      - name: Prepare exact-commit artifact
+        run: |
+          mkdir -p build/distribution
+          cp build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/distribution/
+          cp docs/npc-unified-life/INSTALL_AND_ACCEPTANCE_RU.md build/distribution/
+          cp docs/GAMEPLAY_ACCEPTANCE_V3_RU.md build/distribution/
+          cp docs/GAMEPLAY_FIXES_V4_RU.md build/distribution/
+          cp validation/npc-runtime/task15-server-results.txt build/distribution/SERVER_RESULTS_TASK15.txt
+          cp scripts/npc-unified-life/dependencies.lock.json build/distribution/
+          git rev-parse HEAD > build/distribution/COMMIT.txt
+          cd build/distribution
+          sha256sum kingdomnpc-*.jar > SHA256SUMS
 
       - name: Upload mod JAR
         uses: actions/upload-artifact@v4
         with:
-          name: kingdomnpc-stage0
-          path: build/libs/kingdomnpc-*.jar
+          name: kingdomnpc-rc-${{ github.event.pull_request.head.sha || github.sha }}
+          path: build/distribution/*
           if-no-files-found: error
+
+      - name: Real Forge TFC miner acceptance
+        if: github.ref == 'refs/heads/nika/shaft-deck-fix-wave2'
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/kingdom-shaft"
+          mkdir -p "$ROOT"
+          python3 scripts/npc-unified-life/prepare.py --profile current-client --output "$ROOT/assets" --server-dir "$ROOT/baseline"
+          (cd "$ROOT/baseline" && java -jar "$ROOT/assets/forge-1.20.1-47.4.10-installer.jar" --installServer)
+          printf 'eula=true\n' > "$ROOT/baseline/eula.txt"
+          NPC_RUNTIME_PROBE=autonomous NPC_RUNTIME_ROCK=true bash validation/npc-runtime/run.sh "$ROOT/baseline" "$ROOT/runtime" build/libs/kingdomnpc-0.1.0-stage0-voice3.3.jar build/validation
+
+      - name: Upload real miner acceptance logs
+        if: always() && github.ref == 'refs/heads/nika/shaft-deck-fix-wave2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingdomnpc-shaft-runtime-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/kingdom-shaft/runtime/npc-runtime-phase-*.log
+            ${{ runner.temp }}/kingdom-shaft/runtime/npc-runtime-world/npc-autonomous-PASS
+          if-no-files-found: warn
+
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kingdomnpc-verification-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            build/reports/tests/test/
+            build/test-results/test/
+            build/validation/*runtime-validation*.jar
+          if-no-files-found: warn
+
+  publish_verified_test_jar:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified_test_jar && github.ref == 'refs/heads/codex/gameplay-fixes-v4'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download exact-commit build
+        uses: actions/download-artifact@v4
+        with:
+          name: kingdomnpc-rc-${{ github.sha }}
+          path: distribution
+      - name: Publish only the server-verified bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd distribution
+          printf '%s  %s\n' '600822af379e0de4f85043b1f304c2033a85744ac7c9959c276bc6821d1bcfd7' 'kingdomnpc-0.1.0-stage0-voice3.3.jar' | sha256sum --check -
+          gh release upload task15-test-20261206 kingdomnpc-0.1.0-stage0-voice3.3.jar SHA256SUMS GAMEPLAY_FIXES_V4_RU.md SERVER_RESULTS_TASK15.txt --clobber

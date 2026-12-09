@@ -34,7 +34,30 @@ public final class KingdomNpcWorkshopData extends SavedData {
             if(p!=null&&stage.running()&&p.enterprise().equals(enterprise)&&p.output().equals(item))
                 sum+=stage.expectedYield();
         }
+        for(var e:products.entrySet()) {
+            var p=plans.get(e.getKey());
+            if(!e.getKey().equals(excludingWorker)&&p!=null&&p.enterprise().equals(enterprise)
+                    &&p.output().equals(item))sum+=e.getValue().getCount();
+        }
         return (int)Math.min(sum,Integer.MAX_VALUE);
+    }
+    /** Actual recipe output carried to FINISHED, including native NBT and traits. */
+    private final Map<UUID,net.minecraft.world.item.ItemStack> products=new LinkedHashMap<>();
+    public net.minecraft.world.item.ItemStack product(UUID worker) {
+        return products.getOrDefault(worker,net.minecraft.world.item.ItemStack.EMPTY).copy();
+    }
+    boolean carryProduct(UUID worker,net.minecraft.world.item.ItemStack actual) {
+        Plan plan=plans.get(worker);
+        if(plan==null||products.containsKey(worker)||actual.isEmpty()
+                ||!plan.output().equals(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getKey(actual.getItem()).toString()))return false;
+        products.put(worker,actual.copy());setDirty();return true;
+    }
+    /** Server lifecycle hook: remove custody before a death drop or explicit transfer. */
+    public net.minecraft.world.item.ItemStack releaseProduct(UUID worker) {
+        var removed=products.remove(worker);
+        if(removed==null)return net.minecraft.world.item.ItemStack.EMPTY;
+        setDirty();return removed;
     }
     private final Map<UUID,Plan> plans=new LinkedHashMap<>();
     private final Map<UUID,Progress> progress=new LinkedHashMap<>();
@@ -48,6 +71,7 @@ public final class KingdomNpcWorkshopData extends SavedData {
     public boolean enabled(UUID worker){return enabled.getOrDefault(worker,false);}
     /** All authorisation and server recipe validation happens BEFORE this trusted entry point. */
     void configure(Plan p){
+        if(!product(p.worker()).isEmpty())throw new IllegalStateException("Workshop output in transit");
         plans.put(p.worker(),p);progress.remove(p.worker());enabled.put(p.worker(),false);setDirty();
     }
     void setEnabled(UUID worker,boolean value){
@@ -74,7 +98,7 @@ public final class KingdomNpcWorkshopData extends SavedData {
     }
     void clear(UUID worker){if(progress.remove(worker)!=null)setDirty();}
     /** Existing worker and job identity are never inferred from an untrusted NBT plan. */
-    private static KingdomNpcWorkshopData load(CompoundTag root){
+    static KingdomNpcWorkshopData load(CompoundTag root){
         var d=new KingdomNpcWorkshopData();
         for(Tag raw:root.getList("Plans",Tag.TAG_COMPOUND)){
             var t=(CompoundTag)raw;
@@ -96,6 +120,12 @@ public final class KingdomNpcWorkshopData extends SavedData {
             if(p!=null && p.recipe().equals(t.getString("Recipe")))
                 d.progress.put(id,new Progress(id,Math.max(0,t.getLong("Ready")),p.recipe(),true,t.contains("Yield",Tag.TAG_INT)?Math.max(1,t.getInt("Yield")):p.high()));
         }
+        for(Tag raw:root.getList("Products",Tag.TAG_COMPOUND)) {
+            var t=(CompoundTag)raw;
+            if(!t.hasUUID("Worker"))continue;
+            var actual=net.minecraft.world.item.ItemStack.of(t.getCompound("Stack"));
+            d.carryProduct(t.getUUID("Worker"),actual);
+        }
         return d;
     }
     @Override public CompoundTag save(CompoundTag root){
@@ -111,6 +141,10 @@ public final class KingdomNpcWorkshopData extends SavedData {
         records=new ListTag();for(Progress p:progress.values()){
             var t=new CompoundTag();t.putUUID("Worker",p.worker());t.putLong("Ready",p.readyAt());
             t.putString("Recipe",p.recipe());t.putInt("Yield",p.expectedYield());records.add(t);
-        }root.put("Progress",records);return root;
+        }root.put("Progress",records);
+        var held=new ListTag();products.forEach((worker,actual)->{
+            var t=new CompoundTag();t.putUUID("Worker",worker);
+            t.put("Stack",actual.save(new CompoundTag()));held.add(t);
+        });root.put("Products",held);return root;
     }
 }

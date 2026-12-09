@@ -20,7 +20,56 @@ public final class KingdomMineSelection {
     private record Pending(UUID mine,String dimension,BlockPos first,long expiry){}
     private static final Map<UUID,Pending> ACTIVE=new ConcurrentHashMap<>();
 
-    public static void cancel(UUID user){ACTIVE.remove(user);}
+    private record Branch(UUID mine,String dimension,int floor,KingdomMineSettings.Heading heading,long expiry){}
+    private static final Map<UUID,Branch> BRANCHES=new ConcurrentHashMap<>();
+    public static void cancel(UUID user){ACTIVE.remove(user);BRANCHES.remove(user);}
+
+    /** The owner chooses the junction physically in the finished tunnel. */
+    public static boolean beginBranch(ServerPlayer player,UUID mine){
+        var firms=KingdomEnterpriseData.get(player.getServer());
+        var firm=firms.find(mine);
+        var core=firms.core(mine);
+        if(firm==null||core==null||!core.active()||firms.kind(mine)!=EnterpriseKind.MINE
+            ||!firm.owner().equals(player.getUUID())
+            ||!core.dimension().equals(player.serverLevel().dimension().location().toString()))return false;
+        var settings=KingdomMineSettings.get(player.getServer());
+        int floor=settings.tunnelFloor(mine);
+        if(settings.tunnels(mine).stream().noneMatch(route->route.floor()==floor
+            &&settings.tunnelDistance(mine,route.id())>=3))return false;
+        cancel(player.getUUID());
+        KingdomFarmSelection.cancel(player.getUUID());
+        KingdomForestSelection.cancel(player.getUUID());
+        ru.projectkingdom.enterprise.EnterpriseBuildingSelection.cancel(player.getUUID());
+        BRANCHES.put(player.getUUID(),new Branch(mine,core.dimension(),floor,
+            settings.galleryHeading(mine),player.serverLevel().getGameTime()+6000));
+        player.sendSystemMessage(Component.literal("[Шахта] Ответвление: этаж "+floor
+            +", направление "+settings.galleryHeading(mine).label()
+            +". Спустись в готовый тоннель и отметь пол между опорами Shift+ПКМ пустой рукой."));
+        return true;
+    }
+
+    private static boolean selectBranch(PlayerInteractEvent.RightClickBlock event,ServerPlayer player){
+        var pending=BRANCHES.get(player.getUUID());
+        if(pending==null)return false;
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        var level=player.serverLevel();
+        if(level.getGameTime()>pending.expiry()
+            ||!pending.dimension().equals(level.dimension().location().toString())){
+            cancel(player.getUUID());return true;
+        }
+        if(!player.isShiftKeyDown()||!player.getMainHandItem().isEmpty()
+            ||event.getFace()!=net.minecraft.core.Direction.UP
+            ||event.getPos().distSqr(player.blockPosition())>64){
+            player.sendSystemMessage(Component.literal("[Шахта] Отметь верхнюю грань пола Shift+ПКМ пустой рукой."));
+            return true;
+        }
+        var result=KingdomMineTunnelService.createBranch(player,pending.mine(),pending.floor(),
+            pending.heading(),event.getPos());
+        player.sendSystemMessage(Component.literal("[Шахта] "+result.message()));
+        if(result.ok())cancel(player.getUUID());
+        return true;
+    }
     public static boolean begin(ServerPlayer player,UUID mine){
         var enterprises=KingdomEnterpriseData.get(player.getServer());
         var company=enterprises.find(mine);
@@ -34,6 +83,7 @@ public final class KingdomMineSelection {
         KingdomFarmSelection.cancel(player.getUUID());
         KingdomForestSelection.cancel(player.getUUID());
         ru.projectkingdom.enterprise.EnterpriseBuildingSelection.cancel(player.getUUID());
+        cancel(player.getUUID());
         ACTIVE.put(player.getUUID(),new Pending(mine,binding.dimension(),null,
             player.serverLevel().getGameTime()+2400));
         ru.projectkingdom.network.KingdomVolumeSelectionPacket.send(player,
@@ -48,8 +98,9 @@ public final class KingdomMineSelection {
 
     public static boolean select(PlayerInteractEvent.RightClickBlock event){
         if(!(event.getEntity() instanceof ServerPlayer player)
-            ||event.getHand()!=InteractionHand.MAIN_HAND
-            ||!ACTIVE.containsKey(player.getUUID()))return false;
+            ||event.getHand()!=InteractionHand.MAIN_HAND)return false;
+        if(BRANCHES.containsKey(player.getUUID()))return selectBranch(event,player);
+        if(!ACTIVE.containsKey(player.getUUID()))return false;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         var p=ACTIVE.get(player.getUUID());
@@ -128,7 +179,7 @@ public final class KingdomMineSelection {
         player.sendSystemMessage(Component.literal("[Шахта] Центральный ствол: "
             +width+"×"+length+", глубина "
             +(KingdomMineSettings.get(player.getServer()).levels(p.mine())*5)
-            +". Схема сохранена. Вход рассчитан по центру южной стены. "
+            +". Схема сохранена. Вход рассчитан у западного угла ствола. "
             +"Режим «Сразу вниз» включён автоматически. Направление галерей — в блоке предприятия."));
         return true;
     }

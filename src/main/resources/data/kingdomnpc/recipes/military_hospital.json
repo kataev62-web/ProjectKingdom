@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    "BFB",
+    "SPS"
+  ],
+  "key": {
+    "I": {
+      "item": "tfc:metal/ingot/wrought_iron"
+    },
+    "B": {
+      "item": "tfc:metal/bars/wrought_iron"
+    },
+    "F": {
+      "item": "tfc:torch"
+    },
+    "S": {
+      "item": "tfc:rock/bricks/granite"
+    },
+    "P": {
+      "item": "minecraft:white_wool"
+    }
+  },
+  "result": {
+    "item": "kingdomnpc:military_hospital"
+  }
+}

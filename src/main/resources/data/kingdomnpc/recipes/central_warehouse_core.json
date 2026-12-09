@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "pattern": ["SWS", "WCW", "SWS"],
   "key": {
-    "S": {"item": "minecraft:stone_bricks"},
-    "W": {"item": "minecraft:oak_planks"},
-    "C": {"item": "minecraft:barrel"}
+    "S": {"item": "tfc:rock/bricks/granite"},
+    "W": {"item": "tfc:wood/planks/oak"},
+    "C": {"item": "tfc:wood/barrel/oak"}
   },
   "result": {"item": "kingdomnpc:central_warehouse_core"}
 }

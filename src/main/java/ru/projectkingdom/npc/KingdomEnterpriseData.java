@@ -41,6 +41,8 @@ public final class KingdomEnterpriseData extends SavedData {
     public record Trade(UUID id, UUID offer, UUID buyer, UUID seller, int count, long copper, TradeState state) {}
 
     private final Map<UUID, Enterprise> firms = new LinkedHashMap<>();
+    /** The server of the running world. It is needed for the journal of Avalon. */
+    private MinecraftServer server;
     /** Durable audit trail. Closing never erases a business ID or historical trades. */
     public record ClosedBusiness(UUID id,UUID owner,String name,long gameDay) {}
     private final Map<UUID,ClosedBusiness> closedBusinesses=new LinkedHashMap<>();
@@ -301,6 +303,7 @@ public final class KingdomEnterpriseData extends SavedData {
 
     public static KingdomEnterpriseData get(MinecraftServer server) {
         KingdomEnterpriseData data = server.overworld().getDataStorage().computeIfAbsent(KingdomEnterpriseData::load, KingdomEnterpriseData::new, KEY);
+        data.server = server;
         data.connectJournal(server);
         return data;
     }
@@ -308,6 +311,26 @@ public final class KingdomEnterpriseData extends SavedData {
     public Enterprise find(UUID id) { return firms.get(id); }
     public Collection<Enterprise> ownedAll(UUID owner) {
         return firms.values().stream().filter(f -> f.owner().equals(owner)).toList();
+    }
+
+    /** Reassigns an estate's enterprises without moving their cash, workers, buildings or trade IDs. */
+    public boolean inheritOwnership(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        List<Enterprise> estate = new ArrayList<>(ownedAll(deceased));
+        if (!canInheritOwnership(deceased, heir)) return false;
+        for (Enterprise firm : estate) {
+            firms.put(firm.id(), new Enterprise(firm.id(), heir, firm.name(), firm.cash()));
+            EnterpriseCoreBinding core = cores.get(firm.id());
+            if (core != null) cores.put(firm.id(), new EnterpriseCoreBinding(core.enterpriseId(), heir,
+                    core.kind(), core.dimension(), core.packedPos(), core.active()));
+            if (selections.remove(deceased, firm.id())) selections.putIfAbsent(heir, firm.id());
+        }
+        if (!estate.isEmpty()) setDirty();
+        return true;
+    }
+    public boolean canInheritOwnership(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        return ownedAll(heir).size() + ownedAll(deceased).size() <= MAX_BUSINESSES;
     }
     public Enterprise owned(UUID owner) {
         UUID selected = selections.get(owner);
@@ -340,7 +363,12 @@ public final class KingdomEnterpriseData extends SavedData {
     public EnterpriseKind kind(UUID enterprise){return kinds.getOrDefault(enterprise,EnterpriseKind.LEGACY);}
     public EnterpriseCoreBinding core(UUID enterprise){return cores.get(enterprise);}
     public boolean mayManage(UUID actor,UUID enterprise){
-        Enterprise firm=firms.get(enterprise);return actor!=null&&firm!=null&&firm.owner().equals(actor);
+        Enterprise firm=firms.get(enterprise);
+        if(actor==null||firm==null)return false;
+        if(firm.owner().equals(actor))return true;
+        // The appointed manager of §13 acts for the enterprise like the owner does.
+        if(server==null)return false;
+        return KingdomEnterpriseManagerData.get(server).mayAct(server,actor,enterprise);
     }
     public EnterpriseActivation activateCore(UUID actor,UUID enterprise,EnterpriseKind kind,String dimension,long packedPos){
         Enterprise firm=firms.get(enterprise);
@@ -353,7 +381,11 @@ public final class KingdomEnterpriseData extends SavedData {
         for(EnterpriseCoreBinding other:cores.values())if(other.active()&&other.dimension().equals(dimension)
                 &&other.packedPos()==packedPos&&!other.enterpriseId().equals(enterprise))return EnterpriseActivation.INVALID_LOCATION;
         cores.put(enterprise,new EnterpriseCoreBinding(enterprise,firm.owner(),kind,dimension,packedPos,true));
-        setDirty();return EnterpriseActivation.ACTIVATED;
+        setDirty();
+        // The enterprise really started, so the journal of Avalon records it.
+        if(server!=null)ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,actor,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.ENTERPRISE_REGISTERED);
+        return EnterpriseActivation.ACTIVATED;
     }
     /**
      * Heal a legacy/stale active marker only when its former chunk is loaded
@@ -426,6 +458,24 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));setDirty();return true;
     }
     /**
+     * Administrative deposit of real coins into the till of the company block.
+     * The same physical coins that the owner deposits at the counter: the
+     * ledger of the enterprise follows the coins that really lie in the till.
+     */
+    public boolean depositCoins(ServerLevel level, UUID enterprise, long amount) {
+        Enterprise firm=firms.get(enterprise);
+        EnterpriseCoreBinding core=cores.get(enterprise);
+        if (firm==null||core==null||!core.active()||level==null||amount<=0||amount>1_000_000)
+            return false;
+        if (!core.dimension().equals(level.dimension().location().toString())) return false;
+        var cash=EnterpriseAccessService.snapshot(level,this,enterprise,EnterpriseBindingRole.CASHBOX);
+        if (cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE) return false;
+        if (KingdomPhysicalCash.value(cash.container())<firm.cash()) return false;
+        if (!KingdomPhysicalCash.depositCoins(cash.container(),amount)) return false;
+        firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));
+        setDirty(); return true;
+    }
+    /**
      * A guest pays at the real hotel/tavern reception and into the firm's
      * prebound physical cashbox. Bank accounts are never used for room rent.
      * The full on-server validation is repeated at click time.
@@ -472,6 +522,8 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+price));
         setDirty();
         payer.getInventory().setChanged();
+        if (!renewal && room.purpose() == ru.projectkingdom.property.KingdomRentalsData.Purpose.HOME)
+            ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(payer, ru.projectkingdom.quest.AvalonQuestHooks.Fact.HOUSE_RENT);
         return true;
     }
 
@@ -544,6 +596,23 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(firm.id(),new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()-amount));
         actor.getInventory().setChanged();setDirty();return true;
     }
+    /**
+     * Ledger credit of a firm after the real coins of a sale reached its till.
+     *
+     * <p>The ledger of a firm only grows as far as the real coins of its cashbox
+     * allow: a sale that paid the seller in physical copper can be booked here,
+     * a payment that never arrived cannot.
+     */
+    public boolean creditTill(ServerLevel level,UUID enterprise,long amount) {
+        if(level==null||enterprise==null||amount<=0||amount>1_000_000)return false;
+        Enterprise firm=firms.get(enterprise);
+        if(firm==null||firm.cash()>Long.MAX_VALUE-amount)return false;
+        var cash=EnterpriseAccessService.snapshot(level,this,enterprise,EnterpriseBindingRole.CASHBOX);
+        if(cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE)return false;
+        if(KingdomPhysicalCash.value(cash.container())<firm.cash()+amount)return false;
+        firms.put(enterprise,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()+amount));
+        setDirty();return true;
+    }
     /** Trusted payroll adapter. The payroll subsystem must verify an existing earned debt.
      * Never expose this endpoint directly as an arbitrary-amount player command.
      */
@@ -560,17 +629,26 @@ public final class KingdomEnterpriseData extends SavedData {
     /** Trusted NPC wage payout: funds come only from a funded firm and a physical desk visit.
      * The caller validates earned debt and capacity in the NPC's actual persistent coin purse.
      */
-    boolean debitVerifiedNpcWage(ServerLevel level, UUID business, UUID npcId,long amount) {
+    boolean payVerifiedNpcWage(ServerLevel level, UUID business, KingdomNpcData.Worker worker,long amount) {
         Enterprise firm=firms.get(business);
         if(firm==null || amount<=0 || amount>10000 || firm.cash()<amount)return false;
         var cash=EnterpriseAccessService.snapshot(level,this,business,EnterpriseBindingRole.CASHBOX);
         if(cash.status()!=EnterpriseAccessService.Status.BOUND_AVAILABLE)return false;
-        var entity=level.getEntity(npcId);
+        if(worker==null||worker.entityId==null||worker.inventoryRecoveryRequired
+                ||worker.employer==null||!firm.owner().equals(worker.employer))return false;
+        var entity=level.getEntity(worker.entityId);
         if(!(entity instanceof net.minecraft.world.entity.npc.Villager npc)||!npc.isAlive()
                 ||npc.distanceToSqr(cash.position().getX()+0.5,
                     cash.position().getY()+0.5,cash.position().getZ()+0.5)>9)return false;
-        if(KingdomPhysicalCash.value(cash.container())<firm.cash()
-                ||!KingdomPhysicalCash.takeForNpc(cash.container(),amount))return false;
+        if(KingdomPhysicalCash.value(cash.container())<firm.cash())return false;
+        var payment=ResidentPhysicalPurchase.cashWage(worker.wagePurse,cash.container(),amount,KingdomCurrency::value,KingdomCurrency.coins());
+        if(payment==null)return false;
+        try {if(!payment.commit())return false;}
+        catch(RuntimeException uncertain){
+            worker.inventoryRecoveryRequired=true;
+            KingdomNpcData.get(level.getServer()).setDirty();
+            return false;
+        }
         firms.put(business,new Enterprise(firm.id(),firm.owner(),firm.name(),firm.cash()-amount));
         setDirty();return true;
     }
@@ -738,7 +816,11 @@ public final class KingdomEnterpriseData extends SavedData {
         Enterprise purchaser=owned(buyer.getUUID());
         if(offer==null || purchaser==null || !atCounter(buyer,purchaser.id())
                 || !atCounter(buyer,offer.seller()))return false;
-        return purchase(buyer.serverLevel(),purchaser.id(),offer,count,false);
+        boolean paid=purchase(buyer.serverLevel(),purchaser.id(),offer,count,false);
+        if(paid){ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(buyer,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRADE_SETTLED);
+            var id=net.minecraft.resources.ResourceLocation.tryParse(offer.itemId());
+            if(id!=null)ru.projectkingdom.quest.AvalonQuestHooks.purchase(buyer,new ItemStack(BuiltInRegistries.ITEM.get(id)));}
+        return paid;
     }
     /**
      * Customer-facing, single-item purchase. The server owns the published offer,
@@ -811,6 +893,7 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(vendor.id(),new Enterprise(vendor.id(),vendor.owner(),vendor.name(),
                 vendor.cash()+offer.unitPrice()));
         setDirty();
+        ru.projectkingdom.quest.AvalonQuestHooks.purchase(visitor,delivery);
         return true;
     }
     /** Authorised adjacent-counter pickup by a real physically present, contracted NPC.

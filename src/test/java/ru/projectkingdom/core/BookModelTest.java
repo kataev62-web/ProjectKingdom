@@ -11,18 +11,25 @@ class BookModelTest {
         return PlayerIdentity.create(new IdentityIds.AccountId("account"), UUID.randomUUID());
     }
 
-    @Test void bookAlwaysHasSixStableSections() {
+    @Test void bookAlwaysHasFiveStableSections() {
         var entries = BookModel.contents(player(), new BookModel.Finance(120, 450));
-        assertEquals(6, entries.size());
+        assertEquals(5, entries.size());
         assertArrayEquals(BookModel.Section.values(), entries.stream().map(BookModel.Entry::section).toArray(BookModel.Section[]::new));
     }
 
-    @Test void walletAndCapitalAreActiveWhileFutureSystemsAreVisiblePlaceholders() {
+    @Test void financeIsCombinedAndTheQuestJournalIsLive() {
         var entries = BookModel.contents(player(), new BookModel.Finance(120, 450));
         assertEquals(BookModel.Status.ACTIVE, entries.get(1).status());
-        assertEquals("120", entries.get(1).summary());
+        assertEquals("120 / 450", entries.get(1).summary());
         assertEquals(BookModel.Status.ACTIVE, entries.get(2).status());
-        assertTrue(entries.subList(3, 6).stream().allMatch(entry -> entry.status() == BookModel.Status.PLACEHOLDER));
+        assertEquals(BookModel.Status.ACTIVE, entries.get(3).status());
+        // The journal of Avalon is connected, so the section is no longer a placeholder.
+        assertEquals(BookModel.Status.ACTIVE, entries.get(4).status());
+    }
+
+    @Test void theQuestSectionShowsHowMuchIsDone() {
+        var entries = BookModel.contents(player(), new BookModel.Finance(120, 450), new BookModel.Quests(7, 33));
+        assertEquals("7 / 33", entries.get(4).summary());
     }
 
     @Test void financeCannotClaimLessCapitalThanBankBalance() {

@@ -22,6 +22,16 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
         if(input==null||input.isBlank()||input.length()>64||input.indexOf('§')>=0||input.chars().anyMatch(Character::isISOControl))return null;
         return input.trim();
     }
+    /** The bank counter is a separate building or lives inside a hamlet town hall. */
+    private static boolean bankService(AdministrativeTextPacket packet,AdministrativeCoreMenu menu){
+        if(packet.kind==AdministrativeKind.BANK||packet.kind==AdministrativeKind.TREASURY)return true;
+        return packet.kind==AdministrativeKind.TOWN_HALL&&menu.hallServices();
+    }
+    /** The treasury is a part of the bank and is served by every municipal counter. */
+    private static boolean taxService(AdministrativeTextPacket packet,AdministrativeCoreMenu menu){
+        if(packet.kind==AdministrativeKind.TREASURY||packet.kind==AdministrativeKind.BANK)return true;
+        return packet.kind==AdministrativeKind.TOWN_HALL&&menu.hallServices();
+    }
     public static void encode(AdministrativeTextPacket packet,FriendlyByteBuf buffer){
         buffer.writeUUID(packet.townId);buffer.writeUtf(packet.kind==null?"":packet.kind.id(),32);
         buffer.writeUtf(packet.field==null?"":packet.field,32);buffer.writeUtf(packet.value==null?"":packet.value,96);
@@ -35,6 +45,9 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
             if(sender==null||packet.kind==null||field==null
                     ||!(sender.containerMenu instanceof AdministrativeCoreMenu menu)||!packet.townId.equals(menu.townId())
                     ||packet.kind!=menu.kind()||!menu.stillValid(sender))return;
+            if(field.equals("justice")){
+                ru.projectkingdom.justice.KingdomJusticeActions.handle(sender,menu,packet.value);return;
+            }
             if(field.equals("food_config")||field.equals("food_buy")
                     ||field.equals("food_refresh")||field.equals("food_rations")){
                 var civics=KingdomCivicsData.get(sender.getServer());
@@ -106,7 +119,7 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
             if(field.equals("bank_deposit")||field.equals("bank_withdraw")
                     ||field.equals("bank_town_deposit")||field.equals("bank_town_withdraw")
                     ||field.equals("bank_to_town")||field.equals("bank_vault_to_town")){
-                if(packet.kind!=AdministrativeKind.BANK)return;
+                if(!bankService(packet,menu))return;
                 String value=packet.value==null?"":packet.value.trim();
                 if(!value.matches("[0-9]{1,7}")){
                     sender.sendSystemMessage(Component.literal("[Банк] Укажите целую сумму от 1 до 1 000 000 медных."));
@@ -157,7 +170,7 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
                 return;
             }
             if(field.equals("pay_taxes")){
-                if(packet.kind!=AdministrativeKind.TREASURY)return;
+                if(!taxService(packet,menu))return;
                 var taxes=KingdomTaxData.get(sender.getServer());
                 long owed=taxes.owedToTown(sender.getServer(),sender.getUUID(),packet.townId);
                 String text=packet.value==null?"":packet.value.trim();
@@ -173,6 +186,30 @@ public record AdministrativeTextPacket(UUID townId,AdministrativeKind kind,Strin
                 var result=taxes.payAtTreasury(sender,packet.townId,amount);
                 sender.sendSystemMessage(Component.literal("[Казначейство] "+KingdomTaxData.paymentMessage(result)));
                 if(result==KingdomTaxData.PaymentResult.SUCCESS)sender.closeContainer();
+                return;
+            }
+            if(field.equals("lease_pay")){
+                if(!bankService(packet,menu))return;
+                String value=packet.value==null?"":packet.value.trim();
+                String[] parts=value.split("\\|");
+                if(parts.length!=4||parts[0].isBlank()||parts[0].length()>48)return;
+                int x,z;boolean renewal;
+                try{x=Integer.parseInt(parts[1]);z=Integer.parseInt(parts[2]);renewal=Boolean.parseBoolean(parts[3]);}
+                catch(NumberFormatException ex){return;}
+                var civics=KingdomCivicsData.get(sender.getServer());
+                var plot=civics.plot(parts[0],x,z);
+                if(plot==null||!packet.townId.equals(plot.town())){
+                    sender.sendSystemMessage(Component.literal("[Банк] Участок не принадлежит этому городу."));return;
+                }
+                var bank=KingdomBankData.get(sender.getServer());
+                if(!bank.atBranch(sender)||!packet.townId.equals(bank.bankTown(sender))){
+                    sender.sendSystemMessage(Component.literal("[Банк] Оплата аренды проходит в банке вашего города."));return;
+                }
+                boolean ok=bank.payLeaseCash(sender,parts[0],x,z,renewal);
+                sender.sendSystemMessage(Component.literal(ok
+                    ?"[Банк] "+(renewal?"Аренда продлена.":"Аренда оплачена.")+" Сумма поступила в городскую казну."
+                    :"[Банк] Оплата не прошла: проверьте сумму, кошелёк и наличие предложения аренды."));
+                if(ok)sender.closeContainer();
                 return;
             }
             if(!menu.manager())return;

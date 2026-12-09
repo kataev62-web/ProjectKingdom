@@ -38,6 +38,25 @@ public final class KingdomCivicsData extends SavedData {
     private final Map<String,Plot> plots = new LinkedHashMap<>();
     /** Personal title registry, distinct from municipal chunk jurisdiction. Legacy plots remain mayor-owned. */
     private final Map<String,UUID> plotOwners = new LinkedHashMap<>();
+    /** Transfers private title and landlord obligations; town offices stay with the town's own election rules. */
+    public void inheritPersonalProperty(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return;
+        plotOwners.replaceAll((key, owner) -> owner.equals(deceased) ? heir : owner);
+        offers.replaceAll((key, offer) -> offer.landlord().equals(deceased)
+                ? new LeaseOffer(heir, offer.priceCopper(), offer.durationMillis()) : offer);
+        sales.replaceAll((key, sale) -> sale.seller().equals(deceased)
+                ? new SaleOffer(heir, sale.priceCopper()) : sale);
+        leases.replaceAll((key, lease) -> lease.landlord().equals(deceased)
+                ? new LeaseContract(lease.tenant(), heir, lease.paidCopper(), lease.expiresAt()) : lease);
+        leaseDebts.replaceAll((key, debt) -> debt.landlord().equals(deceased)
+                ? new LeaseDebt(debt.tenant(), heir, debt.copper(), debt.assessedAt()) : debt);
+        workers.replaceAll((key, grants) -> {
+            grants.replaceAll((worker, grant) -> grant.employer().equals(deceased)
+                    ? new WorkerGrant(heir, grant.worker(), grant.actions()) : grant);
+            return grants;
+        });
+        setDirty();
+    }
     public UUID plotOwner(String dimension,int x,int z) {
         String k=key(dimension,x,z); Plot p=plots.get(k);
         if(p==null)return null;
@@ -83,12 +102,24 @@ public final class KingdomCivicsData extends SavedData {
     public record LeaseContract(UUID tenant, UUID landlord, long paidCopper, long expiresAt) {}
     private final Map<String,LeaseOffer> offers = new LinkedHashMap<>();
     private final Map<String,LeaseContract> leases = new LinkedHashMap<>();
+    public record LeaseReservation(UUID tenant,long expiresAt) {}
+    private final Map<String,LeaseReservation> leaseReservations=new LinkedHashMap<>();
+    public LeaseReservation leaseReservation(String dimension,int x,int z,long now) {
+        var value=leaseReservations.get(key(dimension,x,z));
+        return value!=null&&now<value.expiresAt()?value:null;
+    }
+    /** A sign reserves the offer, never land rights or money. The hold lasts one day. */
+    public boolean reserveLease(UUID tenant,String dimension,int x,int z,long now) {
+        if(!canAcceptLease(tenant,dimension,x,z,now)||now>Long.MAX_VALUE-86400000L)return false;
+        leaseReservations.put(key(dimension,x,z),new LeaseReservation(tenant,now+86400000L));
+        setDirty();return true;
+    }
     public LeaseOffer leaseOffer(String dimension,int x,int z) { return offers.get(key(dimension,x,z)); }
     public LeaseContract leaseContract(String dimension,int x,int z) { return leases.get(key(dimension,x,z)); }
     public boolean offerLease(UUID mayor,String dimension,int x,int z,long priceCopper,long durationMillis) {
         Plot p=plots.get(key(dimension,x,z));
         if(p==null||!mayor.equals(plotOwner(dimension,x,z))||p.tenant()!=null||priceCopper<1||priceCopper>1000000L||durationMillis<3600000L||durationMillis>2592000000L)return false;
-        if(sales.containsKey(key(dimension,x,z)))return false;
+        if(sales.containsKey(key(dimension,x,z))||leaseReservation(dimension,x,z,System.currentTimeMillis())!=null)return false;
         offers.put(key(dimension,x,z),new LeaseOffer(mayor,priceCopper,durationMillis));setDirty();return true;
     }
     /** Side-effect-free validation before receiving physical cash at a bank counter. */
@@ -96,7 +127,9 @@ public final class KingdomCivicsData extends SavedData {
         String k=key(dimension,x,z); Plot p=plots.get(k); LeaseOffer offer=offers.get(k);
         return tenant!=null && offer!=null && p!=null && !leases.containsKey(k) && !leaseDebts.containsKey(k)
                 && offer.landlord().equals(plotOwner(dimension,x,z)) && !tenant.equals(offer.landlord())
-                && p.tenant()==null && now<=Long.MAX_VALUE-offer.durationMillis();
+                && p.tenant()==null && now<=Long.MAX_VALUE-offer.durationMillis()
+                && (leaseReservation(dimension,x,z,now)==null
+                    ||tenant.equals(leaseReservation(dimension,x,z,now).tenant()));
     }
     public boolean canRenewLease(UUID tenant,String dimension,int x,int z,long now) {
         String k=key(dimension,x,z); Plot p=plots.get(k); LeaseContract c=leases.get(k);
@@ -107,10 +140,10 @@ public final class KingdomCivicsData extends SavedData {
     /** Call only after successful physical wallet-to-wallet payment. */
     public boolean acceptLease(UUID tenant,String dimension,int x,int z,long now) {
         String k=key(dimension,x,z);Plot p=plots.get(k);LeaseOffer offer=offers.get(k);
-        if(tenant==null||p==null||offer==null||leases.containsKey(k)||leaseDebts.containsKey(k)||!offer.landlord().equals(plotOwner(dimension,x,z))||tenant.equals(offer.landlord())||p.tenant()!=null||now>Long.MAX_VALUE-offer.durationMillis())return false;
+        if(!canAcceptLease(tenant,dimension,x,z,now))return false;
         plots.put(k,new Plot(p.dimension(),p.x(),p.z(),p.town(),tenant,p.zone(),p.publicUse()));
         leases.put(k,new LeaseContract(tenant,offer.landlord(),offer.priceCopper(),now+offer.durationMillis()));
-        offers.remove(k);setDirty();return true;
+        offers.remove(k);leaseReservations.remove(k);setDirty();return true;
     }
     /** Renew only a valid, active lease after a successful physical cash payment. */
     public boolean renewLease(UUID tenant,String dimension,int x,int z,long now,long price,long duration) {
@@ -441,6 +474,8 @@ public final class KingdomCivicsData extends SavedData {
     public Town townOf(UUID player) { return towns.get(memberships.get(player)); }
     public Nation nationOf(UUID player) { Town t=townOf(player);return t==null?null:nations.get(t.nation()); }
     public Plot plot(ServerLevel level,BlockPos pos) { return plots.get(key(dim(level),pos.getX()>>4,pos.getZ()>>4)); }
+    /** The plot of a chunk without touching the level: the map and the state use it. */
+    public Plot plot(String dimension,int chunkX,int chunkZ) { return plots.get(key(dimension,chunkX,chunkZ)); }
     public Town foundTown(UUID mayor,String name) {
         if(mayor==null || townOf(mayor)!=null || name==null || name.isBlank() || name.length()>48)return null;
         Town t=new Town(UUID.randomUUID(),name,mayor,null,0);towns.put(t.id(),t);memberships.put(mayor,t.id());setDirty();return t;
@@ -496,9 +531,42 @@ public final class KingdomCivicsData extends SavedData {
         Nation n=new Nation(UUID.randomUUID(),name,ruler,0);nations.put(n.id(),n);
         towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),n.id(),t.treasury()));setDirty();return n;
     }
+    /**
+     * Меняет государственную принадлежность города.
+     *
+     * <p>Меняется только поле государства: жители, земля, договоры и
+     * имущество города остаются нетронутыми.
+     */
+    public boolean setNation(UUID townId,UUID nationId) {
+        Town town=towns.get(townId);
+        if(town==null)return false;
+        if(nationId!=null&&!nations.containsKey(nationId))return false;
+        towns.put(townId,new Town(town.id(),town.name(),town.mayor(),nationId,town.treasury()));
+        setDirty();return true;
+    }
+    /**
+     * Зеркало государства для старых систем.
+     *
+     * <p>Идентификатор зеркала совпадает с идентификатором государства, поэтому
+     * старые ссылки на королевство остаются рабочими, а новые системы
+     * работают с теми же правами.
+     */
+    public Nation mirrorNation(UUID id,String name,UUID ruler) {
+        if(id==null||name==null||ruler==null)return null;
+        Nation existing=nations.get(id);
+        if(existing!=null){
+            if(existing.name().equals(name)&&existing.ruler().equals(ruler))return existing;
+            var updated=new Nation(id,name,ruler,existing.treasury());nations.put(id,updated);setDirty();return updated;
+        }
+        Nation nation=new Nation(id,name,ruler,0);
+        nations.put(id,nation);
+        setDirty();
+        return nation;
+    }
     public boolean joinNation(UUID mayor,UUID nationId) {
         Town t=townOf(mayor);
         if(t==null||!t.mayor().equals(mayor)||t.nation()!=null||!nations.containsKey(nationId))return false;
+        if(runtimeServer!=null&&ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(nationId)!=null)return false;
         towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),nationId,t.treasury()));setDirty();return true;
     }
     /** Must also acquire the old KingdomTerritories claim before invoking this. */
@@ -623,16 +691,13 @@ public final class KingdomCivicsData extends SavedData {
     /** Transfers funds to the town treasury from a member; wallet debit is performed by the caller. */
     public boolean collectTax(UUID member,long amount) {return depositTown(member,amount);}
     public boolean townPaysNation(UUID mayor,long amount) {
-        Town t=townOf(mayor);
-        if(t==null||!t.mayor().equals(mayor)||t.nation()==null||amount<=0||t.treasury()<amount||runtimeServer==null)return false;
-        Nation n=nations.get(t.nation());if(n==null||n.treasury()>Long.MAX_VALUE-amount)return false;
-        if(!KingdomAdministrationData.get(runtimeServer).withdrawTreasuryReserve(t.id(),amount))return false;
-        towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),t.nation(),t.treasury()-amount));
-        nations.put(n.id(),new Nation(n.id(),n.name(),n.ruler(),n.treasury()+amount));setDirty();return true;
+        // State tribute must travel as physical coins, never into the legacy virtual account.
+        return false;
     }
     public boolean ally(UUID ruler,UUID otherNation) {
         Nation n=nationOf(ruler),other=nations.get(otherNation);
         if(n==null||other==null||n.id().equals(other.id())||!n.ruler().equals(ruler))return false;
+        if(runtimeServer!=null&&(ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(n.id())!=null||ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(other.id())!=null))return false;
         alliances.computeIfAbsent(n.id(),k->new LinkedHashSet<>()).add(other.id());setDirty();return true;
     }
     public Relation relation(UUID actor,Plot plot) {
@@ -641,7 +706,14 @@ public final class KingdomCivicsData extends SavedData {
         if(town.id().equals(member))return Relation.RESIDENT;
         Town visitor=towns.get(member);
         if(visitor!=null&&town.nation()!=null&&town.nation().equals(visitor.nation()))return Relation.NATION;
-        if(visitor!=null&&town.nation()!=null&&visitor.nation()!=null && alliances.getOrDefault(town.nation(),Set.of()).contains(visitor.nation()))return Relation.ALLY;
+        if(visitor!=null&&town.nation()!=null&&visitor.nation()!=null){
+            if(runtimeServer!=null){
+                var states=ru.projectkingdom.state.KingdomStateData.get(runtimeServer);
+                if(states.stateById(town.nation())!=null&&states.stateById(visitor.nation())!=null)
+                    return states.relationKind(town.nation(),visitor.nation())==ru.projectkingdom.state.KingdomStateData.Relation.ALLY?Relation.ALLY:Relation.OUTSIDER;
+            }
+            if(alliances.getOrDefault(town.nation(),Set.of()).contains(visitor.nation()))return Relation.ALLY;
+        }
         return Relation.OUTSIDER;
     }
     /** Fail closed: never grant build rights on unclaimed land, including NPC architects. */
@@ -659,7 +731,7 @@ public final class KingdomCivicsData extends SavedData {
         return workerAllowed(actor,dimension,blockX>>4,blockZ>>4,action,System.currentTimeMillis())
                 || action==Action.USE && p.publicUse();
     }
-    private static KingdomCivicsData load(CompoundTag root) {
+    public static KingdomCivicsData load(CompoundTag root) {
         KingdomCivicsData d=new KingdomCivicsData();
         ListTag ts=root.getList("Towns",Tag.TAG_COMPOUND);
         for(int i=0;i<ts.size();i++){CompoundTag r=ts.getCompound(i);if(!r.hasUUID("Id")||!r.hasUUID("Mayor"))continue;
@@ -681,6 +753,12 @@ public final class KingdomCivicsData extends SavedData {
         ListTag as=root.getList("Alliances",Tag.TAG_COMPOUND);
         for(int i=0;i<as.size();i++){CompoundTag r=as.getCompound(i);
             if(r.hasUUID("Nation")&&r.hasUUID("Ally"))d.alliances.computeIfAbsent(r.getUUID("Nation"),k->new LinkedHashSet<>()).add(r.getUUID("Ally"));}
+        ListTag reservations=root.getList("LeaseReservations",Tag.TAG_COMPOUND);
+        for(int i=0;i<reservations.size();i++){
+            CompoundTag row=reservations.getCompound(i);
+            if(row.hasUUID("Tenant"))d.leaseReservations.put(row.getString("Key"),
+                    new LeaseReservation(row.getUUID("Tenant"),row.getLong("Expires")));
+        }
         ListTag os=root.getList("LeaseOffers",Tag.TAG_COMPOUND);
         for(int i=0;i<os.size();i++){CompoundTag r=os.getCompound(i);if(r.hasUUID("Landlord"))d.offers.put(r.getString("Key"),new LeaseOffer(r.getUUID("Landlord"),r.getLong("Price"),r.getLong("Duration")));}
         ListTag ls=root.getList("LeaseContracts",Tag.TAG_COMPOUND);
@@ -725,6 +803,13 @@ public final class KingdomCivicsData extends SavedData {
         ListTag as=new ListTag();for(var e:alliances.entrySet())for(UUID ally:e.getValue()){
             CompoundTag r=new CompoundTag();r.putUUID("Nation",e.getKey());r.putUUID("Ally",ally);as.add(r);
         }root.put("Alliances",as);
+        ListTag reservations=new ListTag();
+        for(var e:leaseReservations.entrySet()){
+            CompoundTag row=new CompoundTag();row.putString("Key",e.getKey());
+            row.putUUID("Tenant",e.getValue().tenant());row.putLong("Expires",e.getValue().expiresAt());
+            reservations.add(row);
+        }
+        root.put("LeaseReservations",reservations);
         ListTag os=new ListTag();for(var e:offers.entrySet()){CompoundTag r=new CompoundTag();r.putString("Key",e.getKey());r.putUUID("Landlord",e.getValue().landlord());r.putLong("Price",e.getValue().priceCopper());r.putLong("Duration",e.getValue().durationMillis());os.add(r);}root.put("LeaseOffers",os);
         ListTag ls=new ListTag();for(var e:leases.entrySet()){CompoundTag r=new CompoundTag();r.putString("Key",e.getKey());r.putUUID("Tenant",e.getValue().tenant());r.putUUID("Landlord",e.getValue().landlord());r.putLong("Paid",e.getValue().paidCopper());r.putLong("Expires",e.getValue().expiresAt());ls.add(r);}root.put("LeaseContracts",ls);
         ListTag ss=new ListTag();for(var e:sales.entrySet()){

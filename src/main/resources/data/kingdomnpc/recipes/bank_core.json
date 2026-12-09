@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "pattern": ["SWS", "WCW", "SWS"],
   "key": {
-    "S": {"item": "minecraft:stone_bricks"},
-    "W": {"item": "minecraft:oak_planks"},
-    "C": {"item": "minecraft:gold_ingot"}
+    "S": {"item": "tfc:rock/bricks/granite"},
+    "W": {"item": "tfc:wood/planks/oak"},
+    "C": {"item": "tfc:metal/ingot/gold"}
   },
   "result": {"item": "kingdomnpc:bank_core"}
 }

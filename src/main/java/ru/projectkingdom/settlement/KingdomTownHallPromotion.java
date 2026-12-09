@@ -50,7 +50,16 @@ public final class KingdomTownHallPromotion {
         var next=KingdomSettlementGrowth.Rank.values()[current.ordinal()+1];
         if(progress.eligible().ordinal()<next.ordinal())return Result.NOT_READY;
         if(!ranks.promote(townId,current,next))return Result.INVALID_STATE;
-        admin.record(townId,player.getUUID(),null,"Поселение повышено до "+next.title(),player.level().getGameTime());
+        // The territory of the settlement grows with its level. The new chunks
+        // are bought with the money of the settlement; foreign land is never
+        // taken and the existing borders of the city are kept.
+        var expansion = ru.projectkingdom.npc.KingdomTerritoryExpansionPurchase
+            .expand(player.getServer(),townId,next);
+        admin.record(townId,player.getUUID(),null,"Поселение повышено до "+next.title()
+            +" ("+expansion.summary()+")",player.level().getGameTime());
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+            "[Kingdom] "+expansion.summary()));
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.STATUS_CHANGED);
         return Result.PROMOTED;
     }
 }

@@ -24,7 +24,7 @@ public final class KingdomNpcQuickSetup {
         if(job==null||kind==null)return false;
         return switch(job){
             case "farmer","breeder" -> kind==EnterpriseKind.FARM;
-            case "miner" -> kind==EnterpriseKind.MINE;
+            case "miner","geologist" -> kind==EnterpriseKind.MINE;
             case "lumberjack" -> kind==EnterpriseKind.LUMBER;
             case "smith" -> kind==EnterpriseKind.SMITHY;
             case "baker","cook","butcher" -> kind==EnterpriseKind.BAKERY;
@@ -33,8 +33,15 @@ public final class KingdomNpcQuickSetup {
             case "tanner" -> kind==EnterpriseKind.TANNERY;
             case "builder","carpenter","mason" -> kind==EnterpriseKind.CONSTRUCTION;
             case "courier" -> kind==EnterpriseKind.COURIER;
-            // Innkeepers have schedules, but no safe physical executor yet.
-            case "innkeeper" -> false;
+            case "hunter","fisher" -> kind==EnterpriseKind.FARM;
+            case "charcoal_burner" -> kind==EnterpriseKind.LUMBER;
+            case "smelter" -> kind==EnterpriseKind.SMITHY;
+            case "merchant","warehouse" -> kind==EnterpriseKind.COURIER;
+            case "innkeeper" -> kind==EnterpriseKind.TAVERN;
+            case "guard" -> kind==EnterpriseKind.HOTEL;
+            // The sick and the wounded rest at the hotel, the community gathers at the tavern.
+            case "medic" -> kind==EnterpriseKind.HOTEL;
+            case "priest" -> kind==EnterpriseKind.TAVERN;
             default -> false;
         };
     }
@@ -54,6 +61,10 @@ public final class KingdomNpcQuickSetup {
         if("cook".equals(job)||"butcher".equals(job))return
             "tfc:grill".equals(id)||"tfc:pot".equals(id)
             ||"minecraft:crafting_table".equals(id);
+        // The charcoal burner burns real logs in a real TFC log pile.
+        if("charcoal_burner".equals(job))return "tfc:log_pile".equals(id);
+        // The smelter melts the real ore in a real TFC blast furnace.
+        if("smelter".equals(job))return "tfc:blast_furnace".equals(id);
         return "minecraft:crafting_table".equals(id);
     }
     /** Prefer the actual native TFC machine over a generic vanilla crafting table. */
@@ -61,6 +72,8 @@ public final class KingdomNpcQuickSetup {
         if("smith".equals(job))
             return "tfc:charcoal_forge".equals(id)?0
                 :id.startsWith("tfc:metal/anvil/")?1:50;
+        if("charcoal_burner".equals(job))return "tfc:log_pile".equals(id)?0:50;
+        if("smelter".equals(job))return "tfc:blast_furnace".equals(id)?0:50;
         if("minecraft:crafting_table".equals(id))return 10;
         return "tfc:quern".equals(id) ? 0 : "tfc:pot".equals(id) ? 1
             : "tfc:grill".equals(id) ? 2 : 0;
@@ -109,7 +122,7 @@ public final class KingdomNpcQuickSetup {
         String actual=KingdomTerritories.get(level.getServer()).role(level,position);
         return role.equals(actual)||"не назначено".equals(actual);
     }
-    private static BlockPos storage(ServerLevel level,KingdomEnterpriseData firms,
+    public static BlockPos storage(ServerLevel level,KingdomEnterpriseData firms,
         UUID enterprise,UUID owner,BlockPos center,EnterpriseBindingRole role,
         BlockPos excluded){
         String label=role==EnterpriseBindingRole.RAW_STORAGE?"raw":"finished";
@@ -130,7 +143,7 @@ public final class KingdomNpcQuickSetup {
         }
         return best;
     }
-    private static BlockPos workstation(ServerLevel level,String job,BlockPos center,
+    public static BlockPos workstation(ServerLevel level,String job,BlockPos center,
                                          UUID owner) {
         BlockPos best=null;double distance=Double.MAX_VALUE;
         int priority=Integer.MAX_VALUE;
@@ -148,7 +161,7 @@ public final class KingdomNpcQuickSetup {
         }
         return best;
     }
-    private static boolean register(ServerLevel level,KingdomEnterpriseData firms,
+    public static boolean register(ServerLevel level,KingdomEnterpriseData firms,
                                     UUID firm,UUID owner,BlockPos pos,String role,
                                     EnterpriseBindingRole binding){
         if(pos==null||!acceptable(level,pos,owner,role,firm,firms))return false;
@@ -193,6 +206,11 @@ public final class KingdomNpcQuickSetup {
                     machine=previous;
             }
             if(machine==null)machine=workstation(level,worker.job,center,owner);
+        }
+        if(machine==null && KingdomNpcDuty.needsStation(worker.job)){
+            // A service profession works at the desk of its own enterprise:
+            // the real core block is its real workplace.
+            machine=center;
         }
         if("smith".equals(worker.job)){
             var building=ru.projectkingdom.enterprise.EnterpriseBuildingRegistration.get(server)
@@ -282,6 +300,8 @@ public final class KingdomNpcQuickSetup {
             worker.hasWorkstation=false;
         }
         worker.order="work";
+        // The decision of the player wins over the plan of the engine.
+        worker.engineAssigned=false;
         // Apply the mine order immediately when all real prerequisites pass.
         // The usual day/night and survival scheduler will re-evaluate later.
         long dayTime=server.overworld().getDayTime()%24000L;

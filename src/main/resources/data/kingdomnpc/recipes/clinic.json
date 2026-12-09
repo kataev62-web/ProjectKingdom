@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IPI",
+    "SBS",
+    "P P"
+  ],
+  "key": {
+    "I": {
+      "item": "tfc:metal/ingot/wrought_iron"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    },
+    "S": {
+      "item": "tfc:rock/bricks/granite"
+    },
+    "B": {
+      "item": "tfc:ceramic/bowl"
+    }
+  },
+  "result": {
+    "item": "kingdomnpc:clinic"
+  }
+}

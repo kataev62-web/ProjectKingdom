@@ -57,8 +57,9 @@ public final class KingdomNpcMenu extends ChestMenu {
     }
 
     private void icon(int slot, Item item, String title) {
+        if (slot < 0 || slot >= 27) return;
         ItemStack stack = new ItemStack(item);
-        stack.setHoverName(Component.literal(title));
+        stack.setHoverName(Component.literal(KingdomResidentNeedsView.tooltip(title)));
         display.setItem(slot, stack);
     }
 
@@ -118,8 +119,8 @@ public final class KingdomNpcMenu extends ChestMenu {
     private void redrawManagement(KingdomNpcData.Worker w) {
         boolean owned = controls(w);
         icon(4, Items.PLAYER_HEAD, "NPC №" + w.id + " | " + w.name);
-        icon(0, Items.RED_BED, "НАЗНАЧИТЬ ДОМ: здесь, где стоишь");
-        icon(1, Items.CRAFTING_TABLE, "ВЫБРАТЬ ПРОФЕССИЮ: один клик по нужной работе");
+        icon(0, Items.RED_BED, homeText(w));
+        icon(1, Items.CRAFTING_TABLE, professionText(w));
         icon(2, Items.OAK_DOOR, "Назад к разговору");
         icon(3, Items.LIME_DYE, "НАСТРОИТЬ ПРОФЕССИЮ И ЗАПУСТИТЬ: автоматически выбрать своё предприятие, два склада и рабочий станок");
         icon(6, Items.HOPPER, "РУЧНАЯ НАСТРОЙКА: указать склад сырья (обычно находится автоматически)");
@@ -152,51 +153,181 @@ public final class KingdomNpcMenu extends ChestMenu {
             : plan==null
                 ? "РЕЦЕПТ (ЛКМ): выложи ингредиенты в первых 9 ячейках сырьевого склада"
                 : "РЕЦЕПТ "+plan.output()+" | ЛКМ: записать заново | ПКМ: цена "+plan.salePrice()+" мед./шт.");
-        icon(10, Items.BOOK, "Профессия: " + profession(w.job));
+        icon(10, Items.WRITABLE_BOOK, contractText(w));
         icon(11, Items.CLOCK, "Возраст: " + w.ageYears + " лет | Пол: " + gender(w.gender)
             + (viewer.hasPermissions(2) ? " | ЛКМ: изменить пол" : ""));
-        icon(12, Items.BREAD, "Сытость: " + w.hunger + "/100 | "
-            + KingdomNpcNutrition.summary(w));
-        long wagesOwed=KingdomEnterprisePayrollData.get(viewer.getServer()).totalDue(viewer.getServer(),w.entityId);
-        long purse=w.wagePurse.stream().mapToLong(stack->KingdomCurrency.value(stack)*stack.getCount()).sum();
-        icon(13, KingdomCurrency.COPPER.get(), "Зарплата: " + w.dailyWage + " мед./сутки | долг: " + wagesOwed + " | у NPC: " + purse);
+        icon(12, Items.BREAD, needsText(w));
+        icon(13, KingdomCurrency.COPPER.get(), wageText(w));
         icon(14, Items.PAPER, "Приказ: " + order(w.order));
         icon(15, Items.CHEST, "План: " + NpcAutonomyPlanner.description(
             safeIntent(w.autonomousIntent)) + (plan==null?"":" | ПКМ: остатки "+plan.low()+"–"+plan.high()));
-        if("miner".equals(w.job)) {
-            String mineChoice="не настроена";
-            try {
-                var mineId=java.util.UUID.fromString(w.workplaceId);
-                var firms=KingdomEnterpriseData.get(viewer.getServer());
-                if(firms.kind(mineId)==ru.projectkingdom.enterprise.EnterpriseKind.MINE)
-                    mineChoice=KingdomMineSettings.get(viewer.getServer()).start(mineId).label();
-            }catch(IllegalArgumentException ignored){}
-            String areaLabel="не выделена";
-            try {
-                var mineId=java.util.UUID.fromString(w.workplaceId);
-                var shaft=KingdomMineSettings.get(viewer.getServer()).shaft(mineId);
-                if(shaft!=null)areaLabel=shaft.width()+"×"+shaft.length();
-            }catch(IllegalArgumentException ignored){}
-            icon(16, Items.IRON_PICKAXE, "Шахта: "+mineChoice
-                +" | Ствол: "+areaLabel
-                +" | Настройки в блоке предприятия | "+w.mineStatus);
-        }
-        icon(17, Items.BARREL, "Добыто: " + w.fieldHarvested + " | Сумка: " + w.fieldInventory.stream().mapToInt(ItemStack::getCount).sum() + " | Доставлено: " + w.deliveredItems + " | Испечено: " + w.bakedBread + " | Груз: " + (w.cargo.isEmpty() ? "пусто" : w.cargo.getHoverName().getString()+" x"+w.cargo.getCount()));
-        if(!"miner".equals(w.job)) icon(16, Items.GOLD_INGOT, "Старый фонд зарплат: " + KingdomNpcData.get(viewer.getServer()).balance(viewer.getUUID())
-            + " (возврат /knpc refund_legacy <сумма> у банковской стойки)");
-        if (w.employer == null && w.ageYears >= 18) icon(19, Items.LIME_DYE, "НАНЯТЬ И НАСТРОИТЬ ПРОФЕССИЮ: один клик");
-        if (owned && w.employer != null) icon(19, Items.RED_DYE, "УВОЛИТЬ жителя");
+        icon(16, Items.BARREL, enterpriseText(w));
+        icon(17, Items.CHEST, workInventoryText(w));
+        icon(18, Items.BREAD, "ЛКМ: дать свежую еду TFC из руки | ПКМ работодателя: "
+            + (w.rationsEnabled?"отключить":"включить")+" питание со склада");
+        icon(19, hireItem(w, owned), hireText(w, owned));
         if (owned) {
             icon(20, Items.LEAD, "СЛЕДОВАТЬ за мной");
             icon(21, Items.BARRIER, "СТОЯТЬ на месте");
             icon(22, Items.IRON_PICKAXE, "РАБОТАТЬ: автоматически настроить и начать; при ошибке покажет причину");
             icon(23, Items.OAK_DOOR, "ВЕРНУТЬСЯ ДОМОЙ");
-            icon(24, Items.SUNFLOWER, "СВОБОДНАЯ ЖИЗНЬ");
+            icon(24, Items.SUNFLOWER, scheduleText(viewer.getServer(), w));
             icon(25, Items.GOLD_NUGGET, "+1 к дневной зарплате");
         }
-        icon(18, Items.BREAD, "ЛКМ: дать свежую еду TFC из руки | ПКМ работодателя: "
-            + (w.rationsEnabled?"отключить":"включить")+" питание со склада");
-        icon(26, KingdomCurrency.COPPER.get(), "ВНЕСТИ 1 медную из кошелька на зарплатный счёт");
+        icon(26, Items.EMERALD, financesText(w));
+    }
+
+    /** The housing of the resident: the bed and the personal chest. */
+    private String homeText(KingdomNpcData.Worker w) {
+        var binding = KingdomResidentHomeStorage.get(viewer.getServer()).binding(w.entityId);
+        String bed = "кровать не закреплена";
+        String chest = "личный сундук не закреплён";
+        if (binding != null) {
+            bed = "кровать: " + binding.bed().getX() + "," + binding.bed().getY() + "," + binding.bed().getZ();
+            chest = "личный сундук: " + binding.chest().getX() + "," + binding.chest().getY() + "," + binding.chest().getZ();
+        }
+        return "ЖИЛЬЁ И ЛИЧНЫЙ СУНДУК | НАЗНАЧИТЬ ДОМ: здесь, где стоишь | "
+                + (w.hasHome ? "дом: " + w.homeX + "," + w.homeY + "," + w.homeZ : "дом не назначен")
+                + " | " + bed + " | " + chest;
+    }
+
+    /** The profession of the resident and the abilities that it has learned. */
+    private String professionText(KingdomNpcData.Worker w) {
+        StringBuilder skills = new StringBuilder();
+        KingdomResidentDevelopment.get(viewer.getServer()).skillsOf(w.entityId).forEach((name, skill) ->
+                skills.append(name).append(" ").append(skill.level()).append("ур. "));
+        String kind = KingdomNpcDuty.hasPhysicalExecutor(w.job)
+                ? "физическая работа" : "производство пока не подключено";
+        return "ПРОФЕССИЯ И СПОСОБНОСТИ | ВЫБРАТЬ ПРОФЕССИЮ: один клик по нужной работе | Профессия: "
+                + profession(w.job) + " | Работа: " + kind + " | Способности: "
+                + (skills.length() == 0 ? "нет" : skills);
+    }
+
+    /** The labour contract of the resident and the real debt of the enterprise. */
+    private String contractText(KingdomNpcData.Worker w) {
+        if (w.employer == null) return "ТРУДОВОЙ ДОГОВОР | договора нет | житель сам ищет вакансию";
+        String firm = "предприятие не определено";
+        String state = "запись договора не найдена";
+        try {
+            var id = java.util.UUID.fromString(w.workplaceId);
+            var found = KingdomEnterpriseData.get(viewer.getServer()).find(id);
+            if (found != null) firm = found.name();
+            var contract = KingdomEnterprisePayrollData.get(viewer.getServer()).contract(id, w.entityId);
+            if (contract != null)
+                state = (contract.active() ? "договор активен" : "договор не активен")
+                        + " | ставка: " + contract.dailyCopper() + " мед./сутки | долг: " + contract.owed();
+        } catch (IllegalArgumentException ignored) { }
+        return "ТРУДОВОЙ ДОГОВОР | работодатель назначен | Предприятие: " + firm + " | " + state
+                + (w.contractPaused ? " | ДОГОВОР ПРИОСТАНОВЛЕН" : "") + " | приказ: " + order(w.order);
+    }
+
+    /** The needs of the resident: hunger, thirst, energy, morale and safety. */
+    private String needsText(KingdomNpcData.Worker w) {
+        return "ПОТРЕБНОСТИ | " + KingdomResidentNeedsView.summary(w).replace('\n', '|');
+    }
+
+    /** The wage of the resident and the real debt of the enterprise. */
+    private String wageText(KingdomNpcData.Worker w) {
+        long owed = KingdomEnterprisePayrollData.get(viewer.getServer()).totalDue(viewer.getServer(), w.entityId);
+        return "ЗАРПЛАТА | ВЫПЛАТИТЬ ЗАРПЛАТУ (ЛКМ, из личных медных монет, до 64 за нажатие) | Ставка: "
+                + w.dailyWage + " мед./сутки | Долг предприятия: " + owed + " | У NPC в кошельке: " + purse(w);
+    }
+
+    /** The enterprise of the resident and its real storages. */
+    private String enterpriseText(KingdomNpcData.Worker w) {
+        String firm = "предприятие не определено";
+        try {
+            var id = java.util.UUID.fromString(w.workplaceId);
+            var found = KingdomEnterpriseData.get(viewer.getServer()).find(id);
+            if (found != null) firm = found.name();
+        } catch (IllegalArgumentException ignored) { }
+        String raw = w.hasSource ? "сырьё: " + w.sourceX + "," + w.sourceY + "," + w.sourceZ
+                : "склад сырья не назначен";
+        String done = w.hasDestination ? "продукция: " + w.destX + "," + w.destY + "," + w.destZ
+                : "склад продукции не назначен";
+        String mine = "";
+        if ("miner".equals(w.job)) {
+            String mineChoice = "не настроена";
+            try {
+                var mineId = java.util.UUID.fromString(w.workplaceId);
+                var firms = KingdomEnterpriseData.get(viewer.getServer());
+                if (firms.kind(mineId) == ru.projectkingdom.enterprise.EnterpriseKind.MINE)
+                    mineChoice = KingdomMineSettings.get(viewer.getServer()).start(mineId).label();
+            } catch (IllegalArgumentException ignored) { }
+            String areaLabel = "не выделена";
+            try {
+                var mineId = java.util.UUID.fromString(w.workplaceId);
+                var shaft = KingdomMineSettings.get(viewer.getServer()).shaft(mineId);
+                if (shaft != null) areaLabel = shaft.width() + "×" + shaft.length();
+            } catch (IllegalArgumentException ignored) { }
+            mine = " | Шахта: " + mineChoice + " | Ствол: " + areaLabel + " | " + w.mineStatus;
+        }
+        return "ПРЕДПРИЯТИЕ И СКЛАДЫ | " + firm + " | " + raw + " | " + done + mine;
+    }
+
+    /** The working inventory of the resident: the tool, the cargo and the bag. */
+    private String workInventoryText(KingdomNpcData.Worker w) {
+        String tool = w.fieldTool.isEmpty() ? "инструмента нет"
+                : w.fieldTool.getHoverName().getString() + " x" + w.fieldTool.getCount();
+        String cargo = w.cargo.isEmpty() ? "пусто"
+                : w.cargo.getHoverName().getString() + " x" + w.cargo.getCount();
+        int bag = w.fieldInventory.stream().mapToInt(ItemStack::getCount).sum();
+        return "РАБОЧИЙ ИНВЕНТАРЬ | ОТКРЫТЬ ИНВЕНТАРЬ NPC: положить лопату, кирку и другие настоящие предметы | Инструмент: "
+                + tool + " | Груз предприятия: " + cargo + " | В сумке: " + bag + " | Добыто: " + w.fieldHarvested
+                + " | Доставлено: " + w.deliveredItems;
+    }
+
+    /** The money of the resident: the purse, the savings and the reserve. */
+    private String financesText(KingdomNpcData.Worker w) {
+        long savings = KingdomNpcCareerPolicy.physicalSavings(w);
+        long reserve = KingdomNpcData.get(viewer.getServer()).balance(viewer.getUUID());
+        return "ФИНАНСЫ И КОШЕЛЁК | ВНЕСТИ 1 МЕДНУЮ В РЕЗЕРВ ЗАРПЛАТ (ЛКМ) | Кошелёк NPC: " + purse(w)
+                + " мед. | Сбережения: " + savings + " | Резерв владельца: " + reserve
+                + " | Ставка: " + w.dailyWage + " мед./сутки";
+    }
+
+    /** The real coins of the wage purse of the resident. */
+    private long purse(KingdomNpcData.Worker w) {
+        return w.wagePurse.stream().mapToLong(stack -> KingdomCurrency.value(stack) * stack.getCount()).sum();
+    }
+
+    /** The button of the contract is always visible; only the employer may use it. */
+    private Item hireItem(KingdomNpcData.Worker w, boolean owned) {
+        if (w.employer == null && w.ageYears >= 18) return Items.LIME_DYE;
+        if (owned && w.employer != null) return Items.RED_DYE;
+        return Items.BARRIER;
+    }
+
+    private String hireText(KingdomNpcData.Worker w, boolean owned) {
+        if (w.employer == null) {
+            if (w.ageYears < 18) return "ЖИТЕЛЬ НЕСОВЕРШЕННОЛЕТНИЙ: работать нельзя";
+            return "НАНЯТЬ И НАСТРОИТЬ ПРОФЕССИЮ: один клик";
+        }
+        if (owned) return "УВОЛИТЬ жителя";
+        return "УВОЛИТЬ жителя: доступно только работодателю";
+    }
+
+    /**
+     * The schedule of the day, the skills and the career of the resident.
+     *
+     * <p>The operator sees at once who owns the resident at this moment and
+     * what it has achieved so far.
+     */
+    private String scheduleText(net.minecraft.server.MinecraftServer server,
+            KingdomNpcData.Worker w) {
+        var mode=KingdomResidentSchedule.modeOf(server,w.entityId,w);
+        var development=KingdomResidentDevelopment.get(server);
+        StringBuilder career=new StringBuilder();
+        for(var step:development.careerOf(w.entityId))
+            career.append(step.job()).append(" ");
+        StringBuilder goals=new StringBuilder();
+        for(var goal:development.goalsOf(w.entityId))
+            goals.append(goal.kind()).append(":").append(goal.target()).append(" ");
+        return "СВОБОДНАЯ ЖИЗНЬ (ЛКМ) | Расписание: "+KingdomResidentSchedule.describe(mode)
+            +" | 06:00-08:00 MCA, 08:00-12:00 работа, 12:00-13:00 отдых,"
+            +" 13:00-18:00 работа, 18:00-06:00 MCA"
+            +" | Карьера: "+(career.length()==0?"нет":career)
+            +" | Цели: "+(goals.length()==0?"нет":goals);
     }
 
     /** All 26 trades on one page; the last slot returns to management. */
@@ -305,7 +436,30 @@ public final class KingdomNpcMenu extends ChestMenu {
         boolean owner = controls(w);
         boolean changed = false;
         switch (slotId) {
-            case 16 -> info("Шахта: начало, уровни, направление и выделение ствола настраиваются через блок предприятия «Шахта».");
+            case 17 -> {
+                if(!owner || w.employer==null) {
+                    info("Открыть инвентарь может работодатель NPC.");
+                    break;
+                }
+                if(!KingdomNpcBagMenu.open(viewer,w))
+                    info("Инвентарь NPC занят, недоступен или NPC слишком далеко.");
+                else return;
+            }
+            case 13 -> {
+                if(!owner || w.employer==null || !viewer.getUUID().equals(w.employer)) {
+                    info("Выплатить зарплату может только настоящий работодатель.");
+                    break;
+                }
+                var payment=KingdomEnterprisePayrollData.get(viewer.getServer())
+                    .payNpcLooseCopper(viewer,w);
+                info(payment.message());
+                changed=payment.paid()>0;
+            }
+            case 16 -> {
+                if ("miner".equals(w.job))
+                    info("Шахта: начало, уровни, направление и выделение ствола настраиваются через блок предприятия «Шахта».");
+                else info("Предприятие и склады жителя. Сырьё и готовая продукция предприятия принадлежат ему, а не личному имуществу жителя.");
+            }
             case 11 -> {
                 if (!viewer.hasPermissions(2)) {
                     info("Изменение пола доступно только администратору.");
@@ -394,11 +548,9 @@ public final class KingdomNpcMenu extends ChestMenu {
             }
             case 0 -> {
                 if (!owner) { info("Назначить дом может работодатель."); break; }
-                var pos = viewer.blockPosition();
-                w.homeX = pos.getX(); w.homeY = pos.getY(); w.homeZ = pos.getZ();
-                w.hasHome = true;
-                info("Дом назначен: " + pos.toShortString());
-                changed = true;
+                var result = KingdomResidentHome.assign(viewer, w);
+                info(result.message());
+                changed = result.assigned();
             }
             case 1 -> {
                 if(w.employer!=null&&!owner){

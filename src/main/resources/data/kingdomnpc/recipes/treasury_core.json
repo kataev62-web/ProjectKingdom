@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "pattern": ["SWS", "WCW", "SWS"],
   "key": {
-    "S": {"item": "minecraft:stone_bricks"},
-    "W": {"item": "minecraft:oak_planks"},
-    "C": {"item": "minecraft:chest"}
+    "S": {"item": "tfc:rock/bricks/granite"},
+    "W": {"item": "tfc:wood/planks/oak"},
+    "C": {"item": "tfc:wood/chest/oak"}
   },
   "result": {"item": "kingdomnpc:treasury_core"}
 }

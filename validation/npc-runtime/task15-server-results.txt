@@ -1,0 +1,34 @@
+Project Kingdom task15 — dedicated Forge verification
+Date: 2026-12-06
+Gameplay JAR SHA-256: 600822af379e0de4f85043b1f304c2033a85744ac7c9959c276bc6821d1bcfd7
+Environment: MC 1.20.1 / Forge 47.4.10 / Java 17 / TFC 3.2.26 / MCA 7.7.1-beta.5 / Townstead 0.8.0 / Create 6.0.8
+
+AUTOMATIC
+./gradlew clean build assembleNpcRuntimeValidation — BUILD SUCCESSFUL
+JUnit: 909 tests; failures=0; errors=0; skipped=0.
+
+standard (2 full JVM processes): PASS
+- MCA 27-slot inventory, migration and save/restore
+- Townstead/MCA schedule gates and native TFC Food/Calendar API
+- Real TFC loam and granite native break, drops and tool durability
+- Physical copper salary, protection cancellation, ladder and deck placement
+
+individual (1 JVM): PASS
+- Live day/night MCA work gates and chore/state ownership
+- Native bed reservation and actual sleep
+- 1500 actual sleeping ticks; energy recovered to 40; Kingdom work lease resumed
+
+autonomous rock scenario (2 full JVM processes, same saved world): PASS
+- First 7x7 layer complete before lower layer
+- All five 7x7 shaft layers complete using loam and tfc:raw_sandstone/black
+- Real pickaxe durability and TFC loot; 350 physical items delivered
+- After restart the same MCA resident, job, shaft and warehouses resumed
+- Main 3x3 tunnel length 5 and side branch length 6 completed; actual support frames, wall torch and delivery
+- World marker: npc-autonomous-PASS
+
+Observed status notes
+- During layer work, “Слой не закончен: нет доступной позиции…” appeared temporarily at tick 800; automatic mining resumed by tick 1200 and completed all five layers. This run does not exclude other terrains that could remain blocked.
+- Temporary support/torch access statuses occurred during tunnel construction; the NPC retrieved supplies and finished both checked routes.
+- Third-party mods print nonfatal Forge RuntimeDistCleaner ERROR messages for attempted client-class loads on the dedicated server.
+
+Not covered by these server probes: client UI visual acceptance, hand-item animation, full appetite/thirst behavior, natural sapling drop/replant completion, settlement migration, Crime localization, Create 0.5.1.j, broad-terrain or high-population tests.

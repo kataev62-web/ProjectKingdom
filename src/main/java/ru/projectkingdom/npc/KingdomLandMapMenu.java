@@ -158,6 +158,9 @@ public final class KingdomLandMapMenu extends ChestMenu {
         }
         message("Договор заключён, аренда оплачена наличными на 7 суток");
         mayor.sendSystemMessage(Component.literal("[Kingdom Земля] Получено "+offer.priceCopper()+" медных за аренду участка "+selectedX+", "+selectedZ));
+        // The lease is real and paid, so the journal of Avalon records it.
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(viewer,
+                ru.projectkingdom.quest.AvalonQuestHooks.Fact.LAND_RENT);
     }
     private void renew() {
         if(!atTownHall())return;

@@ -10,7 +10,7 @@
       "item": "minecraft:paper"
     },
     "C": {
-      "item": "minecraft:charcoal"
+      "item": "tfc:powder/charcoal"
     }
   },
   "result": {

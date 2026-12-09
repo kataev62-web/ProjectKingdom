@@ -43,7 +43,7 @@ public final class KingdomTfcForestry {
         new ResourceLocation("tfc","axes_that_log"));
     private static final int MAX_TREE=160;
     private static boolean initialized,available;
-    private static Method nativeLogging,nativeShouldLog;
+    private static Method nativeLogging,nativeShouldLog,nativeIsLoggingBlock;
     private static final String LOG_LOOT_OWNER="KingdomForestWorker";
     private record HarvestContext(ServerLevel level,UUID worker,List<ItemEntity> drops){}
     private static final ThreadLocal<HarvestContext> CURRENT=new ThreadLocal<>();
@@ -55,6 +55,13 @@ public final class KingdomTfcForestry {
                 &&item.isAlive()){
             item.getPersistentData().putUUID(LOG_LOOT_OWNER,context.worker());
             context.drops().add(item);
+        }else if(event.getLevel() instanceof ServerLevel level
+                &&event.getEntity() instanceof ItemEntity item&&item.isAlive()){
+            String id=BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString();
+            if(!id.startsWith("tfc:wood/sapling/"))return;
+            UUID worker=KingdomForestData.get(level.getServer()).claimCanopyDrop(
+                level.dimension().location().toString(),item.blockPosition(),id,level.getGameTime());
+            if(worker!=null)item.getPersistentData().putUUID(LOG_LOOT_OWNER,worker);
         }
     }
     public static boolean validSapling(String id){
@@ -82,6 +89,7 @@ public final class KingdomTfcForestry {
                 net.minecraft.world.entity.player.Player.class,ItemStack.class);
             nativeShouldLog=helper.getMethod("shouldLog",LevelAccessor.class,BlockPos.class,
                 BlockState.class,ItemStack.class);
+            nativeIsLoggingBlock=helper.getMethod("isLoggingBlock",BlockState.class);
             available=true;
         }catch(ReflectiveOperationException|LinkageError ex){
             System.err.println("[Kingdom] TFC natural tree logging unavailable: "+ex);
@@ -107,9 +115,15 @@ public final class KingdomTfcForestry {
     private static boolean treeLog(ServerLevel level,BlockPos at,String wood){
         if(!level.hasChunkAt(at))return false;
         BlockState state=level.getBlockState(at);
-        return state.is(TFC_LOGS)
-            &&BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()
-                .equals("tfc:wood/log/"+wood);
+        String id=BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        // Native TFC trees mix log trunks with all-bark wood branches.
+        // Both must pass the same native natural-branch predicate.
+        if(!state.is(TFC_LOGS)||!naturalWoodId(id,wood)||!init())return false;
+        try{return Boolean.TRUE.equals(nativeIsLoggingBlock.invoke(null,state));}
+        catch(ReflectiveOperationException|RuntimeException ex){return false;}
+    }
+    static boolean naturalWoodId(String id,String species){
+        return id.equals("tfc:wood/log/"+species)||id.equals("tfc:wood/wood/"+species);
     }
     /** Both legacy claims and titled town plots are legal Kingdom working land.
      * A tree crossing into a foreign area still fails the entire preflight. */
@@ -168,6 +182,42 @@ public final class KingdomTfcForestry {
         }
         return seen.size()<2?List.of():List.copyOf(seen);
     }
+    private static boolean status(ServerLevel level,KingdomNpcData.Worker w,String message){
+        String value="Лесоруб: "+message;
+        if(!value.equals(w.mineStatus)){
+            w.mineStatus=value;KingdomNpcData.get(level.getServer()).setDirty();
+        }
+        return false;
+    }
+
+    private static final Map<Villager,Chop> CHOPPING=new WeakHashMap<>();
+    private static final Map<Villager,Long> NEXT_SCAN=new WeakHashMap<>();
+    private static final class Chop {
+        final UUID area;final BlockPos root;float progress;long lastTick=-1;
+        Chop(UUID area,BlockPos root){this.area=area;this.root=root.immutable();}
+    }
+    static List<BlockPos> rootStances(BlockPos root){
+        var result=new LinkedHashSet<BlockPos>();
+        for(int dy:new int[]{0,1,-1})
+            for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL)
+                result.add(root.relative(side).offset(0,dy,0));
+        return List.copyOf(result);
+    }
+    private static List<BlockPos> usableStances(ServerLevel level,Villager npc,BlockPos root){
+        return rootStances(root).stream()
+            .filter(at->KingdomMineSupportBuilder.clearStance(level,npc,at))
+            .filter(at->KingdomMineSupportBuilder.canAttemptStance(npc,at))
+            .filter(at->KingdomActionEngine.visibleMiningFace(level,npc,
+                new net.minecraft.world.phys.Vec3(at.getX()+.5,at.getY()+npc.getEyeHeight(),at.getZ()+.5),root)!=null)
+            .sorted(Comparator.comparingDouble(at->npc.distanceToSqr(at.getX()+.5,at.getY(),at.getZ()+.5)))
+            .toList();
+    }
+    static float chopProgress(float hardness,float speed,boolean correctTool){
+        if(!Float.isFinite(hardness)||!Float.isFinite(speed)||hardness<0||speed<=0)return 0;
+        if(hardness==0)return 1;
+        return Math.min(1,speed/hardness/(correctTool?30f:100f));
+    }
+
     private static boolean near(Villager npc,BlockPos at){
         return npc.distanceToSqr(at.getX()+.5,at.getY()+.5,at.getZ()+.5)<=6.25;
     }
@@ -177,7 +227,19 @@ public final class KingdomTfcForestry {
     private static boolean takeAxe(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                    Container raw,BlockPos source){
         if(axe(w.fieldTool))return true;
-        if(!w.fieldTool.isEmpty())return false;
+        for(var it=w.fieldInventory.listIterator();it.hasNext();){
+            ItemStack candidate=it.next();
+            if(!axe(candidate))continue;
+            ItemStack old=w.fieldTool;
+            w.fieldTool=candidate;
+            if(old.isEmpty())it.remove();else it.set(old);
+            KingdomNpcData.get(level.getServer()).setDirty();return true;
+        }
+        // Keep a foreign tool as real cargo instead of blocking the axe forever.
+        if(!w.fieldTool.isEmpty()){
+            w.fieldInventory.add(w.fieldTool);w.fieldTool=ItemStack.EMPTY;
+            KingdomNpcData.get(level.getServer()).setDirty();
+        }
         if(!near(npc,source)){walk(npc,source);return false;}
         for(int i=0;i<raw.getContainerSize();i++){
             ItemStack stock=raw.getItem(i);
@@ -230,7 +292,8 @@ public final class KingdomTfcForestry {
             if(!near(npc,source)){walk(npc,source);return false;}
             for(int slot=0;slot<raw.getContainerSize();slot++){
                 ItemStack stack=raw.getItem(slot);
-                if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack))continue;
+                if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack)
+                    ||!NpcFieldWork.canFit(w,List.of(stack.copyWithCount(1))))continue;
                 ItemStack taken=raw.removeItem(slot,1);
                 if(taken.isEmpty())return false;
                 NpcFieldWork.put(w,taken);
@@ -257,25 +320,60 @@ public final class KingdomTfcForestry {
     }
     private static boolean fell(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                 KingdomForestData.Area area,BlockPos root) {
-        if(!init()||!axe(w.fieldTool))return false;
-        try{
-            if(!Boolean.TRUE.equals(nativeShouldLog.invoke(null,level,root,
-                level.getBlockState(root),w.fieldTool)))return false;
-        }catch(ReflectiveOperationException|RuntimeException ex){
-            available=false;return false;
+        if(!init()||!axe(w.fieldTool)||!authorized(level,root,w.employer,area)
+            ||!validRoot(level,root,w.fieldTool)){
+            CHOPPING.remove(npc);return status(level,w,"Дерево больше недоступно");
         }
+        var chop=CHOPPING.get(npc);
+        if(chop==null||!chop.area.equals(area.id())||!chop.root.equals(root)){
+            chop=new Chop(area.id(),root);CHOPPING.put(npc,chop);
+        }
+        var sight=KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),root);
+        if(!near(npc,root)||sight==null){
+            chop.progress=0;chop.lastTick=-1;
+            for(BlockPos at:usableStances(level,npc,root)){
+                if(KingdomMineSupportBuilder.moveToStance(npc,at))
+                    return status(level,w,"Идёт к дереву "+root.toShortString());
+            }
+            CHOPPING.remove(npc);
+            return status(level,w,"Нет свободного подхода к стволу "+root.toShortString());
+        }
+        npc.getNavigation().stop();
+        npc.getLookControl().setLookAt(sight.getLocation().x,sight.getLocation().y,sight.getLocation().z);
+        KingdomMinerVisuals.show(level,npc,w.fieldTool);
+        npc.swing(InteractionHand.MAIN_HAND);
+        long now=level.getGameTime();
+        if(chop.lastTick==now)return false;
+        if(chop.lastTick>=0&&now-chop.lastTick>10)chop.progress=0;
+        chop.lastTick=now;
+        BlockState state=level.getBlockState(root);
+        float delta=chopProgress(state.getDestroySpeed(level,root),w.fieldTool.getDestroySpeed(state),
+            !state.requiresCorrectToolForDrops()||w.fieldTool.isCorrectToolForDrops(state));
+        if(delta<=0){CHOPPING.remove(npc);return status(level,w,"Топор не может срубить это дерево");}
+        chop.progress+=delta;
+        if(chop.progress<1)return status(level,w,"Рубит дерево "+root.toShortString());
+        // Revalidate the whole natural tree and its actual land immediately
+        // before invoking the same TFC routine as a player. No synthetic loot.
         List<BlockPos> tree=safeTree(level,root,w.employer,area,wood(area.sapling()));
-        if(tree.isEmpty()||tree.size()>MAX_TREE
-            ||!NpcFieldWork.canFit(w,List.of(new ItemStack(Items.OAK_LOG,
-                Math.min(64,tree.size())))))return false;
-        if(!near(npc,root)){walk(npc,root);return false;}
-        // Tree and land can change during pathfinding.
-        tree=safeTree(level,root,w.employer,area,wood(area.sapling()));
-        if(tree.isEmpty())return false;
-        var fake=FakePlayerFactory.get(level,new GameProfile(
-            UUID.nameUUIDFromBytes("kingdom-tfc-forest".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-            "[KingdomLumberjack]"));
+        CHOPPING.remove(npc);
+        if(tree.isEmpty())return status(level,w,"Дерево пересекает чужую землю или недоступный участок");
+        if(!NpcFieldWork.canFit(w,List.of(new ItemStack(Items.OAK_LOG,Math.min(64,tree.size())))))
+            return status(level,w,"Нет места для древесины в рабочей сумке");
+        var fake=FakePlayerFactory.get(level,new GameProfile(w.employer,"KingdomWorker"));
+        ItemStack previous=fake.getItemInHand(InteractionHand.MAIN_HAND);
+        fake.setPos(npc.position());
         fake.setItemInHand(InteractionHand.MAIN_HAND,w.fieldTool);
+        // Leaf decay runs later, outside the synchronous native logging context.
+        // Record only actual, legally owned leaves adjacent to this tree's wood.
+        var forest=KingdomForestData.get(level.getServer());
+        var canopy=new HashSet<BlockPos>();
+        for(BlockPos log:tree)for(int dx=-7;dx<=7;dx++)for(int dy=-7;dy<=7;dy++)for(int dz=-7;dz<=7;dz++){
+            BlockPos leaf=log.offset(dx,dy,dz);
+            if(!level.hasChunkAt(leaf)||!canopy.add(leaf))continue;
+            String leafId=BuiltInRegistries.BLOCK.getKey(level.getBlockState(leaf).getBlock()).toString();
+            if(leafId.equals("tfc:wood/leaves/"+wood(area.sapling()))&&ownedHarvestLand(level,leaf,w.employer))
+                forest.trackCanopy(level.dimension().location().toString(),leaf,w.entityId,area.sapling(),level.getGameTime());
+        }
         var drops=new ArrayList<ItemEntity>();
         CURRENT.set(new HarvestContext(level,w.entityId,drops));
         try{
@@ -286,6 +384,7 @@ public final class KingdomTfcForestry {
             return false;
         }finally{
             CURRENT.remove();
+            fake.setItemInHand(InteractionHand.MAIN_HAND,previous);
         }
         boolean changed=false;
         for(ItemEntity entity:drops){
@@ -299,15 +398,19 @@ public final class KingdomTfcForestry {
         }
         if(w.fieldTool.isEmpty()||w.fieldTool.getDamageValue()>=w.fieldTool.getMaxDamage())
             w.fieldTool=ItemStack.EMPTY;
-        w.workUnits++;w.skillXp++;w.energy=Math.max(0,w.energy-3);
+        boolean harvested=changed||!treeLog(level,root,wood(area.sapling()));
+        if(harvested){
+            w.workUnits++;w.skillXp++;w.energy=Math.max(0,w.energy-3);
+            status(level,w,"Дерево срублено, несёт древесину на склад");
+        }else status(level,w,"TFC не срубил выбранное дерево");
         KingdomNpcData.get(level.getServer()).setDirty();
-        return changed || !treeLog(level,root,wood(area.sapling()));
+        return harvested;
     }
     /** Pick only real tree drops marked by this NPC's native logging action. */
     private static boolean recoverDrops(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                         KingdomForestData.Area area){
-        var bounds=new AABB(area.minX(),area.y()-2,area.minZ(),
-            area.maxX()+1,area.y()+36,area.maxZ()+1);
+        var bounds=new AABB(area.minX()-12,area.y()-2,area.minZ()-12,
+            area.maxX()+13,area.y()+36,area.maxZ()+13);
         for(ItemEntity item:level.getEntitiesOfClass(ItemEntity.class,bounds,
                 entity->entity.isAlive()&&entity.getPersistentData().hasUUID(LOG_LOOT_OWNER)
                     &&w.entityId.equals(entity.getPersistentData().getUUID(LOG_LOOT_OWNER)))){
@@ -315,7 +418,7 @@ public final class KingdomTfcForestry {
             if(stack.isEmpty()||!NpcFieldWork.canFit(w,List.of(stack)))return false;
             if(npc.distanceToSqr(item)>8){
                 npc.getNavigation().moveTo(item,.8);
-                return false;
+                return true; // Keep this physical pickup route until reached.
             }
             NpcFieldWork.put(w,stack.copy());
             w.fieldHarvested+=stack.getCount();
@@ -360,7 +463,9 @@ public final class KingdomTfcForestry {
             ||!"CONTINUE_ASSIGNED_JOB".equals(w.autonomousIntent)
             ||!NpcLife.ableToWork(w.ageYears,w.hunger,w.energy,w.contractPaused)
             ||!w.hasSource||!w.hasDestination
-            ||!w.dimension.equals(level.dimension().location().toString()))return false;
+            ||!w.dimension.equals(level.dimension().location().toString())){
+            CHOPPING.remove(npc);return false;
+        }
         var firms=KingdomEnterpriseData.get(level.getServer());
         var land=KingdomTerritories.get(level.getServer());
         var source=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
@@ -368,20 +473,29 @@ public final class KingdomTfcForestry {
         if(!level.hasChunkAt(source)||!level.hasChunkAt(dest)
             ||!land.usable(level,source,w.employer,"raw")
             ||!land.usable(level,dest,w.employer,"finished")
-            ||!(level.getBlockEntity(source) instanceof Container raw)
-            ||!(level.getBlockEntity(dest) instanceof Container finished))return false;
+            )return status(level,w,"Нет доступа к назначенным складам");
+        Container raw=KingdomContainerAccess.resolve(level,source);
+        Container finished=KingdomContainerAccess.resolve(level,dest);
+        if(raw==null||finished==null)return status(level,w,"Склад недоступен или несовместим");
         // Deliver carried physical goods first, even when the desired stock is full.
         boolean hasGoods=w.fieldInventory.stream().anyMatch(stack->
-            !stack.isEmpty()&&!validSapling(BuiltInRegistries.ITEM
+            !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
                 .getKey(stack.getItem()).toString()));
         if(hasGoods){
+            CHOPPING.remove(npc);
+            status(level,w,"Несёт древесину на склад");
             boolean moved=NpcFieldWork.deposit(level,npc,w);
             if(moved||w.fieldInventory.stream().anyMatch(stack->
-                !stack.isEmpty()&&!validSapling(BuiltInRegistries.ITEM
+                !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())))return moved;
         }
+        long scanTick=level.getGameTime();
+        boolean canScan=scanTick>=NEXT_SCAN.getOrDefault(npc,0L);
+        if(canScan)NEXT_SCAN.put(npc,scanTick+10);
+        String blocked="Нет активного лесного участка с выбранной породой";
         for(var contract:KingdomEnterprisePayrollData.get(level.getServer()).all()){
             if(!contract.active()||!contract.worker().equals(w.entityId)
+                ||!w.workplaceId.isBlank()&&!w.workplaceId.equals(contract.enterprise().toString())
                 ||firms.kind(contract.enterprise())!=EnterpriseKind.LUMBER)continue;
             for(var area:KingdomForestData.get(level.getServer()).of(contract.enterprise())){
                 if(!area.enabled()||!area.dimension().equals(w.dimension)
@@ -391,7 +505,7 @@ public final class KingdomTfcForestry {
                 String log=logId(area.sapling());
                 var stock=KingdomEnterpriseStock.inspect(level,contract.enterprise(),
                     log,EnterpriseBindingRole.FINISHED_STORAGE,dest);
-                if(!stock.complete())continue;
+                if(!stock.complete()){blocked="Не удалось проверить запас древесины на складе";continue;}
                 // Real leftovers stay as uniquely marked world drops until collected.
                 if(recoverDrops(level,npc,w,area))return true;
                 // Harvest first; otherwise perpetual planting starves woodcutting.
@@ -399,32 +513,62 @@ public final class KingdomTfcForestry {
                 boolean allowedHarvest=KingdomForestData.get(level.getServer()).harvestAllowed(
                     area.id(),limits,stock.physical());
                 if(!allowedHarvest){
+                    CHOPPING.remove(npc);
                     if(plant(level,npc,w,area,raw,source))return true;
+                    blocked="Достигнута норма запаса древесины: "+stock.physical()+"/"+area.maxLogs();
                     continue;
                 }
                 if(!takeAxe(level,npc,w,raw,source)){
-                    if(plant(level,npc,w,area,raw,source))return true;
+                    CHOPPING.remove(npc);
+                    return status(level,w,near(npc,source)?"Нет подходящего топора TFC на складе":"Идёт за топором");
+                }
+                Chop active=CHOPPING.get(npc);
+                if(active!=null){
+                    if(active.area.equals(area.id()))return fell(level,npc,w,area,active.root);
                     continue;
                 }
-                BlockPos best=null;double closest=Double.MAX_VALUE;
+                if(!canScan)continue;
+                BlockPos best=null;
+                boolean sawSpecies=false,sawSafeTree=false;
+                var roots=new ArrayList<BlockPos>();
                 for(int x=area.minX();x<=area.maxX();x++)
                     for(int z=area.minZ();z<=area.maxZ();z++)
                         for(int y=area.y()-2;y<=area.y()+16;y++){
                             BlockPos p=new BlockPos(x,y,z);
                             if(!level.hasChunkAt(p)||!treeLog(level,p,wood))continue;
+                            sawSpecies=true;
                             if(!authorized(level,p,w.employer,area)
-                                    ||!validRoot(level,p,w.fieldTool))continue;
-                            double distance=p.distSqr(npc.blockPosition());
-                            if(distance<closest){closest=distance;best=p;}
+                                    ||!validRoot(level,p,w.fieldTool)
+                                    ||!level.hasChunkAt(p.below())
+                                    ||level.getBlockState(p.below()).is(TFC_LOGS))continue;
+                            roots.add(p);
                         }
+                roots.sort(Comparator.comparingDouble(p->p.distSqr(npc.blockPosition())));
+                for(BlockPos candidate:roots){
+                    if(safeTree(level,candidate,w.employer,area,wood).isEmpty())continue;
+                    sawSafeTree=true;
+                    boolean reachable=near(npc,candidate)
+                        &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),candidate)!=null;
+                    if(!reachable)for(BlockPos at:usableStances(level,npc,candidate)){
+                        if(at.equals(npc.blockPosition())||KingdomActionEngine.reaches(npc.getNavigation().createPath(at,0),at)){
+                            reachable=true;break;
+                        }
+                    }
+                    if(reachable){best=candidate;break;}
+                }
                 if(best!=null){
                     if(fell(level,npc,w,area,best))return true;
-                    // An unharvestable adult tree is not a reason to plant forever.
+                    return false;
+                }
+                if(sawSpecies){
+                    blocked=sawSafeTree?"Нет свободного подхода к выбранным деревьям":
+                        "Деревья не готовы к рубке либо пересекают чужую землю";
                     continue;
                 }
                 if(plant(level,npc,w,area,raw,source))return true;
+                blocked="Нет взрослых деревьев выбранной породы: "+wood;
             }
         }
-        return false;
+        return canScan?status(level,w,blocked):false;
     }
 }

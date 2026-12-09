@@ -1,0 +1,145 @@
+Project Kingdom task13 — server verification evidence
+Gameplay JAR SHA256: 34e8d25f821fe31ce2231f12ff7306819ce821e446a666ed006316f7f2180982
+Source: dda167f98cef446242be1f901845ad48c9a83b94
+MC1.20.1 Forge47.4.10 TFC3.2.26 MCA7.7.1-beta.5 Townstead0.8 Create6.0.8 Java17
+Temporary isolated worlds only; raw log times are UTC.
+
+
+=== standard-frontier ===
+
+
+npc-runtime-phase-1.log
+
+[NPC-RUNTIME] PASS production KingdomNpcMod 40-tick dispatcher bound actual MCA resident
+[NPC-RUNTIME] PASS real MCA bind/flush, once-only legacy migration, tool/cargo NBT round trip
+[NPC-RUNTIME] PASS production food adapter against real TFC capability/calendar
+[NPC-RUNTIME] PASS native TFC Support: above-layer emergency beam covers target; old high beam rejected
+[NPC-AUTONOMOUS] PASS actual Townstead work gate releases after lease while native hunger continues; MCA family and 27-slot bag verified
+[NPC-AUTONOMOUS] PASS actual MCA lease preserves live individual schedule, POIs and active PANIC
+[NPC-RUNTIME] LAND_REGISTRY_PASS actualClaims=64 town=61beba8b-5983-49e0-88fe-3f49ae7302c9
+[NPC-RUNTIME] PASS physical salary: funded cashbox12 -> cashbox11 + NPC purse1; repeat rejected
+[NPC-RUNTIME] PASS native Forge BreakEvent cancellation and actor restoration
+[NPC-RUNTIME] PASS native destroyBlock loot, durability, and physical bag flush
+[NPC-RUNTIME] PASS natural TFC raw granite: native Forge event, TFC loot, native durability
+[NPC-RUNTIME] PASS TFC loam soil: native Forge event, soil loot, shovel durability
+[NPC-RUNTIME] PASS one owned deck cell: native plank placement, exact material consumption and FakePlayer restoration
+[NPC-RUNTIME] PASS native EAST descent ladder on external west wall is accepted by actual layer completion
+[NPC-RUNTIME] PASS phase 1 saved; full JVM restart required
+Nonfatal/dependency ERROR messages (see report):
+[12:06:18] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[12:06:18] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[12:06:19] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:06:26] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+
+npc-runtime-phase-2.log
+
+[NPC-RUNTIME] PASS full JVM restart: MCA physical bag, Kingdom SavedData, migration, loot and durability
+Nonfatal/dependency ERROR messages (see report):
+[12:07:07] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[12:07:07] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[12:07:08] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:07:14] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+npc-runtime-PASS: PASS full dedicated-server runtime probes
+
+=== individual-frontier ===
+
+
+npc-runtime-phase-1.log
+
+[NPC-RUNTIME] PASS actual MCA day/night WORK gates, live schedule lease, STAY/FOLLOW and assigned chore overrides
+[NPC-RUNTIME] PASS real MCA Residency bed registered; critical daytime fatigue releases work lease
+[NPC-RUNTIME] PASS rest progress status=SLEEPING energy=31 actualSleepingTicks=600 xyz=(8.5, 200.6875, 8.5) activities=[core, rest] path=null
+[NPC-RUNTIME] PASS native bed sleep recovered energy to 40 over 1500 actual sleeping ticks
+[NPC-RUNTIME] PASS native wake resumed Kingdom work lease without replacing native schedule
+Nonfatal/dependency ERROR messages (see report):
+[12:09:16] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[12:09:16] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[12:09:17] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:09:23] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+npc-individual-life-PASS: PASS actual MCA individual day/night controls, registered bed, sleep, recovery and work resumption
+
+=== mine-frontier ===
+
+
+npc-autonomous.log
+
+[NPC-AUTONOMOUS] PASS continue persisted main gallery id=9bb34101-379a-41b5-baa7-931c7714a2c8 distance=4; no route, block or inventory reset
+[NPC-AUTONOMOUS] PASS continue same verified disposable world from saved rock cells=46; no fixture reset
+[NPC-AUTONOMOUS] PASS full JVM restart restored same resident, miner job, cell states and physical warehouses; observing continuation
+[NPC-AUTONOMOUS] VERIFIED native frame planned=0 actual=0
+[NPC-AUTONOMOUS] VERIFIED native frame planned=5 actual=4
+[NPC-AUTONOMOUS] PASS first full 3x3 tunnel, supports, wall torch and delivery verified
+[NPC-AUTONOMOUS] VERIFIED native frame planned=1 actual=1
+[NPC-AUTONOMOUS] VERIFIED native frame planned=6 actual=5
+[NPC-AUTONOMOUS] PASS branch 3x3, native support frames, wall torch and physical delivery verified
+Nonfatal/dependency ERROR messages (see report):
+[12:05:25] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[12:05:25] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[12:05:26] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[12:05:32] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+npc-autonomous-PASS: PASS shaft=5 layers; main=5; branch=6; delivered=663; distance=420.9269257912755
+
+=== forestry-final ===
+
+
+npc-runtime-phase-1.log
+
+[NPC-FORESTRY] PASS real MCA lumberjack/core/contract, physical axe/saplings, native-grown oak=13; observing production scheduler
+[NPC-FORESTRY] PASS native grown oak felled, real axe/swing/wear, autonomous physical delivery=13; graceful checkpoint
+Nonfatal/dependency ERROR messages (see report):
+[11:21:20] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[11:21:20] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[11:21:21] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:21:31] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+
+npc-runtime-phase-2.log
+
+[NPC-FORESTRY] PASS full JVM restart loaded same actor, real contract, empty trunk and exact warehouse/personal inventories
+[NPC-FORESTRY] FAIL tick=6001
+java.lang.AssertionError: bounded forestry timeout: Лесоруб: Нет взрослых деревьев выбранной породы: oak
+	at ru.projectkingdom.validation.ForestryRuntimeProbe.require(ForestryRuntimeProbe.java:188)
+	at ru.projectkingdom.validation.ForestryRuntimeProbe.observe(ForestryRuntimeProbe.java:77)
+	at MC-BOOTSTRAP/net.minecraftforge.eventbus/net.minecraftforge.eventbus.EventBus.doCastFilter(EventBus.java:260)
+Nonfatal/dependency ERROR messages (see report):
+[11:22:25] [main/ERROR] [mixin/]: Mixin config playerengine.mixins.json does not specify "minVersion" property
+[11:22:25] [main/ERROR] [mixin/]: Mixin config player2npc.mixins.json does not specify "minVersion" property
+[11:22:27] [main/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/multiplayer/MultiPlayerGameMode for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+[11:22:36] [modloading-worker-0/ERROR] [ne.mi.fm.lo.RuntimeDistCleaner/DISTXFORM]: Attempted to load class net/minecraft/client/Minecraft for invalid dist DEDICATED_SERVER
+
+FINAL CLEAN BUILD: ./gradlew clean build assembleNpcRuntimeValidation — BUILD SUCCESSFUL; JUnit906 failures0 errors0 skipped0.

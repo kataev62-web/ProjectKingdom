@@ -10,7 +10,7 @@
       "tag": "minecraft:planks"
     },
     "I": {
-      "item": "minecraft:barrel"
+      "item": "tfc:wood/barrel/oak"
     }
   },
   "result": {

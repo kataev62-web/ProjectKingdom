@@ -2,12 +2,12 @@ package ru.projectkingdom.network;
 
 import java.util.function.Supplier;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 import ru.projectkingdom.core.KingdomBookMenu;
-import ru.projectkingdom.npc.KingdomLandMapMenu;
 
-/** Opens the existing server-authoritative land map from the player book.
+/** Opens the single graphical atlas of the real terrain from the player book.
  * No user-supplied coordinates, town identifiers, or privilege claims.
  */
 public final class OpenLandMapFromBookPacket {
@@ -18,9 +18,11 @@ public final class OpenLandMapFromBookPacket {
     public static void handle(OpenLandMapFromBookPacket packet, Supplier<NetworkEvent.Context> supplier) {
         NetworkEvent.Context context = supplier.get();
         context.enqueueWork(() -> {
-            ServerPlayer player = context.getSender();
+            var player = context.getSender();
             if (player == null || !(player.containerMenu instanceof KingdomBookMenu)) return;
-            KingdomLandMapMenu.open(player);
+            DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> ru.projectkingdom.map.KingdomGraphicAtlasClient.open(
+                            ru.projectkingdom.map.KingdomGraphicAtlasData.Layer.LAND.ordinal()));
         });
         context.setPacketHandled(true);
     }

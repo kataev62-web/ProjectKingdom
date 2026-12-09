@@ -63,14 +63,13 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         cashButtons.add(addRenderableWidget(action("Перенести монеты старой кассы",68,166,235,EnterpriseCoreMenu.MIGRATE_CASH)));
         fieldsButton=addRenderableWidget(action("Поля и семена",72,132,205,EnterpriseCoreMenu.OPEN_FARM_FIELDS));
         forestButton=addRenderableWidget(action("Лесные участки и посадки",72,132,205,EnterpriseCoreMenu.OPEN_FOREST));
-        mineButtons.add(addRenderableWidget(action("Разметить центральный ствол",66,110,233,
-            EnterpriseCoreMenu.OPEN_MINE_SURVEY)));
-        mineButtons.add(addRenderableWidget(action("Начало: вперёд / сразу вниз",66,134,233,
-            EnterpriseCoreMenu.MINE_START)));
-        mineButtons.add(addRenderableWidget(action("Количество горизонтов: 1–4",66,158,233,
-            EnterpriseCoreMenu.MINE_LEVELS)));
-        mineButtons.add(addRenderableWidget(action("Направление галерей: С / В / Ю / З",66,182,233,
-            EnterpriseCoreMenu.MINE_HEADING)));
+        mineButtons.add(addRenderableWidget(action("Разметить ствол",54,110,249,EnterpriseCoreMenu.OPEN_MINE_SURVEY)));
+        mineButtons.add(addRenderableWidget(Button.builder(KingdomFonts.readable("Чертёж шахты: этажи и тоннели"),b->
+            KingdomNetwork.CHANNEL.sendToServer(new ru.projectkingdom.network.MinePlanRequestPacket(menu.enterpriseId(),false,0,
+                ru.projectkingdom.npc.KingdomMineSettings.Heading.NORTH,net.minecraft.core.BlockPos.ZERO,3,3,16)))
+            .bounds(leftPos+54,topPos+136,249,20).build()));
+        mineButtons.add(addRenderableWidget(action("Режим: горизонтально / вниз",54,162,249,EnterpriseCoreMenu.MINE_START)));
+        mineButtons.add(addRenderableWidget(action("Открыть следующий этаж",54,188,249,EnterpriseCoreMenu.MINE_LEVELS)));
         constructionButtons.add(addRenderableWidget(action("Архитектор",62,132,110,EnterpriseCoreMenu.OPEN_ARCHITECT)));
         constructionButtons.add(addRenderableWidget(action("Мои проекты",182,132,110,EnterpriseCoreMenu.OPEN_PROJECTS)));
         rename=new EditBox(font,leftPos+68,topPos+94,190,20,KingdomFonts.readable("Название"));rename.setMaxLength(48);rename.setValue(menu.enterpriseName());addRenderableWidget(rename);
@@ -122,11 +121,12 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         if(forestButton!=null)forestButton.visible=selected==EnterpriseMenuLayout.Tab.PRODUCTION && menu.kind()==EnterpriseKind.LUMBER;
         for(Button button:mineButtons)button.visible=
             selected==EnterpriseMenuLayout.Tab.PRODUCTION
-            &&menu.kind()==EnterpriseKind.MINE&&menu.manager();
+            &&menu.kind()==EnterpriseKind.MINE&&menu.manager()
+            &&minecraft!=null&&minecraft.player!=null&&menu.owner().equals(minecraft.player.getUUID());
         for(Button b:constructionButtons)b.visible=selected==EnterpriseMenuLayout.Tab.PRODUCTION
             &&menu.kind()==EnterpriseKind.CONSTRUCTION&&menu.manager();
         boolean settings=selected==EnterpriseMenuLayout.Tab.SETTINGS&&menu.manager();if(rename!=null)rename.setVisible(settings);if(renameButton!=null)renameButton.visible=settings;if(closeButton!=null)closeButton.visible=settings;}
-    private static Item tabIcon(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->Items.BOOK;case WORKERS->Items.VILLAGER_SPAWN_EGG;case PRODUCTION->Items.IRON_PICKAXE;case STORAGE->Items.CHEST;case CASH->Items.GOLD_INGOT;case ORDERS->Items.PAPER;case SETTINGS->Items.COMPARATOR;};}
+    private static Item tabIcon(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->Items.BOOK;case WORKERS->Items.VILLAGER_SPAWN_EGG;case PRODUCTION->Items.IRON_PICKAXE;case STORAGE->Items.CHEST;case CASH->Items.GOLD_INGOT;case TRADE->Items.EMERALD;case DEVELOPMENT->Items.EXPERIENCE_BOTTLE;case ORDERS->Items.PAPER;case SETTINGS->Items.COMPARATOR;};}
     @Override protected void renderBg(GuiGraphics g,float partial,int mouseX,int mouseY){g.fill(leftPos+34,topPos+4,leftPos+imageWidth-4,topPos+imageHeight-4,EDGE);g.fill(leftPos+39,topPos+9,leftPos+imageWidth-9,topPos+imageHeight-9,PARCHMENT);g.fill(leftPos+51,topPos+42,leftPos+imageWidth-20,topPos+43,EDGE);}
     @Override protected void renderLabels(GuiGraphics g,int mouseX,int mouseY){
         if(!menu.manager()){renderVisitor(g);return;}
@@ -134,7 +134,7 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         g.drawString(font,KingdomFonts.readable(menu.enterpriseName()),54,48,INK,false);g.drawString(font,KingdomFonts.readable("Вкладка: "+title(selected)),54,64,MUTED,false);
         switch(selected){
             case INFO->{
-                line(g,"Владелец: "+menu.owner(),54,82);
+                line(g,"Роль: "+(minecraft!=null&&minecraft.player!=null&&menu.owner().equals(minecraft.player.getUUID())?"Владелец":"Управляющий"),54,82);
                 line(g,"Состояние: активно",54,98);
                 line(g,"Ядро: "+menu.enterpriseId(),54,114);
                 line(g,menu.buildingState(),54,134);
@@ -155,13 +155,11 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
                     line(g,"NPC рубит деревья и сажает реальные саженцы.",54,108);
                 } else if(menu.kind()==EnterpriseKind.MINE) {
                     String[] values=menu.mineSummary().split("[|]");
-                    if(values.length>=4){
-                        String start=values[0].trim()+" | "+values[1].trim();
-                        String direction=values[2].trim()+" | "+values[3].trim();
-                        line(g,font.plainSubstrByWidth(start,253),54,78);
-                        line(g,font.plainSubstrByWidth(direction,253),54,91);
-                    } else line(g,menu.mineSummary(),54,85);
-                    line(g,"От 7×7 | шаг 5 | настил 2 | проход для лестниц",54,104);
+                    if(values.length>=7){
+                        line(g,values[0].trim()+" | "+values[6].trim(),54,76);
+                        line(g,values[1].trim(),54,87);
+                        line(g,values[3].trim()+" | "+values[4].trim(),54,98);
+                    } else line(g,menu.mineSummary(),54,87);
                 } else if(menu.kind()==EnterpriseKind.CONSTRUCTION) {
                     line(g,"Заказы, проекты, NPC-строители и молот",54,90);
                     line(g,"открываются в едином меню Kingdom.",54,108);
@@ -176,7 +174,14 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
                 line(g,"Учётный остаток: "+menu.cash()+" медных",54,103);
                 line(g,"Никакого отдельного кассового сундука.",54,119);
             }
-            case ORDERS->{line(g,"Только реальные сохранённые заявки и поставки.",54,90);line(g,"Удалённое создание товаров отключено.",54,108);}
+            case TRADE->{line(g,"Управление торговлей: источник данных не подключён.",54,90);}
+            case ORDERS->{line(g,"Список заказов: источник данных не подключён.",54,90);}
+            case DEVELOPMENT->{
+                line(g,"Развитие предприятия (§18) и управляющий (§13):",54,84);
+                wrap(g,menu.development(),54,100);
+                line(g,"Повышение уровня: /knpc enterprise upgrade",54,142);
+                line(g,"Назначение управляющего: /knpc enterprise manager <игрок>",54,154);
+            }
             case SETTINGS->{
                 line(g,menu.manager()?"Новое название (до 48 символов):":"Управление доступно только владельцу.",54,80);
                 line(g,"Закрытие возможно после вывода денег и товаров",54,134);
@@ -247,7 +252,27 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
             }
         }
     }
-    private void line(GuiGraphics g,String text,int x,int y){g.drawString(font,KingdomFonts.readable(text),x,y,MUTED,false);}
-    private static String title(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->"Сведения";case WORKERS->"Работники";case PRODUCTION->"Производство";case STORAGE->"Склады";case CASH->"Касса";case ORDERS->"Заказы";case SETTINGS->"Настройки";};}
+    private void line(GuiGraphics g,String text,int x,int y){
+        int available=imageWidth-x-12;
+        String shown=font.width(text)>available?font.plainSubstrByWidth(text,Math.max(0,available-font.width("…")))+"…":text;
+        g.drawString(font,KingdomFonts.readable(shown),x,y,MUTED,false);
+    }
+    /** Draws a long text in several short lines. */
+    private void wrap(GuiGraphics g,String text,int x,int y){
+        int available=imageWidth-x-12;
+        if(text==null||text.isEmpty())return;
+        StringBuilder row=new StringBuilder();
+        int line=y;
+        for(String word:text.split(" ")){
+            if(row.length()>0&&font.width(row.toString()+" "+word)>available){
+                line(g,row.toString(),x,line);
+                line+=12;row.setLength(0);
+            }
+            if(row.length()>0)row.append(' ');
+            row.append(word);
+        }
+        if(row.length()>0)line(g,row.toString(),x,line);
+    }
+    private static String title(EnterpriseMenuLayout.Tab tab){return switch(tab){case INFO->"Сведения";case WORKERS->"Работники";case PRODUCTION->"Производство";case STORAGE->"Склад";case CASH->"Касса";case TRADE->"Торговля";case DEVELOPMENT->"Развитие";case ORDERS->"Заказы";case SETTINGS->"Настройки";};}
     @Override public void render(GuiGraphics g,int mouseX,int mouseY,float partial){renderBackground(g);super.render(g,mouseX,mouseY,partial);renderTooltip(g,mouseX,mouseY);}
 }

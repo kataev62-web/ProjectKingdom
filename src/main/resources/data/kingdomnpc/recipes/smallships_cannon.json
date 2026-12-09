@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "  S",
+    "III",
+    " LL"
+  ],
+  "key": {
+    "L": {
+      "tag": "minecraft:logs"
+    },
+    "S": {
+      "item": "minecraft:string"
+    },
+    "I": {
+      "item": "tfc:metal/block/wrought_iron"
+    }
+  },
+  "result": {
+    "item": "smallships:cannon"
+  }
+}

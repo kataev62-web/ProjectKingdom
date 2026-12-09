@@ -96,14 +96,46 @@ public final class KingdomNpcWorkDiagnostics {
         if(!level.hasChunkAt(source))return warn("Лесоруб: склад сырья не загружен");
         var raw=KingdomContainerAccess.resolve(level,source);
         if(raw==null)return warn("Лесоруб: склад сырья не совместим");
-        boolean hasAxe=KingdomTfcForestry.usableAxe(w.fieldTool);
+        boolean hasAxe=KingdomTfcForestry.usableAxe(w.fieldTool)
+            ||w.fieldInventory.stream().anyMatch(KingdomTfcForestry::usableAxe);
         for(int i=0;i<raw.getContainerSize()&&!hasAxe;i++)
             if(KingdomTfcForestry.usableAxe(raw.getItem(i)))hasAxe=true;
         if(!hasAxe)return warn("Лесоруб: нужен топор TFC (axes_that_log)");
         if(!KingdomTfcForestry.nativeAvailable())
             return warn("Лесоруб: не найден совместимый API рубки TFC");
+        if(w.mineStatus!=null&&w.mineStatus.startsWith("Лесоруб: ")){
+            String message=w.mineStatus;
+            return message.contains("Нет ")||message.contains("нет ")||message.contains("недоступ")
+                ||message.contains("Не удалось")||message.contains("не готовы")||message.contains("не может")
+                ?warn(message):good(message);
+        }
         return good("Лесоруб: готов рубить деревья");
     }
+    /** The professions of the third stage: their own gates are reported one by one. */
+    private static final java.util.List<String> THIRD_STAGE = java.util.List.of(
+            "hunter", "fisher", "charcoal_burner", "smelter",
+            "merchant", "warehouse", "innkeeper", "guard");
+
+    /** The exact reason why a profession of the third stage does not act yet. */
+    private static Status profession(ServerLevel level, KingdomNpcData.Worker w) {
+        if (w.employer == null) return warn("Профессия: нет нанимателя");
+        if (w.contractPaused) return warn("Профессия: трудовой договор приостановлен");
+        if (!KingdomResidentSchedule.mayProduce(level.getServer(), w))
+            return warn("Профессия: " + KingdomResidentSchedule.describe(
+                    KingdomResidentSchedule.modeOf(level.getServer(), w.entityId, w))
+                    + " — сейчас не рабочее время");
+        if (!KingdomNpcDuty.autonomousOrder(w.order))
+            return warn("Профессия: заказ не автономный (" + w.order + ")");
+        if (!"CONTINUE_ASSIGNED_JOB".equals(w.autonomousIntent))
+            return warn("Профессия: намерение " + w.autonomousIntent);
+        if (!KingdomNpcWorkday.employed(level.getServer(), w))
+            return warn("Профессия: нет действующего трудового договора");
+        if (!w.hasSource) return warn("Профессия: нужен склад сырья");
+        if (!w.hasDestination) return warn("Профессия: нужен склад продукции");
+        return good("Профессия: " + KingdomProfessionRegistry.title(w.job)
+                + " — готова к работе (питание " + KingdomNpcNutrition.quality(w) + "%)");
+    }
+
     public static Status forWorker(ServerLevel level,Villager npc,KingdomNpcData.Worker w){
         if(level==null||npc==null||w==null)return warn("NPC: нет данных");
         String personal=w.safety<25?"Нужна защита":w.hunger<30?"Нужна еда"
@@ -120,6 +152,7 @@ public final class KingdomNpcWorkDiagnostics {
         }
         else if("lumberjack".equals(w.job))work=forestry(level,w);
         else if("smith".equals(w.job))work=smith(level,w);
+        else if(THIRD_STAGE.contains(w.job))work=profession(level,w);
         else if(!w.hasSource&&KingdomNpcDuty.hasPhysicalExecutor(w.job))
             work=warn("Для работы нужен склад сырья");
         else if(!w.hasDestination&&KingdomNpcDuty.hasPhysicalExecutor(w.job))

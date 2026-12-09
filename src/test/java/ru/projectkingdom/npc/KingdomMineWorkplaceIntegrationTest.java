@@ -18,7 +18,7 @@ final class KingdomMineWorkplaceIntegrationTest {
         assertTrue(site.contains("KingdomMineCentralShaftPlan.entrance(area)"));
         assertTrue(site.contains("KingdomNpcWorkday.employed(server,worker)"));
         assertFalse(site.contains("worker.hasWorkstation"));
-        assertTrue(workday.contains("if (\"miner\".equals(worker.job))"));
+        assertTrue(workday.contains("\"miner\".equals(worker.job)||\"geologist\".equals(worker.job)"));
         assertTrue(workday.contains("KingdomMineSite.inspect(server,level,worker)"));
         assertTrue(workday.contains("return mine.ready()?mine.entrance():null"));
     }
@@ -46,5 +46,10 @@ final class KingdomMineWorkplaceIntegrationTest {
             .contains("KingdomMineCentralShaftPlan.entrance(settings.shaft(business.id()))"));
         assertTrue(source("KingdomMineWork.java")
             .contains("KingdomMineCentralShaftPlan.entrance(area)"));
+    }
+
+    @Test void tfcNaturalRawSandstoneIsMineableRock() {
+        assertTrue(KingdomMineWork.naturalRock("tfc:raw_sandstone/black"));
+        assertTrue(KingdomMineWork.naturalRock("tfc:raw_sandstone/red"));
     }
 }

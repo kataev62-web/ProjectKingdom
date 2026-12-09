@@ -5,12 +5,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-/** Guards book entry point against accidentally trusting client coordinates or rights. */
+/** Guards the book entry point against accidentally trusting client coordinates or rights. */
 class OpenLandMapFromBookSourceTest {
-    @Test void openingIsLimitedToActiveBookAndUsesExistingAuthoritativeMenu() throws Exception {
+    @Test void openingIsLimitedToActiveBookAndUsesTheSingleAuthoritativeAtlas() throws Exception {
         String source = Files.readString(Path.of("src/main/java/ru/projectkingdom/network/OpenLandMapFromBookPacket.java"));
         assertTrue(source.contains("player.containerMenu instanceof KingdomBookMenu"));
-        assertTrue(source.contains("KingdomLandMapMenu.open(player)"));
+        assertTrue(source.contains("KingdomGraphicAtlasClient.open("));
         assertFalse(source.contains("readInt("));
         assertFalse(source.contains("readUUID("));
     }

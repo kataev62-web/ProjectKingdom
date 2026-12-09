@@ -79,6 +79,11 @@ final class KingdomTfcSmithAndForestRegressionTest {
         assertTrue(f.contains("ownedHarvestLand(level,p,owner)"));
         assertTrue(f.contains("nativeAvailable()"));
         assertTrue(f.contains("validRoot(level,p,w.fieldTool)"));
+        assertTrue(f.contains("nativeIsLoggingBlock"));
+        assertTrue(f.contains("roots.sort("));
+        assertTrue(f.contains("safeTree(level,candidate,w.employer,area,wood)"));
+        assertTrue(f.contains("KingdomMinerVisuals.show(level,npc,w.fieldTool)"));
+        assertTrue(f.contains("npc.swing(InteractionHand.MAIN_HAND)"));
         assertTrue(source("npc/KingdomNpcMod.java").contains("KingdomTfcForestry.tick(level,resident,w)"));
         assertTrue(f.contains("if(best!=null){"));
         assertTrue(f.contains("return fell(level,npc,w,area,best)")||f.contains("if(fell(level,npc,w,area,best))return true;"));
@@ -87,5 +92,29 @@ final class KingdomTfcSmithAndForestRegressionTest {
         assertTrue(fell>0&&plant>=0);
         assertTrue(f.contains("for(int y=area.y()-2;y<=area.y()+16;y++)"));
         assertTrue(f.contains("nativeLogging.invoke(null,level,root,fake,w.fieldTool)"));
+    }
+
+    @Test void forestryWorksFromAdjacentFreeCellsNotInsideTrunk(){
+        BlockPos root=new BlockPos(10,70,10);
+        var cells=KingdomTfcForestry.rootStances(root);
+        assertEquals(12,cells.size());
+        assertFalse(cells.contains(root));
+        assertTrue(cells.contains(root.east()));
+        assertTrue(cells.contains(root.west().above()));
+        assertTrue(cells.stream().allMatch(at->Math.abs(at.getX()-root.getX())+
+            Math.abs(at.getZ()-root.getZ())==1));
+    }
+
+    @Test void realAxeSpeedDeterminesVisibleChoppingTime(){
+        assertEquals(0f,KingdomTfcForestry.chopProgress(-1,5,true));
+        assertEquals(1f,KingdomTfcForestry.chopProgress(0,5,true));
+        assertTrue(KingdomTfcForestry.chopProgress(2,8,true)>
+            KingdomTfcForestry.chopProgress(2,2,true));
+        assertTrue(KingdomTfcForestry.chopProgress(2,8,true)>
+            KingdomTfcForestry.chopProgress(2,8,false));
+        var worker=new KingdomNpcData.Worker(1,java.util.UUID.randomUUID(),"Lumberjack","minecraft:overworld",0);
+        worker.job="lumberjack";
+        worker.dietGrain=worker.dietFruit=worker.dietVegetables=worker.dietProtein=worker.dietDairy=38;
+        for(int tick=1;tick<=120;tick++)assertTrue(KingdomNpcNutrition.permittedWorkTick(worker,tick));
     }
 }

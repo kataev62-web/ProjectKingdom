@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "group": "smallships_upgrade",
+  "pattern": [
+    "I I",
+    " B ",
+    "I I"
+  ],
+  "key": {
+    "I": {
+      "item": "tfc:metal/ingot/wrought_iron"
+    },
+    "B": {
+      "item": "tfc:metal/block/wrought_iron"
+    }
+  },
+  "result": {
+    "item": "smallships:iron_scantlings",
+    "count": 1
+  }
+}

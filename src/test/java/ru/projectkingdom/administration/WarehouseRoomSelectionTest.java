@@ -21,7 +21,7 @@ final class WarehouseRoomSelectionTest {
         var compiler=ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler,"Warehouse boundary test requires the build JDK");
         var arguments=new ArrayList<String>();
-        arguments.addAll(java.util.List.of("--release","17","-d",classes.toString()));
+        arguments.addAll(java.util.List.of("--release","17","-encoding","UTF-8","-d",classes.toString()));
         try(var sources=Files.walk(Path.of("validation/warehouse_room_harness/src"))){
             sources.filter(p->p.toString().endsWith(".java"))
                 .sorted().forEach(p->arguments.add(p.toString()));

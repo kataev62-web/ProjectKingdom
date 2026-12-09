@@ -78,7 +78,7 @@ public final class TradeAtomicStore {
                 }
                 // No non-atomic fallback: unsupported filesystems must fail closed.
                 Files.move(temp,snapshot(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-                try(FileChannel dir=FileChannel.open(directory,READ)){dir.force(true);}
+                syncDirectory(directory);
             }finally{Files.deleteIfExists(temp);}
             return next;
         }
@@ -87,5 +87,18 @@ public final class TradeAtomicStore {
     private static byte[] sha256(byte[] data){
         try{return MessageDigest.getInstance("SHA-256").digest(data);}
         catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
+    /** Best-effort sync of the directory entry itself.
+     *
+     * <p>Windows cannot open a directory as a {@link FileChannel}, so the directory fsync has
+     * to be skipped there. It only makes the rename durable across a power loss: the snapshot
+     * content was already forced to disk and the rename itself is atomic, so failing the whole
+     * commit closed on a platform without directory fsync would lose a completed swap. */
+    private static void syncDirectory(Path directory) {
+        try(FileChannel dir=FileChannel.open(directory,READ)){
+            dir.force(true);
+        }catch(IOException|UnsupportedOperationException unsupported){
+            // Platform without directory fsync (Windows). The atomic move already succeeded.
+        }
     }
 }

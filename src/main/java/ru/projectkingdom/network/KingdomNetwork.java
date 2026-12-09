@@ -9,7 +9,7 @@ import ru.projectkingdom.administration.AdministrativeTextPacket;
 import ru.projectkingdom.settlement.KingdomSettlementFoundPacket;
 
 public final class KingdomNetwork {
-    private static final String PROTOCOL="13-mine-volume";
+    private static final String PROTOCOL="16-avalon-v1";
     public static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
             new ResourceLocation(KingdomNpcMod.MOD_ID,"main"),()->PROTOCOL,PROTOCOL::equals,PROTOCOL::equals);
     private static boolean registered;
@@ -74,6 +74,19 @@ public final class KingdomNetwork {
                 KingdomCancelVolumeSelectionPacket::decode,KingdomCancelVolumeSelectionPacket::handle);
         CHANNEL.registerMessage(80,KingdomNpcNeedsPacket.class,KingdomNpcNeedsPacket::encode,
                 KingdomNpcNeedsPacket::decode,KingdomNpcNeedsPacket::handle);
+        CHANNEL.registerMessage(81,LandLeaseRequestPacket.class,LandLeaseRequestPacket::encode,
+                LandLeaseRequestPacket::decode,LandLeaseRequestPacket::handle);
+        CHANNEL.registerMessage(82,AtlasLandActionPacket.class,AtlasLandActionPacket::encode,
+                AtlasLandActionPacket::decode,AtlasLandActionPacket::handle);
+        CHANNEL.registerMessage(83,MinePlanRequestPacket.class,MinePlanRequestPacket::encode,MinePlanRequestPacket::decode,MinePlanRequestPacket::handle);
+        CHANNEL.registerMessage(84,MinePlanSnapshotPacket.class,MinePlanSnapshotPacket::encode,MinePlanSnapshotPacket::decode,MinePlanSnapshotPacket::handle);
+        CHANNEL.registerMessage(85,OpenKingdomMcaManagementPacket.class,OpenKingdomMcaManagementPacket::encode,OpenKingdomMcaManagementPacket::decode,OpenKingdomMcaManagementPacket::handle);
+        CHANNEL.registerMessage(86,KingdomMcaEmploymentPacket.class,KingdomMcaEmploymentPacket::encode,KingdomMcaEmploymentPacket::decode,KingdomMcaEmploymentPacket::handle);
+        CHANNEL.registerMessage(87,KingdomMcaEmploymentChoicesPacket.class,KingdomMcaEmploymentChoicesPacket::encode,KingdomMcaEmploymentChoicesPacket::decode,KingdomMcaEmploymentChoicesPacket::handle);
+        CHANNEL.registerMessage(88,KingdomMcaHireResidentPacket.class,KingdomMcaHireResidentPacket::encode,KingdomMcaHireResidentPacket::decode,KingdomMcaHireResidentPacket::handle);
+        CHANNEL.registerMessage(89,KingdomResidentHomeBindingPacket.class,KingdomResidentHomeBindingPacket::encode,KingdomResidentHomeBindingPacket::decode,KingdomResidentHomeBindingPacket::handle);
+        CHANNEL.registerMessage(90,ru.projectkingdom.state.KingdomStatePanelPacket.class,ru.projectkingdom.state.KingdomStatePanelPacket::encode,ru.projectkingdom.state.KingdomStatePanelPacket::decode,ru.projectkingdom.state.KingdomStatePanelPacket::handle);
+        CHANNEL.registerMessage(91,OpenAvalonStartPacket.class,OpenAvalonStartPacket::encode,OpenAvalonStartPacket::decode,OpenAvalonStartPacket::handle);
     }
 
     public static void sendNpcSpeech(net.minecraft.server.level.ServerPlayer player,NpcSpeechPacket packet){

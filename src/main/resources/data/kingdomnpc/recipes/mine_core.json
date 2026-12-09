@@ -10,7 +10,7 @@
       "tag": "minecraft:planks"
     },
     "I": {
-      "item": "minecraft:iron_pickaxe"
+      "item": "tfc:metal/pickaxe/wrought_iron"
     }
   },
   "result": {

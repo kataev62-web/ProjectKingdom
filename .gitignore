@@ -3,3 +3,9 @@ build/
 run/
 out/
 *.log
+logs/
+__pycache__/
+*.pyc
+
+# Kingdom Engine (Rust workspace)
+engine/target/

@@ -105,6 +105,8 @@ public final class KingdomNpcData extends SavedData {
         public long lastWorkedDay;
         public int homeX, homeY, homeZ;
         public boolean hasHome = false;
+    // The bed of the tavern is a temporary home: the resident keeps looking.
+    public boolean homeIsTemporary = false;
         /** Last actual observed position inside the legally owned city, not an invented home. */
         public boolean hasLastSafe=false;
         public int lastSafeX,lastSafeY,lastSafeZ;
@@ -115,13 +117,21 @@ public final class KingdomNpcData extends SavedData {
         /** Five TFC-style nutrition groups. Defaults preserve older saves. */
         public int dietGrain=50,dietFruit=50,dietVegetables=50,dietProtein=50,dietDairy=50;
         public long lastMealDay=-1;
+        public long lastMealTick=-1;
         /** Employer explicitly supplies meals from this worker's marked finished warehouse. */
         public boolean rationsEnabled=false;
         /** Explicit native-death loot must be delivered before further animal work. */
         public boolean butcherDelivery=false;
         public int energy = 80;
+        /** Critical fatigue survives reload until observed rest restores enough energy. */
+        public boolean fatigueRestRequired = false;
         public int morale = 70;
         public int safety = 70;
+        /** Thirst 0..100: the real drinks of TFC lower it, the work in the heat raises it. */
+        public int thirst = 80;
+        /** The game day of the last drink, so the water is not drunk twice in a day. */
+        public long lastDrinkDay = -1;
+        public long lastRiteDay = -1;
         public String settlement = "wilderness";
         public String familyName = "";
         public long lastLifeDay;
@@ -154,10 +164,26 @@ public final class KingdomNpcData extends SavedData {
         public long courierLastProgressTick;
         public int courierLastX, courierLastY, courierLastZ;
         public int courierStallAttempts;
-        public java.util.List<ItemStack> fieldInventory=new java.util.ArrayList<>();
+        /**
+         * The working view of the belongings of the resident.
+         *
+         * <p>The view is transient on purpose: the physical container of the
+         * villager is the only place where the belongings live and where they
+         * are saved. The view is filled from the container before the work and
+         * written back into the container afterwards, so that a restart can
+         * neither duplicate nor lose an item.
+         */
+        public transient java.util.List<ItemStack> fieldInventory=new java.util.ArrayList<>();
         /** NPC personal physical coin purse (distinct from goods/courier cargo). */
         public java.util.List<ItemStack> wagePurse=new java.util.ArrayList<>();
-        public ItemStack fieldTool=ItemStack.EMPTY;
+        public transient ItemStack fieldTool=ItemStack.EMPTY;
+        /** Owned migration/flush overflow; saved separately from the transient mirror. */
+        public java.util.List<ItemStack> pendingMigration=new java.util.ArrayList<>();
+        /** Whether the resident owns a real container of its own. */
+        public boolean physicalBag=false;
+        /** A failed flush retains its intended view for retry, including across saves. */
+        public boolean pendingInventoryFlush=false;
+        public boolean inventoryRecoveryRequired=false;
         public long fieldHarvested=0;
         public long deliveredItems=0;
         public long bakedBread=0;
@@ -173,6 +199,21 @@ public final class KingdomNpcData extends SavedData {
         public String supplyOrderId="";
         public int supplyDeskX,supplyDeskY,supplyDeskZ;
         public String autonomousIntent="IDLE";
+        /**
+         * The goods of the enterprise that the resident really carries.
+         *
+         * <p>The record belongs to the save file of the resident: the restart of
+         * the server never turns the goods of the employer into the belongings
+         * of the resident and never loses them either.</p>
+         */
+        public final java.util.List<KingdomNpcCargo> enterpriseCargo=new java.util.ArrayList<>();
+        /**
+         * The Kingdom Engine assigned this resident to a workplace.
+         *
+         * <p>The engine owns the work of the resident while the flag stands: the
+         * planner of the mod does not take the job away from the engine.</p>
+         */
+        public boolean engineAssigned=false;
         public boolean hasWorkstation=false;
         public int workX,workY,workZ;
 
@@ -203,12 +244,17 @@ public final class KingdomNpcData extends SavedData {
             w.dietVegetables=t.contains("DietVegetables",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietVegetables")):50;
             w.dietProtein=t.contains("DietProtein",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietProtein")):50;
             w.dietDairy=t.contains("DietDairy",Tag.TAG_INT)?NpcLife.clamp(t.getInt("DietDairy")):50;
+            w.lastMealTick=t.contains("LastMealTick",Tag.TAG_LONG)?t.getLong("LastMealTick"):-1;
             w.lastMealDay=t.contains("LastMealDay",Tag.TAG_LONG)?t.getLong("LastMealDay"):-1;
+    w.lastRiteDay=t.contains("LastRiteDay",Tag.TAG_LONG)?t.getLong("LastRiteDay"):-1;
             w.rationsEnabled=t.getBoolean("RationsEnabled");
             w.butcherDelivery=t.getBoolean("ButcherDelivery");
             w.energy = t.contains("Energy", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Energy")) : 80;
+            w.fatigueRestRequired = t.getBoolean("FatigueRestRequired");
             w.morale = t.contains("Morale", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Morale")) : 70;
             w.safety = t.contains("Safety", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Safety")) : 70;
+            w.thirst = t.contains("Thirst", Tag.TAG_INT) ? NpcLife.clamp(t.getInt("Thirst")) : 80;
+            w.lastDrinkDay = t.contains("LastDrinkDay", Tag.TAG_LONG) ? t.getLong("LastDrinkDay") : -1;
             w.settlement = t.contains("Settlement", Tag.TAG_STRING) ? t.getString("Settlement") : "wilderness";
             w.familyName = t.contains("FamilyName", Tag.TAG_STRING) ? t.getString("FamilyName") : "";
             w.lastLifeDay = t.contains("LastLifeDay", Tag.TAG_LONG) ? t.getLong("LastLifeDay") : w.lastPaidDay;
@@ -232,10 +278,23 @@ public final class KingdomNpcData extends SavedData {
             w.courierLastProgressTick=Math.max(0,t.getLong("CourierLastProgressTick"));
             w.courierLastX=t.getInt("CourierLastX");w.courierLastY=t.getInt("CourierLastY");w.courierLastZ=t.getInt("CourierLastZ");
             w.courierStallAttempts=Math.max(0,t.getInt("CourierStallAttempts"));
-            if(t.contains("FieldTool",Tag.TAG_COMPOUND)) w.fieldTool=ItemStack.of(t.getCompound("FieldTool"));
+            // The belongings of an old world are moved into the real container
+            // of the resident as soon as it is bound. They are never saved a
+            // second time.
+            w.physicalBag=t.getBoolean("PhysicalBag");
+            w.pendingInventoryFlush=t.getBoolean("PendingInventoryFlush");
+            w.inventoryRecoveryRequired=t.getBoolean("InventoryRecoveryRequired");
+            ListTag pending=t.getList("PendingMigration",Tag.TAG_COMPOUND);
+            for(int i=0;i<pending.size();i++) {
+                ItemStack stack=ItemStack.of(pending.getCompound(i));
+                if(!stack.isEmpty())w.pendingMigration.add(stack);
+            }
+            if(t.contains("FieldTool",Tag.TAG_COMPOUND))w.fieldTool=ItemStack.of(t.getCompound("FieldTool"));
             w.fieldHarvested=Math.max(0L,t.getLong("FieldHarvested"));
             ListTag fieldItems=t.getList("FieldInventory",Tag.TAG_COMPOUND);
-            for(int i=0;i<fieldItems.size()&&i<36;i++){ItemStack stack=ItemStack.of(fieldItems.getCompound(i));if(!stack.isEmpty())w.fieldInventory.add(stack);}
+            for(int i=0;i<fieldItems.size();i++){
+                ItemStack stack=ItemStack.of(fieldItems.getCompound(i));
+                if(!stack.isEmpty())w.fieldInventory.add(stack);}
             ListTag wages=t.getList("WagePurse",Tag.TAG_COMPOUND);
             for(int i=0;i<wages.size()&&i<36;i++){ItemStack coin=ItemStack.of(wages.getCompound(i));
                 if(!coin.isEmpty() && KingdomCurrency.value(coin)>0)w.wagePurse.add(coin);}
@@ -259,6 +318,12 @@ public final class KingdomNpcData extends SavedData {
             w.mineStatus=t.contains("MineStatus",Tag.TAG_STRING)?t.getString("MineStatus"):"Не назначена шахта";
             w.supplyDeskX=t.getInt("SupplyDeskX");w.supplyDeskY=t.getInt("SupplyDeskY");w.supplyDeskZ=t.getInt("SupplyDeskZ");
             w.autonomousIntent=t.contains("AutonomousIntent",Tag.TAG_STRING)?t.getString("AutonomousIntent"):"IDLE";
+            w.engineAssigned=t.getBoolean("EngineAssigned");
+            ListTag cargoList=t.getList("EnterpriseCargo",Tag.TAG_COMPOUND);
+            for(int i=0;i<cargoList.size();i++){
+                KingdomNpcCargo held=KingdomNpcCargo.load(cargoList.getCompound(i));
+                if(held!=null)w.enterpriseCargo.add(held);
+            }
             w.hasWorkstation=t.getBoolean("HasWorkstation");
             w.workX=t.getInt("WorkX");w.workY=t.getInt("WorkY");w.workZ=t.getInt("WorkZ");
             w.hasLastSafe=t.getBoolean("HasLastSafe");
@@ -268,6 +333,7 @@ public final class KingdomNpcData extends SavedData {
                 w.lastSafeZ=t.getInt("LastSafeZ");
             }
             w.hasHome = t.getBoolean("HasHome");
+    w.homeIsTemporary = t.getBoolean("HomeIsTemporary");
             if (w.hasHome) { w.homeX=t.getInt("HomeX"); w.homeY=t.getInt("HomeY"); w.homeZ=t.getInt("HomeZ"); }
             return w;
         }
@@ -282,13 +348,15 @@ public final class KingdomNpcData extends SavedData {
             t.putBoolean("Paused", contractPaused);
             t.putString("Order", order); t.putLong("WorkUnits", workUnits);
             t.putLong("Produced", produced); t.putLong("LastWorked", lastWorkedDay);
-            t.putInt("SkillXp", skillXp); t.putBoolean("HasHome", hasHome);
+            t.putInt("SkillXp", skillXp); t.putBoolean("HasHome", hasHome); t.putBoolean("HomeIsTemporary", homeIsTemporary);
             t.putBoolean("HasLastSafe",hasLastSafe);
             if(hasLastSafe){t.putInt("LastSafeX",lastSafeX);t.putInt("LastSafeY",lastSafeY);t.putInt("LastSafeZ",lastSafeZ);}
             t.putInt("Hunger",hunger);t.putInt("Energy",energy);t.putInt("Morale",morale);t.putInt("Safety",safety);
+            t.putInt("Thirst",thirst);t.putLong("LastDrinkDay",lastDrinkDay);
+            t.putBoolean("FatigueRestRequired",fatigueRestRequired);
             t.putInt("DietGrain",dietGrain);t.putInt("DietFruit",dietFruit);
             t.putInt("DietVegetables",dietVegetables);t.putInt("DietProtein",dietProtein);
-            t.putInt("DietDairy",dietDairy);t.putLong("LastMealDay",lastMealDay);
+            t.putInt("DietDairy",dietDairy);t.putLong("LastRiteDay",lastRiteDay);t.putLong("LastMealDay",lastMealDay);t.putLong("LastMealTick",lastMealTick);
             t.putBoolean("RationsEnabled",rationsEnabled);
             t.putBoolean("ButcherDelivery",butcherDelivery);
             t.putString("Settlement",settlement);t.putString("FamilyName",familyName);
@@ -309,9 +377,23 @@ public final class KingdomNpcData extends SavedData {
             t.putLong("CourierLastProgressTick",courierLastProgressTick);
             t.putInt("CourierLastX",courierLastX);t.putInt("CourierLastY",courierLastY);t.putInt("CourierLastZ",courierLastZ);
             t.putInt("CourierStallAttempts",courierStallAttempts);
-            if(!fieldTool.isEmpty())t.put("FieldTool",fieldTool.save(new CompoundTag()));
+            // The working view of the belongings is saved only for a resident
+            // without a real container of its own: the container of MCA holds
+            // the real items and saves them with the entity.
             t.putLong("FieldHarvested",fieldHarvested);
-            ListTag fieldItems=new ListTag();for(ItemStack stack:fieldInventory)if(!stack.isEmpty())fieldItems.add(stack.save(new CompoundTag()));
+            ListTag fieldItems=new ListTag();
+            t.putBoolean("PhysicalBag",physicalBag);
+            t.putBoolean("PendingInventoryFlush",pendingInventoryFlush);
+            t.putBoolean("InventoryRecoveryRequired",inventoryRecoveryRequired);
+            ListTag pending=new ListTag();
+            for(ItemStack stack:pendingMigration)
+                if(!stack.isEmpty())pending.add(stack.save(new CompoundTag()));
+            t.put("PendingMigration",pending);
+            if(!physicalBag || pendingInventoryFlush){
+                if(!fieldTool.isEmpty())t.put("FieldTool",fieldTool.save(new CompoundTag()));
+                for(ItemStack stack:fieldInventory)
+                    if(!stack.isEmpty())fieldItems.add(stack.save(new CompoundTag()));
+            }
             t.put("FieldInventory",fieldItems);
             ListTag wages=new ListTag();for(ItemStack coin:wagePurse)
                 if(!coin.isEmpty() && KingdomCurrency.value(coin)>0)wages.add(coin.save(new CompoundTag()));
@@ -336,6 +418,10 @@ public final class KingdomNpcData extends SavedData {
             t.putString("MineStatus",mineStatus);
             t.putInt("SupplyDeskX",supplyDeskX);t.putInt("SupplyDeskY",supplyDeskY);t.putInt("SupplyDeskZ",supplyDeskZ);
             t.putString("AutonomousIntent", autonomousIntent);
+            t.putBoolean("EngineAssigned", engineAssigned);
+            ListTag cargoList=new ListTag();
+            for(KingdomNpcCargo held:enterpriseCargo)cargoList.add(held.save());
+            t.put("EnterpriseCargo", cargoList);
             t.putBoolean("HasWorkstation",hasWorkstation);
             t.putInt("WorkX",workX);t.putInt("WorkY",workY);t.putInt("WorkZ",workZ);
             if (hasHome) {t.putInt("HomeX", homeX);t.putInt("HomeY", homeY);t.putInt("HomeZ", homeZ);}

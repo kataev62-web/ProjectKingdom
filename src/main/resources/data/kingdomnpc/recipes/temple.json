@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "SGS",
+    "GBG",
+    "STS"
+  ],
+  "key": {
+    "S": {
+      "item": "tfc:rock/bricks/granite"
+    },
+    "G": {
+      "item": "tfc:metal/ingot/gold"
+    },
+    "B": {
+      "item": "minecraft:bell"
+    },
+    "T": {
+      "item": "tfc:torch"
+    }
+  },
+  "result": {
+    "item": "kingdomnpc:temple"
+  }
+}

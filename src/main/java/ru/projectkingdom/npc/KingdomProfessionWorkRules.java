@@ -42,9 +42,21 @@ public final class KingdomProfessionWorkRules {
     /** Only list real server-side executors, not professions with an idle work schedule. */
     public static boolean executable(String job) {
         return switch (job == null ? "" : job) {
-            case "farmer", "breeder", "miner", "lumberjack", "builder", "courier",
-                 "smith", "baker", "cook", "butcher", "potter", "carpenter", "mason", "weaver", "tanner" -> true;
+            case "farmer", "breeder", "miner", "geologist", "lumberjack", "builder", "courier",
+                 "smith", "baker", "cook", "butcher", "potter", "carpenter", "mason", "weaver", "tanner",
+                 "hunter", "fisher", "charcoal_burner", "smelter", "merchant", "warehouse",
+                 "innkeeper", "guard", "medic", "priest" -> true;
             default -> false;
         };
+    }
+
+    /** The charcoal burner works at a real TFC log pile. */
+    public static boolean logPile(String job) {
+        return "charcoal_burner".equals(job);
+    }
+
+    /** The smelter works at a real TFC blast furnace or crucible. */
+    public static boolean furnace(String job) {
+        return "smelter".equals(job);
     }
 }
