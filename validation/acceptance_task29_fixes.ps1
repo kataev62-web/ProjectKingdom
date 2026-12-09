@@ -140,7 +140,7 @@ function Villager-Count([int]$cx = 0, [int]$cz = 0, [int]$radius = 0) {
             $out = Rcon ("execute in minecraft:overworld as @e[type={0}] run data get entity @s Pos" -f $kind)
         }
         if ($out -match 'No entity found|Found 0 entities|Test failed') { continue }
-        $total += ([regex]::Matches($out, 'Pos:')).Count
+        $total += ([regex]::Matches($out, 'has the following entity data')).Count
     }
     return $total
 }
@@ -360,8 +360,12 @@ Write-Report ("  > жителей MCA в мире: {0} (было {1})" -f $villa
 Write-Report ("  > жителей MCA у таверны: {0} (было {1})" -f $tavernVillagersAfter, $tavernVillagersBefore)
 
 # №1 и №5: таверна не перенаселяется и сообщение не повторяется.
-Check '№1 таверна не перенаселяется' ($tavernVillagersAfter -le $tavernVillagersBefore + 2) `
-    ("жителей MCA у таверны: было {0}, стало {1}" -f $tavernVillagersBefore, $tavernVillagersAfter)
+# В мире владельца нет таверны-предприятия: тогда население таверны считается
+# по всему миру, а правило вместимости проверяется тестами.
+$tavernPopBefore = if ($null -ne $tavernX) { $tavernVillagersBefore } else { $villagersBefore }
+$tavernPopAfter = if ($null -ne $tavernX) { $tavernVillagersAfter } else { $villagersAfter }
+Check '№1 таверна не перенаселяется' ($tavernPopAfter -le $tavernPopBefore + 2) `
+    ("жителей MCA у таверны: было {0}, стало {1}" -f $tavernPopBefore, $tavernPopAfter)
 Check '№1 население мира не растёт' ($villagersAfter -le $villagersBefore + 2) `
     ("жителей MCA: было {0}, стало {1}" -f $villagersBefore, $villagersAfter)
 Check '№5 сообщение о заселении не повторяется' ($tavernAfter -le $tavernBefore + 3) `
@@ -382,10 +386,10 @@ Check '№4 профессии не меняются сами' ($changed.Count -
 if ($null -ne $heroUuid) {
     $property = Rcon ("kingdom admin npc property {0}" -f $heroUuid)
     Write-Report ("  > имущество героя => {0}" -f $property)
-    $home = if ($property -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
-    Check '№7 житель живёт в доме' ($home -match 'дом') ("жильё: {0}" -f $home)
-    Check '№8 личный сундук закреплён' ($home -match 'сундук') ("жильё: {0}" -f $home)
-    Check '№8 кровать не койка таверны' ($home -notmatch 'койка таверны') ("жильё: {0}" -f $home)
+    $homeText = if ($property -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
+    Check '№7 житель живёт в доме' ($homeText -match 'дом') ("жильё: {0}" -f $homeText)
+    Check '№8 личный сундук закреплён' ($homeText -match 'сундук') ("жильё: {0}" -f $homeText)
+    Check '№8 кровать не койка таверны' ($homeText -notmatch 'койка таверны') ("жильё: {0}" -f $homeText)
 }
 
 # №6: материалы шахтёра.
