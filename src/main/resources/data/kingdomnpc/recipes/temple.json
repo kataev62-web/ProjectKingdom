@@ -7,16 +7,16 @@
   ],
   "key": {
     "S": {
-      "item": "minecraft:stone_bricks"
+      "item": "tfc:rock/bricks/granite"
     },
     "G": {
-      "item": "minecraft:gold_ingot"
+      "item": "tfc:metal/ingot/gold"
     },
     "B": {
       "item": "minecraft:bell"
     },
     "T": {
-      "item": "minecraft:torch"
+      "item": "tfc:torch"
     }
   },
   "result": {

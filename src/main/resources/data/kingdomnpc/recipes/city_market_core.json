@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shaped",
   "pattern": ["SWS", "WCW", "SWS"],
   "key": {
-    "S": {"item": "minecraft:stone_bricks"},
-    "W": {"item": "minecraft:oak_planks"},
-    "C": {"item": "minecraft:emerald"}
+    "S": {"item": "tfc:rock/bricks/granite"},
+    "W": {"item": "tfc:wood/planks/oak"},
+    "C": {"item": "tfc:powder/emerald"}
   },
   "result": {"item": "kingdomnpc:city_market_core"}
 }

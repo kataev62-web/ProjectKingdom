@@ -115,7 +115,10 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld, Ki
             return true;
         }
         worker.order = "work";
-        worker.autonomousIntent = "ON_DUTY";
+        // The engine owns the work of this resident while the flag stands: the
+        // planner of the mod does not take the job away from the engine.
+        worker.engineAssigned = true;
+        worker.autonomousIntent = "CONTINUE_ASSIGNED_JOB";
         if (!workplaceId.isEmpty()) {
             worker.workplaceId = workplaceId;
         }

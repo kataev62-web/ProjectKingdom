@@ -131,7 +131,7 @@ public final class KingdomProfessionWork {
     static boolean deliverTo(Container finished, KingdomNpcData.Worker w,
                               java.util.function.Predicate<ItemStack> keep) {
         if (finished == null || w == null || w.fieldInventory.isEmpty()) return false;
-        List<Cargo> cargo = cargo(w);
+        List<KingdomNpcCargo> cargo = cargo(w);
         if (cargo.isEmpty()) return false;
         boolean moved = false;
         for (int index = 0; index < w.fieldInventory.size(); ) {
@@ -169,13 +169,10 @@ public final class KingdomProfessionWork {
      * itself handed over are the cargo of the enterprise, and only they reach
      * the storage of the employer.
      *
-     * <p>The record is transient: a restart of the server leaves the goods
-     * with the resident, and no item is ever lost or duplicated.
+     * <p>The record lives in the save file of the resident: the restart of the
+     * server neither loses the goods of the enterprise nor turns them into the
+     * belongings of the resident.</p>
      */
-    /** One real good of the enterprise that the resident carries. */
-    private record Cargo(String itemId, int count) {}
-
-    private static final Map<UUID, List<Cargo>> CARGO = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Marks the goods of the enterprise that the resident carries in his bag.
@@ -196,20 +193,19 @@ public final class KingdomProfessionWork {
      */
     public static void markCargo(KingdomNpcData.Worker w, String itemId, int count) {
         if (w == null || itemId == null || itemId.isBlank() || count <= 0) return;
-        CARGO.computeIfAbsent(w.entityId, id -> new java.util.ArrayList<>()).add(new Cargo(itemId, count));
+        w.enterpriseCargo.add(new KingdomNpcCargo(itemId, count));
     }
 
     /** Forgets the goods of the enterprise of the resident. */
     public static void clearCargo(KingdomNpcData.Worker w) {
         if (w == null) return;
-        CARGO.remove(w.entityId);
+        w.enterpriseCargo.clear();
     }
 
     /** The goods of the enterprise that the resident still carries. */
-    static List<Cargo> cargo(KingdomNpcData.Worker w) {
+    static List<KingdomNpcCargo> cargo(KingdomNpcData.Worker w) {
         if (w == null) return List.of();
-        List<Cargo> cargo = CARGO.get(w.entityId);
-        return cargo == null ? List.of() : cargo;
+        return w.enterpriseCargo;
     }
 
     /**
@@ -225,10 +221,10 @@ public final class KingdomProfessionWork {
         return cargoAmount(cargo(w), stack) > 0;
     }
     /** The amount of one item that the enterprise of the resident really owns. */
-    private static int cargoAmount(List<Cargo> cargo, ItemStack stack) {
+    private static int cargoAmount(List<KingdomNpcCargo> cargo, ItemStack stack) {
         String id = KingdomResidentInventory.itemId(stack);
         int total = 0;
-        for (Cargo held : cargo) {
+        for (KingdomNpcCargo held : cargo) {
             if (held == null) continue;
             if (!held.itemId().equals(id)) continue;
             total += held.count();
@@ -237,16 +233,16 @@ public final class KingdomProfessionWork {
     }
 
     /** The goods of the enterprise that really left the bag of the resident. */
-    private static void consumeCargo(List<Cargo> cargo, ItemStack stack, int amount) {
+    private static void consumeCargo(List<KingdomNpcCargo> cargo, ItemStack stack, int amount) {
         String id = KingdomResidentInventory.itemId(stack);
         int left = amount;
         for (int index = 0; index < cargo.size() && left > 0; index++) {
-            Cargo held = cargo.get(index);
+            KingdomNpcCargo held = cargo.get(index);
             if (held == null) continue;
             if (!held.itemId().equals(id)) continue;
             int take = Math.min(left, held.count());
             if (held.count() - take <= 0) cargo.remove(index--);
-            else cargo.set(index, new Cargo(held.itemId(), held.count() - take));
+            else cargo.set(index, new KingdomNpcCargo(held.itemId(), held.count() - take));
             left -= take;
         }
     }
@@ -259,9 +255,9 @@ public final class KingdomProfessionWork {
      */
     static boolean hasDeliverable(KingdomNpcData.Worker w) {
         if (w == null) return false;
-        List<Cargo> cargo = cargo(w);
+        List<KingdomNpcCargo> cargo = cargo(w);
         if (cargo.isEmpty()) return false;
-        for (Cargo held : cargo) {
+        for (KingdomNpcCargo held : cargo) {
             if (held == null) continue;
             for (ItemStack stack : w.fieldInventory) {
                 if (stack == null || stack.isEmpty()) continue;

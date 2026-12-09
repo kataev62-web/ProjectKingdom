@@ -199,6 +199,21 @@ public final class KingdomNpcData extends SavedData {
         public String supplyOrderId="";
         public int supplyDeskX,supplyDeskY,supplyDeskZ;
         public String autonomousIntent="IDLE";
+        /**
+         * The goods of the enterprise that the resident really carries.
+         *
+         * <p>The record belongs to the save file of the resident: the restart of
+         * the server never turns the goods of the employer into the belongings
+         * of the resident and never loses them either.</p>
+         */
+        public final java.util.List<KingdomNpcCargo> enterpriseCargo=new java.util.ArrayList<>();
+        /**
+         * The Kingdom Engine assigned this resident to a workplace.
+         *
+         * <p>The engine owns the work of the resident while the flag stands: the
+         * planner of the mod does not take the job away from the engine.</p>
+         */
+        public boolean engineAssigned=false;
         public boolean hasWorkstation=false;
         public int workX,workY,workZ;
 
@@ -303,6 +318,12 @@ public final class KingdomNpcData extends SavedData {
             w.mineStatus=t.contains("MineStatus",Tag.TAG_STRING)?t.getString("MineStatus"):"Не назначена шахта";
             w.supplyDeskX=t.getInt("SupplyDeskX");w.supplyDeskY=t.getInt("SupplyDeskY");w.supplyDeskZ=t.getInt("SupplyDeskZ");
             w.autonomousIntent=t.contains("AutonomousIntent",Tag.TAG_STRING)?t.getString("AutonomousIntent"):"IDLE";
+            w.engineAssigned=t.getBoolean("EngineAssigned");
+            ListTag cargoList=t.getList("EnterpriseCargo",Tag.TAG_COMPOUND);
+            for(int i=0;i<cargoList.size();i++){
+                KingdomNpcCargo held=KingdomNpcCargo.load(cargoList.getCompound(i));
+                if(held!=null)w.enterpriseCargo.add(held);
+            }
             w.hasWorkstation=t.getBoolean("HasWorkstation");
             w.workX=t.getInt("WorkX");w.workY=t.getInt("WorkY");w.workZ=t.getInt("WorkZ");
             w.hasLastSafe=t.getBoolean("HasLastSafe");
@@ -397,6 +418,10 @@ public final class KingdomNpcData extends SavedData {
             t.putString("MineStatus",mineStatus);
             t.putInt("SupplyDeskX",supplyDeskX);t.putInt("SupplyDeskY",supplyDeskY);t.putInt("SupplyDeskZ",supplyDeskZ);
             t.putString("AutonomousIntent", autonomousIntent);
+            t.putBoolean("EngineAssigned", engineAssigned);
+            ListTag cargoList=new ListTag();
+            for(KingdomNpcCargo held:enterpriseCargo)cargoList.add(held.save());
+            t.put("EnterpriseCargo", cargoList);
             t.putBoolean("HasWorkstation",hasWorkstation);
             t.putInt("WorkX",workX);t.putInt("WorkY",workY);t.putInt("WorkZ",workZ);
             if (hasHome) {t.putInt("HomeX", homeX);t.putInt("HomeY", homeY);t.putInt("HomeZ", homeZ);}

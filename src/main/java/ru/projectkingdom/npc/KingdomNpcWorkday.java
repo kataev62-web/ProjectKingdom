@@ -16,6 +16,9 @@ public final class KingdomNpcWorkday {
     public static boolean employed(MinecraftServer server, KingdomNpcData.Worker worker) {
         if (worker.contractPaused || worker.ageYears < 18) return false;
         if (KingdomNpcFarmOwner.ownedFarm(server,worker)!=null) return true;
+        // The Kingdom Engine assigned the resident: the engine owns the work of
+        // the resident, so the contract of the mod is not needed for it.
+        if (worker.engineAssigned) return true;
         if (worker.employer == null) return false;
         var enterprises = KingdomEnterpriseData.get(server);
         for (var contract : KingdomEnterprisePayrollData.get(server).all()) {

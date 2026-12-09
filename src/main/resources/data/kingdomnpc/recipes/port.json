@@ -1,6 +1,6 @@
 {
   "type": "minecraft:crafting_shaped",
   "pattern": ["PPP", "PCP", "PPP"],
-  "key": {"P": {"tag": "minecraft:planks"}, "C": {"item": "minecraft:chest"}},
+  "key": {"P": {"tag": "minecraft:planks"}, "C": {"item": "tfc:wood/chest/oak"}},
   "result": {"item": "kingdomnpc:port"}
 }

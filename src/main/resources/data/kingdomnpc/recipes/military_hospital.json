@@ -7,16 +7,16 @@
   ],
   "key": {
     "I": {
-      "item": "minecraft:iron_ingot"
+      "item": "tfc:metal/ingot/wrought_iron"
     },
     "B": {
-      "item": "minecraft:iron_bars"
+      "item": "tfc:metal/bars/wrought_iron"
     },
     "F": {
-      "item": "minecraft:campfire"
+      "item": "tfc:torch"
     },
     "S": {
-      "item": "minecraft:stone_bricks"
+      "item": "tfc:rock/bricks/granite"
     },
     "P": {
       "item": "minecraft:white_wool"

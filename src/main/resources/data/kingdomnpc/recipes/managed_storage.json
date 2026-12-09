@@ -10,7 +10,7 @@
       "tag": "minecraft:planks"
     },
     "C": {
-      "item": "minecraft:chest"
+      "item": "tfc:wood/chest/oak"
     }
   },
   "result": {

@@ -1702,6 +1702,14 @@ public final class KingdomNpcMod {
                         : NpcAutonomyPlanner.Intention.IDLE;
             };
             if (w.safety < 25) intent = NpcAutonomyPlanner.Intention.SEEK_SHELTER;
+            if (w.engineAssigned && (intent == NpcAutonomyPlanner.Intention.FIND_WORK
+                    || intent == NpcAutonomyPlanner.Intention.REPORT_BLOCKED
+                    || intent == NpcAutonomyPlanner.Intention.IDLE)) {
+                // The Kingdom Engine owns the work of this resident: the planner
+                // of the mod does not take the job away from the engine. The
+                // needs of the body still win, they are no plan of the engine.
+                intent = NpcAutonomyPlanner.Intention.CONTINUE_ASSIGNED_JOB;
+            }
             if (!w.autonomousIntent.equals(intent.name())) {
                 w.autonomousIntent = intent.name();
                 changed = true;

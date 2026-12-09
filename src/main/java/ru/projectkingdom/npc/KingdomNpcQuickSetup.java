@@ -300,6 +300,8 @@ public final class KingdomNpcQuickSetup {
             worker.hasWorkstation=false;
         }
         worker.order="work";
+        // The decision of the player wins over the plan of the engine.
+        worker.engineAssigned=false;
         // Apply the mine order immediately when all real prerequisites pass.
         // The usual day/night and survival scheduler will re-evaluate later.
         long dayTime=server.overworld().getDayTime()%24000L;

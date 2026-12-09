@@ -10,7 +10,7 @@
       "tag": "minecraft:planks"
     },
     "I": {
-      "item": "minecraft:stone_axe"
+      "item": "tfc:metal/axe/wrought_iron"
     }
   },
   "result": {

@@ -7,16 +7,16 @@
   ],
   "key": {
     "I": {
-      "item": "minecraft:iron_ingot"
+      "item": "tfc:metal/ingot/wrought_iron"
     },
     "P": {
       "item": "minecraft:paper"
     },
     "S": {
-      "item": "minecraft:stone_bricks"
+      "item": "tfc:rock/bricks/granite"
     },
     "B": {
-      "item": "minecraft:brewing_stand"
+      "item": "tfc:ceramic/bowl"
     }
   },
   "result": {
