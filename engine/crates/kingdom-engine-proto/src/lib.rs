@@ -16,9 +16,9 @@ use kingdom_engine_core::domain::world::{Building, Plot, PlotStatus, Settlement}
 use kingdom_engine_core::ids::{ChunkKey, EnterpriseId, Location, NationId, NpcId, SettlementId};
 use kingdom_engine_core::money::Money;
 use kingdom_engine_core::observations::{
-    BuildingObservation, ConstructionObservation, MoneyObservation, NpcObservation, Observation,
-    PlotObservation, ResourceAmount, SettlementObservation, StockObservation, StorageBindingObservation,
-    TradeObservation, WorkProgressObservation,
+    BuildingObservation, ConstructionObservation, EnterpriseObservation, MoneyObservation, NpcObservation,
+    Observation, PlotObservation, ResourceAmount, SettlementObservation, StockObservation,
+    StorageBindingObservation, TradeObservation, WorkProgressObservation,
 };
 use kingdom_engine_core::plans::{
     AssignWorkPlan, BankAction, BankPlan, CollectTaxPlan, ConstructionPlan, DeliverGoodsPlan, DevelopmentPlan,
@@ -198,6 +198,16 @@ pub fn observation_from_proto(observation: &pb::Observation) -> Option<Observati
             money: Money::from_copper(trade.money),
             completed: trade.completed,
         }),
+        pb::observation::Body::Enterprise(enterprise) => Observation::Enterprise(EnterpriseObservation {
+            enterprise_id: enterprise.enterprise_id.clone(),
+            name: enterprise.name.clone(),
+            kind: enterprise.kind.clone(),
+            settlement_id: non_empty(enterprise.settlement_id.clone()),
+            location: location_from_proto(&enterprise.location),
+            workplace_id: non_empty(enterprise.workplace_id.clone()),
+            workplace_location: location_from_proto(&enterprise.workplace_location),
+            operational: enterprise.operational,
+        }),
     })
 }
 
@@ -329,6 +339,16 @@ pub fn observation_to_proto(observation: &Observation) -> pb::Observation {
             goods: resource_amounts(&trade.goods),
             money: trade.money.copper(),
             completed: trade.completed,
+        }),
+        Observation::Enterprise(enterprise) => pb::observation::Body::Enterprise(pb::EnterpriseObservation {
+            enterprise_id: enterprise.enterprise_id.clone(),
+            name: enterprise.name.clone(),
+            kind: enterprise.kind.clone(),
+            settlement_id: enterprise.settlement_id.clone().unwrap_or_default(),
+            location: location_to_proto(&enterprise.location),
+            workplace_id: enterprise.workplace_id.clone().unwrap_or_default(),
+            workplace_location: location_to_proto(&enterprise.workplace_location),
+            operational: enterprise.operational,
         }),
     };
     pb::Observation { sequence: 0, body: Some(body) }

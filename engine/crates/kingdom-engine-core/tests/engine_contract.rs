@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use kingdom_engine_core::api::{Engine, EngineConfig};
 use kingdom_engine_core::money::Money;
 use kingdom_engine_core::observations::{
-    MoneyObservation, NpcObservation, Observation, ObservationAck, SettlementObservation, StockObservation,
+    EnterpriseObservation, MoneyObservation, NpcObservation, Observation, ObservationAck, SettlementObservation,
+    StockObservation,
 };
 use kingdom_engine_core::plans::{Plan, PlanAck};
 use kingdom_engine_core::resources::ResourceVec;
@@ -372,6 +373,44 @@ fn the_activity_of_a_chunk_survives_the_save_of_the_state() {
         "the work of the chunk must survive the save"
     );
     assert!(restored.loaded_chunks.contains(&chunk));
+}
+
+#[test]
+fn an_enterprise_hires_a_free_resident() {
+    let engine = engine();
+    let mut resident = npc_observation("7", "Worker", "miner");
+    if let Observation::Npc(npc) = &mut resident {
+        // The resident lives in the settlement of the enterprise.
+        npc.settlement_id = Some("town-1".to_string());
+    }
+    engine.submit_observations(
+        vec![
+            resident,
+            Observation::Enterprise(EnterpriseObservation {
+                enterprise_id: "ent-1".to_string(),
+                name: "Mine 1".to_string(),
+                kind: "mine".to_string(),
+                settlement_id: Some("town-1".to_string()),
+                location: None,
+                workplace_id: Some("wp:ent-1".to_string()),
+                workplace_location: None,
+                operational: true,
+            }),
+        ],
+        // Noon of the world: the residents work at this hour.
+        12000,
+        BTreeSet::new(),
+    );
+    let outcome = engine.plan_tick(1, false, BTreeSet::new());
+    assert_eq!(outcome.plans.len(), 1, "the engine hires a free resident");
+    match &outcome.plans[0].body {
+        Plan::AssignWork(plan) => {
+            assert_eq!(plan.npc_id, "7");
+            assert_eq!(plan.enterprise_id.as_deref(), Some("ent-1"));
+            assert_eq!(plan.workplace_id.as_deref(), Some("wp:ent-1"));
+        }
+        other => panic!("unexpected plan: {:?}", other),
+    }
 }
 
 #[test]

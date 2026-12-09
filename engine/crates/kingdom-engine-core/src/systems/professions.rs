@@ -116,6 +116,11 @@ fn score(state: &EngineState, npc: &Npc, kind: ProfessionKind) -> f32 {
         // A free resident brings the skill of its own trade along.
         let own = skill_key(profession_kind(state, npc));
         score += npc.abilities.skill(own) * 2.0;
+        // The trade of the resident fits the trade of the enterprise: a miner
+        // fits a mine better than a farmer.
+        if profession_kind(state, npc) == kind {
+            score += 1.5;
+        }
     }
     score += npc.traits.diligence * 2.0;
     score -= (1.0 - npc.needs.hunger) * 0.5 + (1.0 - npc.needs.rest) * 0.5;

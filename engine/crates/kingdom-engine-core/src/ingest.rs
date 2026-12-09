@@ -284,6 +284,55 @@ pub fn apply_observation(state: &mut EngineState, observation: &Observation) -> 
             }
             Ok(observed.trade_id.clone())
         }
+        Observation::Enterprise(observed) => {
+            let id = EnterpriseId::external(observed.enterprise_id.clone());
+            let clock = state.game_clock();
+            let enterprise = state.enterprises.entry(id.clone()).or_insert_with(|| {
+                let mut created = crate::domain::economy::Enterprise::new(
+                    id.clone(),
+                    observed.name.clone(),
+                    observed.kind.clone(),
+                );
+                created.last_wage_tick = clock;
+                created
+            });
+            enterprise.name = observed.name.clone();
+            enterprise.kind = observed.kind.clone();
+            enterprise.settlement = observed.settlement_id.clone().map(SettlementId::external);
+            enterprise.operational = observed.operational;
+            if let Some(raw) = observed.workplace_id.as_ref() {
+                let workplace_id = crate::ids::WorkplaceId::external(raw.clone());
+                let workplace = enterprise.workplaces.entry(workplace_id.clone()).or_insert_with(|| {
+                    crate::domain::economy::Workplace {
+                        id: workplace_id.clone(),
+                        kind: observed.kind.clone(),
+                        building: None,
+                        assigned: None,
+                        slots: 1,
+                        location: observed.workplace_location.clone(),
+                        unlocked: true,
+                    }
+                });
+                workplace.kind = observed.kind.clone();
+                workplace.location = observed.workplace_location.clone();
+                workplace.unlocked = true;
+            }
+            // The residents that work here keep the workplace busy.
+            let residents: Vec<(NpcId, Option<crate::ids::WorkplaceId>)> = enterprise
+                .workers
+                .iter()
+                .filter_map(|worker| {
+                    state.npcs.get(worker).map(|npc| (worker.clone(), npc.workplace.clone()))
+                })
+                .collect();
+            for (workplace_id, workplace) in enterprise.workplaces.iter_mut() {
+                workplace.assigned = residents
+                    .iter()
+                    .find(|(_, place)| place.as_ref() == Some(workplace_id))
+                    .map(|(worker, _)| worker.clone());
+            }
+            Ok(id.as_str().to_string())
+        }
     }
 }
 

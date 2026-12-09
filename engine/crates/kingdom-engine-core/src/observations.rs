@@ -155,6 +155,20 @@ pub struct StorageBindingObservation {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EnterpriseObservation {
+    pub enterprise_id: String,
+    pub name: String,
+    /// Trade of the enterprise: mine, lumber, farm, smithy, courier.
+    pub kind: String,
+    pub settlement_id: Option<String>,
+    pub location: Option<Location>,
+    /// The workplace of the enterprise: the place where the residents work.
+    pub workplace_id: Option<String>,
+    pub workplace_location: Option<Location>,
+    pub operational: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TradeObservation {
     pub trade_id: String,
     pub settlement_id: Option<String>,
@@ -181,6 +195,7 @@ pub enum Observation {
     Construction(ConstructionObservation),
     StorageBinding(StorageBindingObservation),
     Trade(TradeObservation),
+    Enterprise(EnterpriseObservation),
 }
 
 impl Observation {
@@ -197,6 +212,7 @@ impl Observation {
             Observation::Construction(_) => "construction",
             Observation::StorageBinding(_) => "storage_binding",
             Observation::Trade(_) => "trade",
+            Observation::Enterprise(_) => "enterprise",
         }
     }
 }

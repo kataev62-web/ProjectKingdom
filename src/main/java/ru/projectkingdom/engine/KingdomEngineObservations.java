@@ -30,6 +30,7 @@ import ru.projectkingdom.npc.KingdomPhysicalCash;
 import ru.projectkingdom.npc.KingdomResidentAttendance;
 import ru.projectkingdom.npc.KingdomResidentInventory;
 import ru.projectkingdom.enterprise.EnterpriseBindingRole;
+import ru.projectkingdom.enterprise.EnterpriseCoreBinding;
 
 /**
  * Collects the facts of the Minecraft world for the Kingdom Engine.
@@ -71,7 +72,63 @@ public final class KingdomEngineObservations {
         for (Observation observation : plots(server)) {
             batch.addObservations(observation);
         }
+        for (Observation observation : enterprises(server)) {
+            batch.addObservations(observation);
+        }
         return batch.build();
+    }
+
+    /**
+     * The enterprises of the world: their trade, their place and their workplace.
+     *
+     * <p>The engine hires a resident only when it knows the enterprise that needs a worker and the
+     * workplace where the worker has to go.</p>
+     */
+    private static List<Observation> enterprises(MinecraftServer server) {
+        List<Observation> observations = new ArrayList<>();
+        KingdomEnterpriseData enterprises = KingdomEnterpriseData.get(server);
+        KingdomNpcData data = KingdomNpcData.get(server);
+        for (KingdomEnterpriseData.Enterprise firm : enterprises.all()) {
+            EnterpriseCoreBinding core = enterprises.core(firm.id());
+            if (core == null) {
+                continue;
+            }
+            String dimension = core.dimension();
+            if (level(server, dimension) == null) {
+                continue;
+            }
+            BlockPos pos = BlockPos.of(core.packedPos());
+            // The settlement of the enterprise: the residents that work there know it.
+            String settlement = "";
+            for (KingdomNpcData.Worker worker : data.all()) {
+                if (firm.id().equals(worker.employer) && worker.settlement != null) {
+                    settlement = worker.settlement.toString();
+                    break;
+                }
+            }
+            ru.projectkingdom.engine.proto.EnterpriseObservation.Builder enterprise =
+                    ru.projectkingdom.engine.proto.EnterpriseObservation.newBuilder()
+                            .setEnterpriseId(firm.id().toString())
+                            .setName(firm.name())
+                            .setKind(core.kind().id())
+                            .setSettlementId(settlement)
+                            .setLocation(ru.projectkingdom.engine.proto.Location.newBuilder()
+                                    .setDimension(dimension)
+                                    .setX(pos.getX())
+                                    .setY(pos.getY())
+                                    .setZ(pos.getZ())
+                                    .build())
+                            .setWorkplaceId("wp:" + firm.id())
+                            .setWorkplaceLocation(ru.projectkingdom.engine.proto.Location.newBuilder()
+                                    .setDimension(dimension)
+                                    .setX(pos.getX())
+                                    .setY(pos.getY())
+                                    .setZ(pos.getZ())
+                                    .build())
+                            .setOperational(core.active());
+            observations.add(Observation.newBuilder().setEnterprise(enterprise).build());
+        }
+        return observations;
     }
 
     private static List<ChunkRef> loadedChunks(MinecraftServer server) {

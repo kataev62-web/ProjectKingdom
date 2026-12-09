@@ -286,12 +286,12 @@ impl ProfessionKind {
     pub fn from_id(id: &str) -> ProfessionKind {
         match id.to_ascii_lowercase().as_str() {
             "miner" | "mine" | "шахтёр" | "shafter" => ProfessionKind::Miner,
-            "lumberjack" | "woodcutter" | "лесоруб" => ProfessionKind::Lumberjack,
-            "farmer" | "фермер" => ProfessionKind::Farmer,
-            "smith" | "blacksmith" | "кузнец" => ProfessionKind::Smith,
-            "merchant" | "trader" | "торговец" => ProfessionKind::Merchant,
-            "builder" | "constructor" | "строитель" => ProfessionKind::Builder,
-            "hauler" | "carrier" | "грузчик" => ProfessionKind::Hauler,
+            "lumberjack" | "woodcutter" | "lumber" | "лесоруб" => ProfessionKind::Lumberjack,
+            "farmer" | "farm" | "фермер" => ProfessionKind::Farmer,
+            "smith" | "blacksmith" | "smithy" | "кузнец" => ProfessionKind::Smith,
+            "merchant" | "trader" | "market" | "торговец" => ProfessionKind::Merchant,
+            "builder" | "constructor" | "construction" | "строитель" => ProfessionKind::Builder,
+            "hauler" | "carrier" | "courier" | "грузчик" => ProfessionKind::Hauler,
             "sailor" | "моряк" => ProfessionKind::Sailor,
             "banker" | "кассир" | "банкир" => ProfessionKind::Banker,
             "governor" | "mayor" | "майор" | "управляющий" => ProfessionKind::Governor,

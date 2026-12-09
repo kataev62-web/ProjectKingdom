@@ -81,6 +81,7 @@ message Observation {
     ConstructionObservation construction = 9;
     StorageBindingObservation storage_binding = 10;
     TradeObservation trade = 11;
+    EnterpriseObservation enterprise = 12;
   }
 }
 
@@ -210,6 +211,20 @@ message StorageBindingObservation {
   string storage_id = 4;
   string npc_id = 5;
   bool active = 6;
+}
+
+message EnterpriseObservation {
+  // The enterprise of the world: its trade, its place and its workplace.
+  string enterprise_id = 1;
+  string name = 2;
+  // Trade of the enterprise: mine, lumber, farm, smithy, courier.
+  string kind = 3;
+  string settlement_id = 4;
+  Location location = 5;
+  // The workplace of the enterprise: the place where the residents work.
+  string workplace_id = 6;
+  Location workplace_location = 7;
+  bool operational = 8;
 }
 
 message TradeObservation {
