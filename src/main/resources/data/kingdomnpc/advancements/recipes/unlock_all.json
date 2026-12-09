@@ -30,7 +30,11 @@
       "kingdomnpc:builders_hammer",
       "kingdomnpc:managed_storage",
       "kingdomnpc:demand_board",
-      "kingdomnpc:port"
+      "kingdomnpc:port",
+      "kingdomnpc:clinic",
+      "kingdomnpc:temple",
+      "kingdomnpc:military_hospital",
+      "kingdomnpc:bandage"
     ]
   }
 }

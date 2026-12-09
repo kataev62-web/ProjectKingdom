@@ -38,6 +38,25 @@ public final class KingdomCivicsData extends SavedData {
     private final Map<String,Plot> plots = new LinkedHashMap<>();
     /** Personal title registry, distinct from municipal chunk jurisdiction. Legacy plots remain mayor-owned. */
     private final Map<String,UUID> plotOwners = new LinkedHashMap<>();
+    /** Transfers private title and landlord obligations; town offices stay with the town's own election rules. */
+    public void inheritPersonalProperty(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return;
+        plotOwners.replaceAll((key, owner) -> owner.equals(deceased) ? heir : owner);
+        offers.replaceAll((key, offer) -> offer.landlord().equals(deceased)
+                ? new LeaseOffer(heir, offer.priceCopper(), offer.durationMillis()) : offer);
+        sales.replaceAll((key, sale) -> sale.seller().equals(deceased)
+                ? new SaleOffer(heir, sale.priceCopper()) : sale);
+        leases.replaceAll((key, lease) -> lease.landlord().equals(deceased)
+                ? new LeaseContract(lease.tenant(), heir, lease.paidCopper(), lease.expiresAt()) : lease);
+        leaseDebts.replaceAll((key, debt) -> debt.landlord().equals(deceased)
+                ? new LeaseDebt(debt.tenant(), heir, debt.copper(), debt.assessedAt()) : debt);
+        workers.replaceAll((key, grants) -> {
+            grants.replaceAll((worker, grant) -> grant.employer().equals(deceased)
+                    ? new WorkerGrant(heir, grant.worker(), grant.actions()) : grant);
+            return grants;
+        });
+        setDirty();
+    }
     public UUID plotOwner(String dimension,int x,int z) {
         String k=key(dimension,x,z); Plot p=plots.get(k);
         if(p==null)return null;

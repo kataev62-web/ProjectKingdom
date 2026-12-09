@@ -71,6 +71,28 @@ public final class KingdomBankNetwork extends SavedData {
         return id == null ? null : accounts.get(id);
     }
 
+    /** Transfers one real bank claim to an heir while preserving its backed balance and terms. */
+    public boolean inheritPersonalAccount(UUID deceased, UUID heir) {
+        if (!canInheritPersonalAccount(deceased, heir)) return false;
+        BankLedger.Account from = personalAccount(deceased);
+        if (from == null) return true;
+        String id = from.id().replace(deceased.toString(), heir.toString());
+        if (accounts.containsKey(id)) id = "inheritance:" + heir;
+        if (accounts.containsKey(id)) return false;
+        accounts.remove(from.id());
+        accounts.put(id, new BankLedger.Account(id, from.bankId(), from.kind(), heir,
+                from.balanceCopper(), from.depositCopper(), from.interestBps(), from.openedDay()));
+        rebuildIndex();
+        recordOperation("Наследование личного банковского счёта " + deceased + " → " + heir + "; остаток " + from.balanceCopper());
+        setDirty();
+        return true;
+    }
+
+    public boolean canInheritPersonalAccount(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return false;
+        return personalAccount(deceased) == null || personalAccount(heir) == null;
+    }
+
     /** Runs one ledger operation and stores the result only when it committed. */
     public BankLedger.Result run(java.util.function.Function<BankLedger.State, BankLedger.Result> operation) {
         BankLedger.Result result = operation.apply(state());

@@ -25,6 +25,17 @@ configurations {
     grpcPluginExecutable
 }
 
+def nativeOs = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def nativeArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def nativeClassifier
+if (nativeOs.contains('win')) {
+    nativeClassifier = 'windows-x86_64'
+} else if (nativeOs.contains('mac') || nativeOs.contains('darwin')) {
+    nativeClassifier = nativeArch.contains('aarch64') || nativeArch.contains('arm64') ? 'osx-aarch_64' : 'osx-x86_64'
+} else {
+    nativeClassifier = nativeArch.contains('aarch64') || nativeArch.contains('arm64') ? 'linux-aarch_64' : 'linux-x86_64'
+}
+
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.10'
     compileOnly 'com.alphacephei:vosk:0.3.45'
@@ -56,8 +67,8 @@ dependencies {
     }
     // The protobuf runtime is not a module of Minecraft: it belongs into the mod.
     // It comes with grpc-protobuf; guava is excluded above.
-    protocExecutable 'com.google.protobuf:protoc:3.25.3:windows-x86_64@exe'
-    grpcPluginExecutable 'io.grpc:protoc-gen-grpc-java:1.64.0:windows-x86_64@exe'
+    protocExecutable "com.google.protobuf:protoc:3.25.3:${nativeClassifier}@exe"
+    grpcPluginExecutable "io.grpc:protoc-gen-grpc-java:1.64.0:${nativeClassifier}@exe"
     testImplementation platform('org.junit:junit-bom:5.10.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
 }
@@ -89,6 +100,8 @@ tasks.register('generateEngineProto', Exec) {
     doFirst {
         def protoc = configurations.protocExecutable.singleFile
         def plugin = configurations.grpcPluginExecutable.singleFile
+        protoc.setExecutable(true)
+        plugin.setExecutable(true)
         def output = engineProtoOut.get().asFile
         output.mkdirs()
         commandLine protoc.absolutePath,

@@ -26,7 +26,7 @@
   "block.kingdomnpc.central_warehouse_core": "Центральный склад",
   "block.kingdomnpc.city_market_core": "Городской рынок",
   "block.kingdomnpc.house": "Жилой дом",
-        "block.kingdomnpc.market": "Р С‹РЅРѕРє",
+  "block.kingdomnpc.market": "Р С‹РЅРѕРє",
   "block.kingdomnpc.land_office_core": "Земельное управление",
   "block.kingdomnpc.court_core": "Суд",
   "block.kingdomnpc.prison_core": "Тюрьма",
@@ -72,5 +72,12 @@
   "entity.minecraft.villager.kingdomnpc.weaver": "Ткач",
   "entity.minecraft.villager.kingdomnpc.tanner": "Кожевник",
   "block.kingdomnpc.port": "Порт Королевства",
-  "item.kingdomnpc.port": "Порт Королевства"
+  "item.kingdomnpc.port": "Порт Королевства",
+  "block.kingdomnpc.clinic": "Лечебница",
+  "block.kingdomnpc.temple": "Храм",
+  "block.kingdomnpc.military_hospital": "Военный госпиталь",
+  "item.kingdomnpc.clinic": "Лечебница",
+  "item.kingdomnpc.temple": "Храм",
+  "item.kingdomnpc.military_hospital": "Военный госпиталь",
+  "item.kingdomnpc.bandage": "Бинт"
 }

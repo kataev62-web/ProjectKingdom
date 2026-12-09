@@ -19,5 +19,12 @@
   "screen.kingdomnpc.land.reserve": "Reserve lease",
   "screen.kingdomnpc.land.lease_selected": "Pay for selected plot",
   "block.kingdomnpc.port": "Kingdom Port",
-  "item.kingdomnpc.port": "Kingdom Port"
+  "item.kingdomnpc.port": "Kingdom Port",
+  "block.kingdomnpc.clinic": "Clinic",
+  "block.kingdomnpc.temple": "Temple",
+  "block.kingdomnpc.military_hospital": "Military Hospital",
+  "item.kingdomnpc.clinic": "Clinic",
+  "item.kingdomnpc.temple": "Temple",
+  "item.kingdomnpc.military_hospital": "Military Hospital",
+  "item.kingdomnpc.bandage": "Bandage"
 }

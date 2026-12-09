@@ -80,6 +80,19 @@ public final class KingdomRentalsData extends SavedData {
                 KingdomRentalsData::load,KingdomRentalsData::new,STORAGE);
     }
     public Collection<Building> buildings(){return List.copyOf(buildings.values());}
+    /** Changes building title while preserving rooms, tenants, rental terms, and reception links. */
+    public void inheritOwnership(UUID deceased, UUID heir) {
+        if (deceased == null || heir == null || deceased.equals(heir)) return;
+        boolean changed = false;
+        for (var entry : new ArrayList<>(buildings.entrySet())) {
+            Building building = entry.getValue();
+            if (!deceased.equals(building.owner())) continue;
+            buildings.put(entry.getKey(), new Building(building.id(), building.dimension(), heir,
+                    building.name(), building.bounds()));
+            changed = true;
+        }
+        if (changed) setDirty();
+    }
     public Collection<Room> rooms(){return List.copyOf(rooms.values());}
     public Building building(UUID id){return buildings.get(id);}
     public Room room(UUID id){return rooms.get(id);}
