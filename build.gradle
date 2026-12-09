@@ -165,42 +165,6 @@ tasks.register('verifyVoskModel') {
     }
 }
 
-// ServiceLoader needs providers from every dependency in the assembled Forge JAR.
-def engineServices = layout.buildDirectory.dir('generated/engine-services')
-tasks.register('mergeEngineServices') {
-    inputs.files(configurations.engineRuntime)
-    outputs.dir(engineServices)
-    doLast {
-        File output = engineServices.get().asFile
-        project.delete(output)
-        def providers = new TreeMap<String, Set<String>>()
-        configurations.engineRuntime.each { archive ->
-            zipTree(archive).matching { include 'META-INF/services/io.grpc.*' }.visit { entry ->
-                if (!entry.directory) {
-                    def lines = providers.computeIfAbsent(entry.relativePath.pathString) { new TreeSet<String>() }
-                    entry.file.eachLine('UTF-8') { line ->
-                        def provider = line.replaceFirst(/#.*/, '').trim()
-                        if (provider) lines.add(provider)
-                    }
-                }
-            }
-        }
-        providers.each { path, lines ->
-            File target = new File(output, path)
-            target.parentFile.mkdirs()
-            target.setText(lines.join('\n') + '\n', 'UTF-8')
-        }
-    }
-}
-
-tasks.named('processResources') {
-    dependsOn tasks.named('mergeEngineServices')
-    from(engineServices)
-    dependsOn tasks.named('verifyVoskModel')
-    from(voskModel) { into 'assets/kingdomnpc/voice' }
-}
-
-// ---------------------------------------------------------------------------
 // The gRPC modules of the engine runtime register their providers in the same
 // service files. The assembly of the mod JAR must merge these files: a
 // replaced file loses the providers of the other modules, and the channel of

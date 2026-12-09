@@ -39,11 +39,11 @@ final class KingdomNpcCargoPersistenceTest {
 
     @Test void theCargoOfTheEnterpriseSurvivesTheRestartOfTheServer() {
         KingdomNpcData.Worker w = worker();
-        KingdomProfessionWork.markCargo(w, new ItemStack(Items.APPLE, 2));
+        KingdomProfessionWork.markCargo(w, new ItemStack(Items.COBBLESTONE, 2));
         KingdomProfessionWork.markCargo(w, "minecraft:iron_ingot", 5);
         KingdomNpcData.Worker restored = restart(w);
         assertEquals(2, restored.enterpriseCargo.size(), "реестр груза предприятия пережил перезапуск");
-        assertTrue(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.APPLE)),
+        assertTrue(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.COBBLESTONE)),
                 "яблоки остались грузом предприятия");
         assertTrue(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.IRON_INGOT, 5)),
                 "слитки остались грузом предприятия");
@@ -51,12 +51,12 @@ final class KingdomNpcCargoPersistenceTest {
 
     @Test void theBelongingsOfTheResidentStayHisOwnAfterTheRestart() {
         KingdomNpcData.Worker w = worker();
-        KingdomProfessionWork.markCargo(w, new ItemStack(Items.APPLE, 1));
+        KingdomProfessionWork.markCargo(w, new ItemStack(Items.COBBLESTONE, 1));
         w.fieldInventory.add(new ItemStack(Items.BREAD, 4));
         KingdomNpcData.Worker restored = restart(w);
         assertFalse(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.BREAD)),
                 "хлеб жителя не стал грузом предприятия после перезапуска");
-        assertTrue(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.APPLE)),
+        assertTrue(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.COBBLESTONE)),
                 "яблоки предприятия остались грузом предприятия");
     }
 
@@ -71,6 +71,6 @@ final class KingdomNpcCargoPersistenceTest {
     @Test void anEmptyCargoIsNoCargo() {
         KingdomNpcData.Worker restored = restart(worker());
         assertTrue(restored.enterpriseCargo.isEmpty(), "пустой реестр груза остаётся пустым");
-        assertFalse(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.APPLE)));
+        assertFalse(KingdomProfessionWork.isCargo(restored, new ItemStack(Items.COBBLESTONE)));
     }
 }
