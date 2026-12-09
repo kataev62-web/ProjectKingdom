@@ -101,8 +101,11 @@ public final class KingdomEngineObservations {
             // The settlement of the enterprise: the residents that work there know it.
             String settlement = "";
             for (KingdomNpcData.Worker worker : data.all()) {
-                if (firm.id().equals(worker.employer) && worker.settlement != null) {
-                    settlement = worker.settlement.toString();
+                if (firm.id().toString().equals(worker.workplaceId)
+                        && worker.settlement != null
+                        && !worker.settlement.isBlank()
+                        && !"wilderness".equals(worker.settlement)) {
+                    settlement = worker.settlement;
                     break;
                 }
             }
@@ -118,7 +121,7 @@ public final class KingdomEngineObservations {
                                     .setY(pos.getY())
                                     .setZ(pos.getZ())
                                     .build())
-                            .setWorkplaceId("wp:" + firm.id())
+                            .setWorkplaceId(firm.id().toString())
                             .setWorkplaceLocation(ru.projectkingdom.engine.proto.Location.newBuilder()
                                     .setDimension(dimension)
                                     .setX(pos.getX())
@@ -171,10 +174,10 @@ public final class KingdomEngineObservations {
                     // The ledger of the mod owns the wage of this resident: the
                     // engine must not pay the same work a second time.
                     .setWageManagedByMod(wageManagedByMod(server, worker));
-            if (worker.employer != null) {
-                builder.setEnterpriseId(worker.employer.toString());
-            }
+            // The enterprise of the resident is the firm that hired him; the
+            // employer is the owner of that firm.
             if (worker.workplaceId != null && !worker.workplaceId.isEmpty()) {
+                builder.setEnterpriseId(worker.workplaceId);
                 builder.setWorkplaceId(worker.workplaceId);
             }
             if (resident != null) {

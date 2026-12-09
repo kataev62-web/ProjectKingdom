@@ -24,6 +24,8 @@ pub const TICKS_PER_HOUR: u64 = 1000;
 pub const HOURS_PER_DAY: u64 = 24;
 /// Ticks per Minecraft day.
 pub const TICKS_PER_DAY: u64 = TICKS_PER_HOUR * HOURS_PER_DAY;
+/// The day of Minecraft starts at six in the morning.
+pub const DAWN_OFFSET: i64 = 6 * TICKS_PER_HOUR as i64;
 
 /// The whole state of the engine.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,9 +118,13 @@ impl EngineState {
     }
 
     /// Game hour (0..23) of the current Minecraft time.
+    ///
+    /// The day of Minecraft starts at six in the morning: the clock of the
+    /// engine counts the hours of the real day, so the residents sleep at night
+    /// and work during the day.
     pub fn hour(&self) -> u8 {
-        let hours = self.game_time.div_euclid(TICKS_PER_HOUR as i64);
-        (hours.rem_euclid(HOURS_PER_DAY as i64) as u8).min(23)
+        let ticks = (self.game_time + DAWN_OFFSET).rem_euclid(TICKS_PER_DAY as i64);
+        (ticks / TICKS_PER_HOUR as i64).clamp(0, 23) as u8
     }
 
     /// The game clock of the world in ticks, never negative.

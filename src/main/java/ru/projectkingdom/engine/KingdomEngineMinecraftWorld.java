@@ -123,7 +123,9 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld, Ki
             worker.workplaceId = workplaceId;
         }
         if (!enterpriseId.isEmpty()) {
-            worker.employer = parseUuid(enterpriseId);
+            // The employer of the resident is the owner of the firm: the work
+            // happens with the authority of the owner of the land.
+            worker.employer = ownerOf(parseUuid(enterpriseId));
         }
         if (kind != null && !kind.isEmpty()) {
             worker.smithRecipeId = "";
@@ -621,6 +623,18 @@ public final class KingdomEngineMinecraftWorld implements KingdomEngineWorld, Ki
             }
         }
         return null;
+    }
+
+    /** The owner of an enterprise: the resident works with his authority. */
+    private UUID ownerOf(UUID enterprise) {
+        if (enterprise == null) {
+            return null;
+        }
+        KingdomEnterpriseData.Enterprise firm = KingdomEnterpriseData.get(server).find(enterprise);
+        if (firm != null && firm.owner() != null) {
+            return firm.owner();
+        }
+        return enterprise;
     }
 
     /** The actor of a trade: the owner of the enterprise or the mayor of the settlement. */
