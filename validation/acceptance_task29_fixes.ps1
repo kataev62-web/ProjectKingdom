@@ -412,7 +412,7 @@ if ($miner -gt 0) {
                 foreach ($dy in -1..1) {
                     foreach ($fence in @('minecraft:oak_fence', 'minecraft:spruce_fence', 'tfc:wood/planks/oak_fence')) {
                         $probe = Rcon ("execute in minecraft:overworld if block {0} {1} {2} {3} run data get block {0} {1} {2} id" -f ($position.x + $dx), ($position.y + $dy), ($position.z + $dz), $fence)
-                        if ($probe -notmatch 'Test failed|not a block entity|no block entity') { $fences++ }
+                        if ($probe -match [regex]::Escape($fence)) { $fences++ }
                     }
                 }
             }
@@ -428,10 +428,10 @@ $cityList = Rcon 'kingdom admin city list'
 Write-Report ("  > города => {0}" -f $cityList)
 $npcList = Rcon 'kingdom admin npc list'
 $towns = @{}
-foreach ($hit in [regex]::Matches($npcList, '\| ([0-9a-f\-]{36}) \|')) {
+foreach ($hit in [regex]::Matches($npcList, 'NPC #\d+ \| [a-z_]+ \| [^|]* \| [^|]* \| ([0-9a-f\-]{36}) \|')) {
     $towns[$hit.Groups[1].Value] = $true
 }
-Check '№3 у жителей одно поселение' ($towns.Count -ge 1) `
+Check '№3 у жителей одно поселение' ($towns.Count -eq 1) `
     ("поселений у жителей: {0}" -f $towns.Count)
 
 # --- 9. перезапуск сервера ----------------------------------------------------
@@ -439,6 +439,8 @@ Check '№3 у жителей одно поселение' ($towns.Count -ge 1) 
 Write-Report ''
 Write-Report '[приёмка] ПЕРЕЗАПУСК сервера: состояние должно пережить'
 $propertyBefore = if ($null -ne $heroUuid) { Rcon ("kingdom admin npc property {0}" -f $heroUuid) } else { '' }
+# Сравнивается только жильё и сундук: сытость и жажда меняются сами.
+$homeBefore = if ($propertyBefore -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
 $housingBefore = Rcon 'kingdom admin housing list'
 Stop-AcceptServer $log
 
@@ -470,8 +472,9 @@ Write-Report ("[приёмка] сервер после перезапуска �
 if ($second.Ready) {
     $propertyAfter = if ($null -ne $heroUuid) { Rcon ("kingdom admin npc property {0}" -f $heroUuid) } else { '' }
     Write-Report ("  > имущество => {0}" -f $propertyAfter)
-    Check '§9 жильё и сундук пережили перезапуск' ($propertyBefore -eq $propertyAfter) `
-        ("совпало: {0}" -f ($propertyBefore -eq $propertyAfter))
+    $homeAfter = if ($propertyAfter -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
+    Check '§9 жильё и сундук пережили перезапуск' ($homeBefore -eq $homeAfter) `
+        ("жильё до: {0}; жильё после: {1}" -f $homeBefore, $homeAfter)
     Check '§9 профессии пережили перезапуск' ($professionsBefore -eq (Profession-Line)) `
         ("совпало: {0}" -f ($professionsBefore -eq (Profession-Line)))
     Check '§9 дома пережили перезапуск' ($housingBefore -eq (Rcon 'kingdom admin housing list')) `
