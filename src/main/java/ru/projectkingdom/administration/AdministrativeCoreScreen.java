@@ -21,7 +21,8 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
     private final List<ParchmentIconButton> tabButtons=new ArrayList<>();
     private final List<ActionButton> actionButtons=new ArrayList<>();
     private final List<AbstractWidget> roleControls=new ArrayList<>();
-    private EditBox taxAmount,bankAmount;
+    private EditBox taxAmount,bankAmount,justiceInput;
+    private Button justiceSend,justiceHelp;
     private boolean municipalAccount;
     private Button personalAccountButton,municipalAccountButton,bankDonate,bankClaimFree;
     private final List<Button> officeRows=new ArrayList<>();
@@ -97,12 +98,18 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
             case CENTRAL_WAREHOUSE->initWarehouseControls(AdministrativeMenuLayout.Tab.STORAGE);
             case TOWN_HALL->{if(menu.hallServices())initHallServices();}
             case CITY_MARKET->addAction("Добавить склад рынка",AdministrativeMenuLayout.Tab.TRADE,AdministrativeActionPacket.BIND_MARKET,78,146,190,true);
-            case PRISON->addAction("Добавить камеру",AdministrativeMenuLayout.Tab.CELLS,AdministrativeActionPacket.BIND_PRISON_CELL,78,146,190,true);
+            case PRISON->addAction("Добавить камеру",AdministrativeMenuLayout.Tab.SETTINGS,AdministrativeActionPacket.BIND_PRISON_CELL,78,146,190,true);
             default->{}
         }
         if(menu.kind()==AdministrativeKind.TOWN_HALL || menu.kind()==AdministrativeKind.BANK
                 || menu.kind()==AdministrativeKind.CENTRAL_WAREHOUSE)
             initFoodControls();
+        if(ru.projectkingdom.justice.KingdomJusticeActions.service(menu.kind())){
+            justiceInput=addRenderableWidget(new EditBox(font,leftPos+56,topPos+162,260,18,KingdomFonts.readable("Команда правосудия")));
+            justiceInput.setMaxLength(96);
+            justiceSend=addRenderableWidget(Button.builder(KingdomFonts.readable("Выполнить"),b->sendText("justice",justiceInput.getValue())).bounds(leftPos+56,topPos+182,124,20).build());
+            justiceHelp=addRenderableWidget(Button.builder(KingdomFonts.readable("Команды"),b->sendText("justice","помощь")).bounds(leftPos+184,topPos+182,132,20).build());
+        }
         updateVisibility();
     }
     /** A hamlet keeps the bank, the treasury and the warehouse inside the town hall. */
@@ -349,6 +356,10 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         return section==serviceSection+1;
     }
     private void updateVisibility(){
+        if(justiceInput!=null){
+            boolean visible=selected==AdministrativeMenuLayout.Tab.CASES||selected==AdministrativeMenuLayout.Tab.CELLS||selected==AdministrativeMenuLayout.Tab.GUARDS;
+            justiceInput.setVisible(visible);justiceSend.visible=visible;justiceHelp.visible=visible;
+        }
         for(ActionButton entry:actionButtons)entry.button.visible=entry.tab==selected&&(!entry.managerOnly||menu.manager())
                 &&(entry.tab!=AdministrativeMenuLayout.Tab.SERVICES||entry.section()==serviceSection+1);
         for(Button b:serviceButtons)b.visible=selected==AdministrativeMenuLayout.Tab.SERVICES;
@@ -469,9 +480,9 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
             case FOOD->renderFood(g);
             case TRADE->placeholder(g,"Торговые места и заказы",90);
             case LAND->renderRows(g,"Участки, продажа и аренда",menu.pageRows());
-            case CASES->renderRows(g,menu.kind()==AdministrativeKind.GUARD_ADMINISTRATION?"Ордера и розыск (автоматика выкл.)":"Судебные дела",menu.pageRows());
-            case CELLS->renderRows(g,"Записи камер (содержание выкл.)",menu.pageRows());
-            case GUARDS->renderRows(g,"Стража (патрули выкл.)",menu.pageRows());
+            case CASES->renderRows(g,menu.kind()==AdministrativeKind.GUARD_ADMINISTRATION?"Ордера и розыск":"Судебные дела",menu.pageRows());
+            case CELLS->renderRows(g,"Записи камер",menu.pageRows());
+            case GUARDS->renderRows(g,"Стража",menu.pageRows());
             case LOG->placeholder(g,"Журнал административных действий",90);
             case SETTINGS->placeholder(g,menu.manager()?"Настройки службы":"Нет прав управления",90);
         }
@@ -574,7 +585,7 @@ public final class AdministrativeCoreScreen extends AbstractContainerScreen<Admi
         }else line(g,"Проверки и оплата выполняются только сервером.",58,204,MUTED);
     }
     private void placeholder(GuiGraphics g,String text,int y){line(g,text,58,y,MUTED);line(g,"Подробные действия подключаются по этапам.",58,y+18,MUTED);}
-    private void renderRows(GuiGraphics g,String heading,List<String> rows){line(g,heading,58,82,MUTED);int y=100;for(String row:rows){line(g,font.plainSubstrByWidth(row,258),58,y,MUTED);y+=15;}if(rows.isEmpty())line(g,"Нет записей.",58,y,MUTED);}
+    private void renderRows(GuiGraphics g,String heading,List<String> rows){line(g,heading,58,82,MUTED);int y=100;for(String row:rows){if(justiceInput!=null&&y>=158)break;line(g,font.plainSubstrByWidth(row,258),58,y,MUTED);y+=15;}if(rows.isEmpty())line(g,"Нет записей.",58,y,MUTED);}
     private void line(GuiGraphics g,String text,int x,int y,int color){g.drawString(font,KingdomFonts.readable(text),x,y,color,false);}
     private static Item tabIcon(AdministrativeMenuLayout.Tab tab){return switch(tab){
         case INFO -> Items.BOOK;
