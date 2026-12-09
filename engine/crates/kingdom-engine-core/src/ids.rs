@@ -72,11 +72,53 @@ id_type!(JobId, "job", "Identifier of a background simulation job.");
 id_type!(TaskId, "task", "Identifier of a work task assigned to an NPC.");
 
 /// Chunk coordinates of the overworld (or any dimension).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+///
+/// The chunk is written as a compact string, because JSON only accepts strings
+/// as the keys of an object: the activity of the chunks is a map of the state.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChunkKey {
     pub dimension: String,
     pub x: i32,
     pub z: i32,
+}
+
+impl Serialize for ChunkKey {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for ChunkKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // The object form of the old snapshots stays readable.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Text(String),
+            Fields { dimension: String, x: i32, z: i32 },
+        }
+        match Repr::deserialize(deserializer)? {
+            Repr::Text(text) => parse_chunk_key(&text).map_err(serde::de::Error::custom),
+            Repr::Fields { dimension, x, z } => Ok(ChunkKey { dimension, x, z }),
+        }
+    }
+}
+
+/// Reads the compact form `dimension:x,z` of a chunk key.
+fn parse_chunk_key(text: &str) -> Result<ChunkKey, String> {
+    let (dimension, coordinates) = text
+        .rsplit_once(':')
+        .ok_or_else(|| format!("wrong chunk key {text}"))?;
+    let (x, z) = coordinates
+        .split_once(',')
+        .ok_or_else(|| format!("wrong chunk key {text}"))?;
+    let x = x
+        .parse::<i32>()
+        .map_err(|_| format!("wrong chunk key {text}"))?;
+    let z = z
+        .parse::<i32>()
+        .map_err(|_| format!("wrong chunk key {text}"))?;
+    Ok(ChunkKey { dimension: dimension.to_string(), x, z })
 }
 
 impl ChunkKey {

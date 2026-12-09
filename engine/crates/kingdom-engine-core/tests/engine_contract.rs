@@ -347,6 +347,34 @@ fn the_engine_survives_a_restart() {
 }
 
 #[test]
+fn the_activity_of_a_chunk_survives_the_save_of_the_state() {
+    let directory = std::env::temp_dir().join(format!("kingdom-engine-chunks-{}", std::process::id()));
+    let storage = FileStorage::new(directory.clone());
+    let chunk = kingdom_engine_core::ids::ChunkKey::new("minecraft:overworld", 217, -125);
+    let mut state = kingdom_engine_core::EngineState::default();
+    state.chunk_activity.insert(
+        chunk.clone(),
+        kingdom_engine_core::observations::ChunkActivity {
+            chunk: chunk.clone(),
+            npcs: vec!["7".to_string()],
+            enterprises: vec!["mine-1".to_string()],
+            pending_work: 3,
+            last_tick: 42,
+        },
+    );
+    state.loaded_chunks.insert(chunk.clone());
+    storage.save(&state).expect("state saved");
+    let restored = storage.load().expect("state loaded").expect("the state is there");
+    assert_eq!(restored.chunk_activity.len(), 1);
+    assert_eq!(
+        restored.chunk_activity.get(&chunk).map(|activity| activity.pending_work),
+        Some(3),
+        "the work of the chunk must survive the save"
+    );
+    assert!(restored.loaded_chunks.contains(&chunk));
+}
+
+#[test]
 fn an_old_snapshot_is_migrated_forward() {
     let legacy = serde_json::json!({
         "schema_version": 1,
