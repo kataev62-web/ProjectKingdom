@@ -305,6 +305,12 @@ function Resident-Sleep([int]$id, [int]$bx, [int]$by, [int]$bz, [int]$cx, [int]$
     return "#$id => $state | $needs"
 }
 
+# The coins of the resident: the number of the wallet, not the whole report.
+function Purse([string]$text) {
+    if ($text -match 'кошелёк (\d+) мед') { return $matches[1] }
+    return $text
+}
+
 if ($ready) {
 
     Write-Report ""
@@ -534,6 +540,14 @@ if ($ready) {
                 if (Test-Path $saved) {
                     $bytes = [System.IO.File]::ReadAllBytes($saved)
                     $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+                    if ($bytes.Length -gt 2 -and $bytes[0] -eq 0x1f -and $bytes[1] -eq 0x8b) {
+                        # The world keeps the data of the residents compressed.
+                        $memory = New-Object System.IO.MemoryStream(,$bytes)
+                        $gzip = New-Object System.IO.Compression.GZipStream($memory, [System.IO.Compression.CompressionMode]::Decompress)
+                        $reader = New-Object System.IO.StreamReader($gzip, [System.Text.Encoding]::UTF8)
+                        $text = $reader.ReadToEnd()
+                        $reader.Dispose()
+                    }
                     $hasCargo = $text -match 'EnterpriseCargo'
                     Write-Report ("  > реестр груза в файле сохранения: {0} ({1} байт)" -f $hasCargo, $bytes.Length)
                 } else {
@@ -573,19 +587,19 @@ if ($ready) {
                     Write-Report ''
                     Write-Report '[приёмка] СРАВНЕНИЕ до и после перезапуска:'
                     Write-Report ("  > имущество совпало: {0}" -f ($cargoBefore -eq (Rcon ("kingdom admin npc property {0}" -f $heroId))))
-                    Write-Report ("  > зарплата совпала: {0}" -f ($wageBefore -eq (Rcon ("kingdom admin npc wage {0}" -f $heroId))))
+                    Write-Report ("  > кошелёк совпал: {0}" -f ((Purse $wageBefore) -eq (Purse (Rcon ("kingdom admin npc wage {0}" -f $heroId)))))
                     Write-Report ("  > предприятия совпали: {0}" -f ($enterpriseBefore -eq (Rcon 'kingdom admin enterprise list')))
                     Write-Report ("  > дома совпали: {0}" -f ($housingBefore -eq (Rcon 'kingdom admin housing list')))
+
+                    Write-Report ''
+                    Write-Report '[приёмка] возвращаю прежние профессии жителей:'
+                    if ($oldWork.ContainsKey($hero)) {
+                        Write-Report ("  > житель #{0} => {1} => {2}" -f $hero, $oldWork[$hero].job,
+                            (Rcon ("kingdom admin npc work {0} {1} {2}" -f $hero, $oldWork[$hero].firm, $oldWork[$hero].job)))
+                    }
+                    Write-Report ("  > итог: {0}" -f (Rcon 'kingdom admin npc list'))
                     Stop-AcceptServer $restartLog
                 }
-
-                Write-Report ''
-                Write-Report '[приёмка] возвращаю прежние профессии жителей:'
-                if ($oldWork.ContainsKey($hero)) {
-                    Write-Report ("  > житель #{0} => {1} => {2}" -f $hero, $oldWork[$hero].job,
-                        (Rcon ("kingdom admin npc work {0} {1} {2}" -f $hero, $oldWork[$hero].firm, $oldWork[$hero].job)))
-                }
-                Write-Report ("  > итог: {0}" -f (Rcon 'kingdom admin npc list'))
             }
         }
     }
