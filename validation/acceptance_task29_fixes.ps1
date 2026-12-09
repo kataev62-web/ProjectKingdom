@@ -184,6 +184,12 @@ function Resident-Position([int]$id) {
     return @{ x = [int]$matches[2]; y = [int]$matches[3]; z = [int]$matches[4] }
 }
 
+# Жильё и личный сундук жителя: только они, без сытости и жажды.
+function Housing-Part([string]$property) {
+    if ($property -match 'жильё: (.+?), сумка:') { return $matches[1].Trim() }
+    return ''
+}
+
 # --- 1. остановка прошлого сервера -------------------------------------------
 
 Stop-PortOwner 25575 'останавливаю прошлый тестовый сервер'
@@ -386,7 +392,7 @@ Check '№4 профессии не меняются сами' ($changed.Count -
 if ($null -ne $heroUuid) {
     $property = Rcon ("kingdom admin npc property {0}" -f $heroUuid)
     Write-Report ("  > имущество героя => {0}" -f $property)
-    $homeText = if ($property -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
+    $homeText = Housing-Part $property
     Check '№7 житель живёт в доме' ($homeText -match 'дом') ("жильё: {0}" -f $homeText)
     Check '№8 личный сундук закреплён' ($homeText -match 'сундук') ("жильё: {0}" -f $homeText)
     Check '№8 кровать не койка таверны' ($homeText -notmatch 'койка таверны') ("жильё: {0}" -f $homeText)
@@ -440,7 +446,7 @@ Write-Report ''
 Write-Report '[приёмка] ПЕРЕЗАПУСК сервера: состояние должно пережить'
 $propertyBefore = if ($null -ne $heroUuid) { Rcon ("kingdom admin npc property {0}" -f $heroUuid) } else { '' }
 # Сравнивается только жильё и сундук: сытость и жажда меняются сами.
-$homeBefore = if ($propertyBefore -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
+$homeBefore = Housing-Part $propertyBefore
 $housingBefore = Rcon 'kingdom admin housing list'
 Stop-AcceptServer $log
 
@@ -472,7 +478,7 @@ Write-Report ("[приёмка] сервер после перезапуска �
 if ($second.Ready) {
     $propertyAfter = if ($null -ne $heroUuid) { Rcon ("kingdom admin npc property {0}" -f $heroUuid) } else { '' }
     Write-Report ("  > имущество => {0}" -f $propertyAfter)
-    $homeAfter = if ($propertyAfter -match 'жильё: ([^|]+)') { $matches[1].Trim() } else { '' }
+    $homeAfter = Housing-Part $propertyAfter
     Check '§9 жильё и сундук пережили перезапуск' ($homeBefore -eq $homeAfter) `
         ("жильё до: {0}; жильё после: {1}" -f $homeBefore, $homeAfter)
     Check '§9 профессии пережили перезапуск' ($professionsBefore -eq (Profession-Line)) `
