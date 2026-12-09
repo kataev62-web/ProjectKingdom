@@ -10,10 +10,12 @@ import net.minecraft.world.item.ItemStack;
 
 public final class KingdomBookMenu extends AbstractContainerMenu {
     /** One line of the journal of Avalon as it is shown in the book. */
-    public record QuestLine(String title, String objective, int status) {
+    public record QuestLine(String title, String objective, int status, String hint) {
+        public QuestLine(String title,String objective,int status){this(title,objective,status,"");}
         public QuestLine {
             title = title == null ? "" : title;
             objective = objective == null ? "" : objective;
+            hint = hint == null ? "" : hint;
             status = Math.max(0, Math.min(2, status));
         }
         public boolean completed() { return status == 2; }
@@ -37,7 +39,7 @@ public final class KingdomBookMenu extends AbstractContainerMenu {
         List<QuestLine> lines = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
             int status = buffer.readByte();
-            lines.add(new QuestLine(buffer.readUtf(64), buffer.readUtf(96), status));
+            lines.add(new QuestLine(buffer.readUtf(64), buffer.readUtf(96), status, buffer.readUtf(128)));
         }
         return List.copyOf(lines);
     }

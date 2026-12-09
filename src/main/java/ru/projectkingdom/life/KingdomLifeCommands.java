@@ -44,6 +44,7 @@ public final class KingdomLifeCommands {
                 player.getServer().overworld().getGameTime())) {
             player.sendSystemMessage(Component.literal("[Жизнь] Наследник не найден в сети или назначение сейчас недоступно.")); return 0;
         }
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.HEIR_NOMINATED);
         player.sendSystemMessage(Component.literal("[Династия] Наследник назначен: " + heir.getGameProfile().getName() + ".")); return 1;
     }
     private static int spirit(ServerPlayer player) {

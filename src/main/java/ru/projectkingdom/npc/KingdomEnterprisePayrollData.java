@@ -75,8 +75,9 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         KingdomResidentDevelopment.get(server).recordCareer(worker,day,job,enterprise);
         setDirty();
         // A real labour contract was concluded, so the journal of Avalon records it.
-        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,owner,
+        if(isRegisteredNpc(server,worker))ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,owner,
                 ru.projectkingdom.quest.AvalonQuestHooks.Fact.NPC_HIRED);
+        else ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(server,worker,ru.projectkingdom.quest.AvalonQuestHooks.Fact.EMPLOYED);
         return true;
     }
     public boolean dismiss(MinecraftServer server,UUID owner,UUID enterprise,UUID worker){
@@ -413,7 +414,7 @@ public final class KingdomEnterprisePayrollData extends SavedData {
         if(!KingdomEnterpriseData.get(server).payVerifiedWage(worker,enterprise,amount))return false;
         String k=key(enterprise,worker.getUUID());Employment c=entries.get(k);
         entries.put(k,new Employment(enterprise,c.worker(),c.dailyCopper(),c.lastDay(),c.owed()-amount,c.active()));
-        setDirty();return true;
+        setDirty();ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(worker,ru.projectkingdom.quest.AvalonQuestHooks.Fact.WAGE_PAID);return true;
     }
     public boolean claimAny(MinecraftServer server,ServerPlayer worker){
         for(Employment c:new ArrayList<>(entries.values()))if(c.worker().equals(worker.getUUID())

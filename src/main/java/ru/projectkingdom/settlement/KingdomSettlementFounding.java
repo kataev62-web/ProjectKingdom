@@ -125,6 +125,7 @@ public final class KingdomSettlementFounding {
         directory.register(founded.id(),title,dimension,cx,cz,founded.id(),System.currentTimeMillis());
         player.sendSystemMessage(Component.literal("[Kingdom] Основан хутор «"+title+
                 "». Территория хутора: "+territory.added()+" чанков из 64. Постройте здания и расширяйтесь через карту."));
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.SETTLEMENT_FOUNDED);
         return Result.CREATED;
     }
     public static String notice(Result result){

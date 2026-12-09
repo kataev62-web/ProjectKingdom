@@ -816,7 +816,11 @@ public final class KingdomEnterpriseData extends SavedData {
         Enterprise purchaser=owned(buyer.getUUID());
         if(offer==null || purchaser==null || !atCounter(buyer,purchaser.id())
                 || !atCounter(buyer,offer.seller()))return false;
-        return purchase(buyer.serverLevel(),purchaser.id(),offer,count,false);
+        boolean paid=purchase(buyer.serverLevel(),purchaser.id(),offer,count,false);
+        if(paid){ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(buyer,ru.projectkingdom.quest.AvalonQuestHooks.Fact.TRADE_SETTLED);
+            var id=net.minecraft.resources.ResourceLocation.tryParse(offer.itemId());
+            if(id!=null)ru.projectkingdom.quest.AvalonQuestHooks.purchase(buyer,new ItemStack(BuiltInRegistries.ITEM.get(id)));}
+        return paid;
     }
     /**
      * Customer-facing, single-item purchase. The server owns the published offer,
@@ -889,6 +893,7 @@ public final class KingdomEnterpriseData extends SavedData {
         firms.put(vendor.id(),new Enterprise(vendor.id(),vendor.owner(),vendor.name(),
                 vendor.cash()+offer.unitPrice()));
         setDirty();
+        ru.projectkingdom.quest.AvalonQuestHooks.purchase(visitor,delivery);
         return true;
     }
     /** Authorised adjacent-counter pickup by a real physically present, contracted NPC.

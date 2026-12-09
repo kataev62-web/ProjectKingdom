@@ -9,7 +9,7 @@ import ru.projectkingdom.administration.AdministrativeTextPacket;
 import ru.projectkingdom.settlement.KingdomSettlementFoundPacket;
 
 public final class KingdomNetwork {
-    private static final String PROTOCOL="15-state-v1";
+    private static final String PROTOCOL="16-avalon-v1";
     public static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
             new ResourceLocation(KingdomNpcMod.MOD_ID,"main"),()->PROTOCOL,PROTOCOL::equals,PROTOCOL::equals);
     private static boolean registered;
@@ -86,6 +86,7 @@ public final class KingdomNetwork {
         CHANNEL.registerMessage(88,KingdomMcaHireResidentPacket.class,KingdomMcaHireResidentPacket::encode,KingdomMcaHireResidentPacket::decode,KingdomMcaHireResidentPacket::handle);
         CHANNEL.registerMessage(89,KingdomResidentHomeBindingPacket.class,KingdomResidentHomeBindingPacket::encode,KingdomResidentHomeBindingPacket::decode,KingdomResidentHomeBindingPacket::handle);
         CHANNEL.registerMessage(90,ru.projectkingdom.state.KingdomStatePanelPacket.class,ru.projectkingdom.state.KingdomStatePanelPacket::encode,ru.projectkingdom.state.KingdomStatePanelPacket::decode,ru.projectkingdom.state.KingdomStatePanelPacket::handle);
+        CHANNEL.registerMessage(91,OpenAvalonStartPacket.class,OpenAvalonStartPacket::encode,OpenAvalonStartPacket::decode,OpenAvalonStartPacket::handle);
     }
 
     public static void sendNpcSpeech(net.minecraft.server.level.ServerPlayer player,NpcSpeechPacket packet){

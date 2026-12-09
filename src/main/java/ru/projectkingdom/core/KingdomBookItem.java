@@ -37,7 +37,7 @@ public final class KingdomBookItem extends Item {
             List<KingdomBookMenu.QuestLine> quests = new java.util.ArrayList<>(journal.size());
             for (var entry : journal) {
                 quests.add(new KingdomBookMenu.QuestLine(entry.quest().title(),
-                        entry.quest().objective(), entry.status().ordinal()));
+                        entry.quest().objective(), entry.status().ordinal(), ru.projectkingdom.quest.AvalonQuestCatalog.hint(entry.quest().id())));
             }
             MenuProvider provider = new SimpleMenuProvider(
                     (containerId, inventory, ignored) -> new KingdomBookMenu(containerId, inventory,
@@ -55,6 +55,7 @@ public final class KingdomBookItem extends Item {
                     buffer.writeByte(line.status());
                     buffer.writeUtf(line.title(), 64);
                     buffer.writeUtf(line.objective(), 96);
+                    buffer.writeUtf(line.hint(),128);
                 }
             });
         }

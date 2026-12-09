@@ -59,6 +59,7 @@ public final class KingdomTownHallPromotion {
             +" ("+expansion.summary()+")",player.level().getGameTime());
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
             "[Kingdom] "+expansion.summary()));
+        ru.projectkingdom.quest.AvalonQuestHooks.recordVerified(player,ru.projectkingdom.quest.AvalonQuestHooks.Fact.STATUS_CHANGED);
         return Result.PROMOTED;
     }
 }

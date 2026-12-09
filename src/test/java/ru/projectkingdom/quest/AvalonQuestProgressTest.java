@@ -8,7 +8,7 @@ import static ru.projectkingdom.quest.AvalonQuestProgress.Status.*;
 class AvalonQuestProgressTest {
     @Test void catalogHasUniqueIdsAndEvents() {
         var quests = AvalonQuestCatalog.ALL;
-        assertEquals(33, quests.size());
+        assertEquals(38, quests.size());
         assertEquals(quests.size(), quests.stream().map(AvalonQuestCatalog.Quest::id).distinct().count());
         assertEquals(quests.size(), quests.stream().map(AvalonQuestCatalog.Quest::event).distinct().count());
         assertEquals(Set.of(AvalonQuestHooks.Fact.values()).stream().map(Enum::name).collect(java.util.stream.Collectors.toSet()),
@@ -42,16 +42,17 @@ class AvalonQuestProgressTest {
         assertEquals(LOCKED,new AvalonQuestProgress().status("wallet"));
         assertThrows(IllegalArgumentException.class, () -> p.status("invalid"));
     }
-    @Test void unreleasedMilitaryAndTransportRemainInCatalogButLocked() {
+    @Test void militaryAndTransportRequireVerifiedFacts() {
         var p = new AvalonQuestProgress(List.of("TAVERN_VISIT"));
-        assertEquals(33, p.entries().size());
-        for (String id : List.of("cargo", "port", "military", "patrol"))
-            assertEquals(LOCKED, p.status(id));
+        assertEquals(38, p.entries().size());
+        for (String id : List.of("cargo", "port", "military"))
+            assertEquals(AVAILABLE, p.status(id));
+        assertEquals(LOCKED,p.status("patrol"));
         assertEquals(AVAILABLE, p.status("farm"));
         // A later integrated server subsystem may report an actually verified fact.
         assertTrue(p.record("MILITARY_ENLISTED"));
         assertEquals(COMPLETED, p.status("military"));
-        assertEquals(LOCKED, p.status("patrol"));
+        assertEquals(AVAILABLE, p.status("patrol"));
     }
     @Test void onlyRealWageEventCompletesWage() {
         var p = new AvalonQuestProgress(List.of("TAVERN_VISIT","JOB_BOARD","EMPLOYED","WORK_ACCEPTED"));

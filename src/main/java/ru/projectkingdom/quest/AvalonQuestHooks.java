@@ -16,7 +16,8 @@ public final class AvalonQuestHooks {
         ENTERPRISE_UPGRADED, STATUS_CHANGED, SETTLEMENT_FOUNDED, TRIBUTE_RECEIVED,
         TRADE_SETTLED, CARGO_DELIVERED, SEA_DELIVERED, OFFICE_ASSIGNED,
         MILITARY_ENLISTED, PATROL_ACCEPTED, SMITH_ORDER, POTTERY_ORDER, BAKERY_ORDER,
-        MINING_ORDER, FARM_ORDER, HERD_ORDER, WOOD_ORDER
+        MINING_ORDER, FARM_ORDER, HERD_ORDER, WOOD_ORDER,
+        FAMILY_ESTABLISHED, HEIR_NOMINATED, ESTATE_INHERITED, FOOD_PURCHASED, TOOL_PURCHASED
     }
     private static MinecraftServer server(ServerPlayer player) {
         MinecraftServer server = Objects.requireNonNull(player.getServer());
@@ -25,19 +26,32 @@ public final class AvalonQuestHooks {
     }
     /** Вызывать после подтверждения права, реального действия и, для WAGE_PAID, расчёта. */
     public static boolean recordVerified(ServerPlayer player, Fact fact) {
+        if(player.isCreative()||player.isSpectator())return false;
         return AvalonQuestData.get(server(player)).record(player.getUUID(), Objects.requireNonNull(fact).name());
     }
     /**
      * Записывает факт игроку по идентификатору, если он сейчас в сети.
      *
      * <p>Нужен там, где действие совершает сервер, а игрок известен только по UUID.
-     * Факт не подтверждается, если игрока нет: журнал не должен расти в офлайне.
+     * Факт может относиться к ранее зарегистрированному игроку; NPC не получают журнал.
      */
     public static boolean recordVerified(MinecraftServer server, UUID player, Fact fact) {
         if (server == null || player == null || fact == null || !server.isSameThread()) return false;
-        ServerPlayer online = server.getPlayerList().getPlayer(player);
-        if (online == null) return false;
+        // A previously logged-in player may receive a real delivery or appointment offline.
+        var online=server.getPlayerList().getPlayer(player);
+        if(online!=null&&(online.isCreative()||online.isSpectator()))return false;
+        if(online==null&&!AvalonStartData.get(server).known(player))return false;
         return AvalonQuestData.get(server).record(player, fact.name());
+    }
+    public static boolean has(ServerPlayer player,Fact fact){return AvalonQuestData.get(server(player)).has(player.getUUID(),fact.name());}
+    /** Pass the real paid product only after a committed sale. */
+    public static void purchase(ServerPlayer player,net.minecraft.world.item.ItemStack item){
+        recordVerified(player,Fact.PURCHASE);recordVerified(player,Fact.TRADE_SETTLED);
+        if(item==null||item.isEmpty())return;
+        if(ru.projectkingdom.settlement.KingdomTavernProvisions.edible(item))recordVerified(player,Fact.FOOD_PURCHASED);
+        if(item.getItem() instanceof net.minecraft.world.item.TieredItem
+                ||item.is(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM,new net.minecraft.resources.ResourceLocation("forge","tools"))))
+            recordVerified(player,Fact.TOOL_PURCHASED);
     }
     /** Только данные собственного журнала; пакет синхронизации реализуется вкладкой книги. */
     public static List<AvalonQuestProgress.Entry> snapshot(ServerPlayer player) {
