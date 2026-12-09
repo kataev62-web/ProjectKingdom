@@ -21,6 +21,7 @@ class KingdomMineCentralShaftPlanTest {
     static void bootstrap() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        ru.projectkingdom.testutil.McTags.load();
     }
 
     private static KingdomMineSettings.Shaft area(int width,int length) {

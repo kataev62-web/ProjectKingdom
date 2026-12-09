@@ -20,6 +20,7 @@ class KingdomMineStructureWorkTest {
     @BeforeAll static void bootstrap() {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        ru.projectkingdom.testutil.McTags.load();
     }
     private static KingdomMineSettings.Shaft shaft() {
         return new KingdomMineSettings.Shaft(0,6,0,6,80,"minecraft:overworld");
