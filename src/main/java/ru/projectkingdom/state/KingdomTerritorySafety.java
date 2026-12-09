@@ -1,6 +1,7 @@
 package ru.projectkingdom.state;
 
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -19,9 +20,10 @@ import ru.projectkingdom.npc.KingdomCivicsData;
  * нападения на игроков и мирных жителей. Нападения на домашних животных и
  * хозяйственный забой скота остаются разрешёнными.
  *
- * <p>Исключения для официальных войн, осад и предусмотренных преступлений не
- * утверждены: здесь только интерфейс, который их подключит. По умолчанию
- * исключением считается объявленная война между государствами.
+ * <p>Военное исключение для атак применяется только к игроку, чьё гражданство
+ * или поселение подтверждает сторону, находящуюся в войне с государством цели.
+ * Одна лишь война не открывает для атак города, а осадный спавн требует
+ * отдельного источника, знающего конкретную активную осаду.
  */
 public final class KingdomTerritorySafety {
     private KingdomTerritorySafety() {}
@@ -32,18 +34,35 @@ public final class KingdomTerritorySafety {
         boolean allowsHostileSpawn(ServerLevel level, BlockPos pos);
         /** Разрешено ли нападение на указанную цель. */
         boolean allowsAttack(ServerLevel level, Entity target);
+
+        /** Разрешено ли именно этому нападающему атаковать цель. */
+        default boolean allowsAttack(ServerLevel level, Entity attacker, Entity target) {
+            return allowsAttack(level, target);
+        }
     }
 
     /** Исключение по войне между государствами. */
     private static final ExceptionSource DEFAULT = new ExceptionSource() {
         @Override
         public boolean allowsHostileSpawn(ServerLevel level, BlockPos pos) {
-            return inWarZone(level, pos);
+            // Объявление войны само по себе не превращает все города в поле боя.
+            // Разрешать осадный спавн должен отдельный источник, знающий активную осаду.
+            return false;
         }
 
         @Override
         public boolean allowsAttack(ServerLevel level, Entity target) {
-            return inWarZone(level, posOf(target));
+            return false;
+        }
+
+        @Override
+        public boolean allowsAttack(ServerLevel level, Entity attacker, Entity target) {
+            if (level == null || !(attacker instanceof Player player) || target == null) return false;
+            UUID defendingState = stateAt(level, posOf(target));
+            UUID attackingState = stateOf(level, player);
+            return isEnemyCombatant(attackingState, defendingState,
+                    (left, right) -> KingdomStateData.get(level.getServer()).relationKind(left, right)
+                            == KingdomStateData.Relation.WAR);
         }
     };
 
@@ -98,28 +117,52 @@ public final class KingdomTerritorySafety {
      * <p>Домашние животные и скот не защищены: на них нападать можно.
      */
     public static boolean denyAttack(ServerLevel level, Entity target) {
+        return denyAttack(level, null, target);
+    }
+
+    /** Нападение проверяет сторону, к которой действительно принадлежит нападающий. */
+    public static boolean denyAttack(ServerLevel level, Entity attacker, Entity target) {
         if (level == null || target == null) return false;
         if (!inPeaceTerritory(level, posOf(target))) return false;
         boolean protected_ = target instanceof Player || target instanceof Villager;
         if (!protected_) return false;
-        return !exceptions.allowsAttack(level, target);
+        return !exceptions.allowsAttack(level, attacker, target);
     }
 
-    /** Находится ли точка в зоне объявленной войны. */
+    /**
+     * Legacy-проверка для интеграций. Связь между государствами не задаёт
+     * боевую географию, поэтому сама по себе не создаёт «зону войны».
+     * Используйте {@link #isEnemyCombatant(UUID, UUID, BiPredicate)} для проверки сторон.
+     * @deprecated подключите источник конкретной осады/боевой зоны.
+     */
+    @Deprecated
     public static boolean inWarZone(ServerLevel level, BlockPos pos) {
-        if (level == null || pos == null) return false;
-        var civics = KingdomCivicsData.get(level.getServer());
-        var plot = civics.plot(level, pos);
-        if (plot == null) return false;
-        var town = civics.townById(plot.town());
-        if (town == null || town.nation() == null) return false;
-        var states = KingdomStateData.get(level.getServer());
-        for (var other : states.states()) {
-            if (other.id().equals(town.nation())) continue;
-            if (states.relationKind(town.nation(), other.id()) == KingdomStateData.Relation.WAR)
-                return true;
-        }
         return false;
+    }
+
+    /** Чистая проверка участника войны, вынесенная для регрессионных тестов. */
+    static boolean isEnemyCombatant(UUID attackerState, UUID defendingState,
+                                    BiPredicate<UUID, UUID> atWar) {
+        return attackerState != null && defendingState != null
+                && !attackerState.equals(defendingState) && atWar != null
+                && atWar.test(attackerState, defendingState);
+    }
+
+    private static UUID stateAt(ServerLevel level, BlockPos pos) {
+        if (level == null || pos == null) return null;
+        var plot = KingdomCivicsData.get(level.getServer()).plot(level, pos);
+        if (plot == null) return null;
+        var town = KingdomCivicsData.get(level.getServer()).townById(plot.town());
+        return town == null ? null : town.nation();
+    }
+
+    private static UUID stateOf(ServerLevel level, Player player) {
+        if (level == null || player == null) return null;
+        var states = KingdomStateData.get(level.getServer());
+        for (var state : states.states())
+            if (states.isCitizen(state.id(), player.getUUID())) return state.id();
+        var town = KingdomCivicsData.get(level.getServer()).townOf(player.getUUID());
+        return town == null ? null : town.nation();
     }
 
     private static BlockPos posOf(Entity entity) {

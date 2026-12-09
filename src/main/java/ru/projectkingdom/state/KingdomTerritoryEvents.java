@@ -24,12 +24,14 @@ public final class KingdomTerritoryEvents {
     /**
      * Нападения на игроков и мирных жителей на территории города запрещены.
      *
-     * <p>Событие приходит жертве, поэтому проверяется именно она.
+     * <p>Исключение войны учитывает фактическую сторону нападающего; нейтральные
+     * игроки и сущности без подтверждённой принадлежности остаются под защитой.
      */
     @SubscribeEvent
     public void onAttack(LivingAttackEvent event) {
         var victim = event.getEntity();
         if (victim.level() instanceof net.minecraft.server.level.ServerLevel level
-                && KingdomTerritorySafety.denyAttack(level, victim)) event.setCanceled(true);
+                && KingdomTerritorySafety.denyAttack(level, event.getSource().getEntity(), victim))
+            event.setCanceled(true);
     }
 }
