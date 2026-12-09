@@ -75,9 +75,20 @@ public final class KingdomResidentHomeStorage extends SavedData {
         root.put("Bindings",list);return root;
     }
     public static boolean authorized(ServerPlayer player,KingdomNpcData.Worker worker,Villager npc) {
-        return worker!=null&&worker.employer!=null&&(player.getUUID().equals(worker.employer)||player.hasPermissions(2))
-                &&npc!=null&&npc.isAlive()&&KingdomMcaAdapter.isResident(npc)
-                &&npc.distanceToSqr(player)<=64&&player.hasLineOfSight(npc);
+        if (player==null||worker==null||npc==null||!npc.isAlive()) return false;
+        if (player.distanceToSqr(npc)>64||!player.hasLineOfSight(npc)) return false;
+        if (player.hasPermissions(2)) return true;
+        if (player.getUUID().equals(worker.employer)) return true;
+        // A free citizen of the kingdom has no employer: the owner of the
+        // settlement of the resident may bind the bed and the chest.
+        if (worker.employer!=null) return false;
+        var civics=ru.projectkingdom.npc.KingdomCivicsData.get(player.getServer());
+        var home=worker.hasHome?new BlockPos(worker.homeX,worker.homeY,worker.homeZ):null;
+        if(home==null)return false;
+        var town=civics.townAt(player.serverLevel(),home);
+        if(town==null)return false;
+        return player.getUUID().equals(civics.plotOwner(player.serverLevel().dimension().location().toString(),
+                home.getX()>>4,home.getZ()>>4));
     }
     static boolean enterpriseRole(String role) {
         return role!=null&&!"не назначено".equals(role);
@@ -97,23 +108,32 @@ public final class KingdomResidentHomeStorage extends SavedData {
                 ||w.hasDestination&&pos.equals(new BlockPos(w.destX,w.destY,w.destZ))))return true;
         return false;
     }
+    /**
+     * The personal chest of a resident.
+     *
+     * <p>A chest of TerraFirmaCraft is a chest too: it is a real single chest
+     * of the world, only its block is another one. The chest of an enterprise
+     * is never the chest of a resident.
+     */
     public static ChestBlockEntity chest(ServerLevel level,BlockPos pos) {
-        if(!level.hasChunkAt(pos)||level.getBlockState(pos).getBlock()!=Blocks.CHEST
-                ||level.getBlockState(pos).getValue(ChestBlock.TYPE)!=ChestType.SINGLE
-                ||enterpriseStorage(level,pos))return null;
+        if(level==null||pos==null||!level.hasChunkAt(pos))return null;
+        var state=level.getBlockState(pos);
+        if(!(state.getBlock() instanceof ChestBlock))return null;
+        if(state.hasProperty(ChestBlock.TYPE)&&state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE)return null;
+        if(enterpriseStorage(level,pos))return null;
         var entity=level.getBlockEntity(pos);
-        return entity!=null&&entity.getClass()==ChestBlockEntity.class?(ChestBlockEntity)entity:null;
+        return entity instanceof ChestBlockEntity chest?chest:null;
     }
     public String assignChest(ServerPlayer player,KingdomNpcData.Worker worker,Villager npc,BlockPos pos) {
         if(!authorized(player,worker,npc)||player.distanceToSqr(pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5)>64)
             return "Нет прав или житель слишком далеко.";
-        var level=player.serverLevel();var home=npc.getBrain().getMemory(MemoryModuleType.HOME);
-        if(home.isEmpty()||!home.get().dimension().equals(level.dimension())||home.get().pos().distSqr(pos)>64
-                ||KingdomResidentRestController.inspectBed(level,npc)!=KingdomResidentRestController.Status.SEEKING_BED)
-            return "Сначала закрепите настоящую кровать MCA; сундук должен быть в 8 блоках от неё.";
+        var level=player.serverLevel();
+        var bed=KingdomResidentHome.bedOf(level,npc,worker);
+        if(bed==null||bed.distSqr(pos)>64)
+            return "Сначала закрепите настоящую кровать; сундук должен быть в 8 блоках от неё.";
         if(!player.hasPermissions(2)&&!KingdomTerritories.get(level.getServer()).canUse(level,pos,player.getUUID()))
             return "Сундук находится на чужой территории.";
-        if(chest(level,pos)==null)return "Нужен обычный одиночный сундук, не склад предприятия.";
+        if(chest(level,pos)==null)return "Нужен одиночный сундук, не склад предприятия.";
         var old=binding(worker.entityId);
         if(old!=null&&(!old.dimension().equals(level.dimension().location().toString())||!old.chest().equals(pos))) {
             var oldLevel=level.getServer().getLevel(net.minecraft.resources.ResourceKey.create(
@@ -122,7 +142,7 @@ public final class KingdomResidentHomeStorage extends SavedData {
                     ||!(oldLevel.getBlockEntity(old.chest()) instanceof ChestBlockEntity previous)||!previous.isEmpty())
                 return "Переезд ожидает: освободите и загрузите прежний личный сундук. Привязка сохранена.";
         }
-        if(!bind(new Binding(worker.entityId,worker.employer,level.dimension().location().toString(),home.get().pos(),pos.immutable())))
+        if(!bind(new Binding(worker.entityId,worker.employer,level.dimension().location().toString(),bed,pos.immutable())))
             return "Этот сундук уже закреплён за другим жителем.";
         return "Личный сундук закреплён. Пища используется только рядом с ним.";
     }
@@ -130,9 +150,8 @@ public final class KingdomResidentHomeStorage extends SavedData {
         if(worker.hunger>=50||level.getGameTime()-worker.lastMealTick<200)return;
         var b=get(level.getServer()).binding(worker.entityId);
         if(b==null||!Objects.equals(b.employer(),worker.employer)||!b.dimension().equals(level.dimension().location().toString()))return;
-        var home=npc.getBrain().getMemory(MemoryModuleType.HOME);
-        if(home.isEmpty()||!home.get().dimension().equals(level.dimension())||!home.get().pos().equals(b.bed())
-                ||KingdomResidentRestController.inspectBed(level,npc)!=KingdomResidentRestController.Status.SEEKING_BED
+        var bed=KingdomResidentHome.bedOf(level,npc,worker);
+        if(bed==null||!bed.equals(b.bed())
                 ||npc.distanceToSqr(b.chest().getX()+.5,b.chest().getY()+.5,b.chest().getZ()+.5)>6.25)return;
         var chest=chest(level,b.chest());if(chest==null)return;
         for(int slot=0;slot<chest.getContainerSize();slot++) {

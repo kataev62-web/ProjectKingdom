@@ -58,23 +58,45 @@ public final class KingdomHousingAutonomy {
         }
     }
 
+    /** The decision of the autonomy of a resident. */
+    public enum Intent { KEEP, HOUSE, BUNK, WAIT }
+
+    /**
+     * The pure decision of the autonomy, testable without a running server.
+     *
+     * <p>A resident with a permanent home is left alone. A resident of the
+     * tavern keeps looking for a permanent place: the bed of the tavern is
+     * only a temporary home. A resident without any place takes a bunk of the
+     * tavern, never the same place twice.
+     */
+    public static Intent decide(boolean hasHome, boolean temporaryHome,
+                                boolean houseAvailable, boolean bunkAvailable) {
+        if (hasHome && !temporaryHome) return Intent.KEEP;
+        if (houseAvailable) return Intent.HOUSE;
+        if (!hasHome && bunkAvailable) return Intent.BUNK;
+        return Intent.WAIT;
+    }
+
     /** A resident without a home looks for a place of his own. */
     private static void act(MinecraftServer server, ServerLevel level, Villager npc,
                             KingdomNpcData.Worker worker) {
         if (worker.ageYears < 18) return;
         if (worker.settlement == null || worker.settlement.isEmpty()) return;
         if ("wilderness".equals(worker.settlement)) return;
-        // A resident with a home of his own is left alone. A resident of the
-        // tavern keeps looking for a permanent place: the bed of the tavern is
-        // only a temporary home.
-        if (worker.hasHome && !worker.homeIsTemporary) return;
         UUID town = town(worker.settlement);
         if (town == null) return;
 
         var home = KingdomHousingService.findPlace(server, worker.dimension, worker.settlement,
                 worker.familyName, worker.entityId);
+        boolean houseAvailable = false;
         if (home != null) {
             home = KingdomHousingService.refresh(server, level, home);
+            houseAvailable = KingdomHousingService.freeSlotOf(home, worker.entityId) >= 0;
+        }
+        Intent intent = decide(worker.hasHome, worker.homeIsTemporary, houseAvailable, true);
+        if (intent == Intent.KEEP || intent == Intent.WAIT) return;
+
+        if (intent == Intent.HOUSE) {
             int slot = KingdomHousingService.freeSlotOf(home, worker.entityId);
             if (slot >= 0) {
                 var outcome = KingdomHousingService.settle(server, level, home, slot, npc, worker);
@@ -83,22 +105,26 @@ public final class KingdomHousingAutonomy {
                     worker.homeIsTemporary = false;
                     KingdomNpcData.get(server).setDirty();
                     notify(server, level, npc, worker, outcome.message());
-                    return;
                 }
             }
+            return;
         }
 
         // No place in a house: the tavern of the settlement takes the resident in.
         if (worker.hasHome) return;
         var bed = KingdomTavernImmigration.freeTavernBed(server, town, worker.entityId);
         if (bed == null) return;
+        boolean changed = !worker.hasHome || worker.homeX != bed.getX()
+                || worker.homeY != bed.getY() || worker.homeZ != bed.getZ();
         worker.hasHome = true;
         worker.homeIsTemporary = true;
         worker.homeX = bed.getX();
         worker.homeY = bed.getY();
         worker.homeZ = bed.getZ();
         KingdomNpcData.get(server).setDirty();
-        notify(server, level, npc, worker, "Житель поселился в таверне: койка " + bed.toShortString() + ".");
+        // The message of the settlement goes to the chat only when the place of
+        // the resident really changed: a resident never repeats the same line.
+        if (changed) notify(server, level, npc, worker, "Житель поселился в таверне: койка " + bed.toShortString() + ".");
     }
 
     /** The identity of the settlement of a resident. */

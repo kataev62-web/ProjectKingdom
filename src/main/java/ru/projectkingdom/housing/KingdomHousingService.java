@@ -153,12 +153,32 @@ public final class KingdomHousingService {
                                                    KingdomHousingData.Home home) {
         if (server == null || home == null) return home;
         var updated = home;
-        if (home.beds().isEmpty()) updated = updated.withBeds(discoverBeds(level, home.pos()));
+        if (staleBeds(level, home)) updated = updated.withBeds(discoverBeds(level, home.pos()));
         var chest = home.chest();
         if (chest == null || level == null || KingdomResidentHomeStorage.chest(level, chest) == null)
             updated = updated.withChest(discoverChest(level, home.pos(), null));
         if (!updated.equals(home)) apply(server, level, updated);
         return updated;
+    }
+
+    /**
+     * Whether the saved beds of a house must be looked up again.
+     *
+     * <p>A bed that was broken or moved is not a bed any more: the house looks
+     * for its beds again, otherwise the settlement of a resident would fail
+     * forever on a bed that no longer exists.
+     */
+    public static boolean staleBeds(ServerLevel level, KingdomHousingData.Home home) {
+        if (home == null) return false;
+        if (home.beds().isEmpty()) return true;
+        if (level == null) return false;
+        for (var bed : home.beds()) {
+            if (bed == null) return true;
+            if (!level.hasChunkAt(bed)) continue;
+            if (!ru.projectkingdom.settlement.KingdomTavernImmigration.isSleepingPlace(level.getBlockState(bed)))
+                return true;
+        }
+        return false;
     }
 
     /** Writes the record of a house into the durable data and into the block. */
@@ -189,7 +209,7 @@ public final class KingdomHousingService {
         KingdomHousingData.Home townHome = null;
         for (var home : data.homes()) {
             if (!home.dimension().equals(dimension)) continue;
-            if (!townId.equals(home.townId())) continue;
+            if (!townId.equals(townOf(server, home))) continue;
             if (home.resident(resident) != null) continue;
             if (freeSlots(home) <= 0) continue;
             if (freeSlotOf(home, resident) < 0) continue;
@@ -198,6 +218,31 @@ public final class KingdomHousingService {
             } else if (townHome == null) townHome = home;
         }
         return familyHome != null ? familyHome : townHome;
+    }
+
+    /**
+     * The settlement of a house.
+     *
+     * <p>A house registers the settlement it was built in. A house that stands
+     * outside the borders of a settlement still belongs to the settlement of
+     * its own position: it must not stay invisible for the residents.
+     */
+    public static String townOf(MinecraftServer server, KingdomHousingData.Home home) {
+        if (home == null) return null;
+        if (home.townId() != null && !home.townId().isEmpty()) return home.townId();
+        var level = levelOf(server, home.dimension());
+        if (level == null) return null;
+        var town = ru.projectkingdom.npc.KingdomCivicsData.get(server).townAt(level, home.pos());
+        return town == null ? null : town.id().toString();
+    }
+
+    /** The level of a dimension of the server, or null. */
+    public static ServerLevel levelOf(MinecraftServer server, String dimension) {
+        if (server == null || dimension == null) return null;
+        var key = net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION,
+                new net.minecraft.resources.ResourceLocation(dimension));
+        return server.getLevel(key);
     }
 
     /** Whether a house of the kingdom already hosts a member of the family. */
@@ -248,17 +293,22 @@ public final class KingdomHousingService {
         BlockPos bed = home.beds().get(slot);
         if (bed == null || !level.hasChunkAt(bed)) return Outcome.fail("Кровать не загружена.");
 
+        // The previous place of the resident survives a refused settlement: a
+        // resident of the tavern keeps his bunk and stops repeating the same
+        // line of the chat.
+        var previous = KingdomResidentHome.Previous.of(worker, resident);
+
         var bedResult = KingdomResidentHome.assignBed(level, resident, worker, bed);
         if (!bedResult.assigned()) return Outcome.fail(bedResult.message());
 
         var chest = findPersonalChest(level, home, bed, worker.entityId);
         if (chest == null) {
-            KingdomResidentHome.forgetBed(worker, resident);
+            KingdomResidentHome.restore(worker, resident, previous);
             return Outcome.fail("Рядом с кроватью нет свободного личного сундука.");
         }
         var storage = KingdomResidentHomeStorage.get(server);
         if (!storage.bindHousing(worker.entityId, worker.employer, dimension, bed, chest)) {
-            KingdomResidentHome.forgetBed(worker, resident);
+            KingdomResidentHome.restore(worker, resident, previous);
             return Outcome.fail("Этот сундук уже закреплён за другим жителем.");
         }
 
@@ -266,7 +316,7 @@ public final class KingdomHousingService {
         var paid = payRent(server, level, home, resident, worker, now);
         if (!paid.ok()) {
             storage.unbind(worker.entityId);
-            KingdomResidentHome.forgetBed(worker, resident);
+            KingdomResidentHome.restore(worker, resident, previous);
             return paid;
         }
 
