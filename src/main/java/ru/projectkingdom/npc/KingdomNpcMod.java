@@ -1512,6 +1512,9 @@ public final class KingdomNpcMod {
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
         KingdomMinerVisuals.expire(server);
+        // One resettlement system: the Kingdom owns the arrivals, the arrivals
+        // of MCA at the inns are closed once per server.
+        ru.projectkingdom.npc.compat.KingdomMcaImmigration.applyOnce();
         KingdomResidentAutonomy.tick(server);
         // A resident without a home takes a free place of a house of his
         // settlement, otherwise he asks the tavern of the settlement.

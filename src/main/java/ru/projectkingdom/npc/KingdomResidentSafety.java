@@ -63,18 +63,22 @@ public final class KingdomResidentSafety {
         registry.setDirty();
     }
 
-    /** Registered NPCs in unloaded chunks remain residents. Do not declare them dead. */
+    /**
+     * Registered NPCs in unloaded chunks remain residents. Do not declare them dead.
+     *
+     * <p>The record of a resident is removed only by a confirmed death or a
+     * confirmed removal of the entity. A resident that walks into another
+     * chunk is therefore never lost: the census of the settlement counts him.
+     */
     public static boolean countsAsPresent(MinecraftServer server,KingdomNpcData.Worker w){
         if(server==null||w==null)return false;
         for(ServerLevel level:server.getAllLevels()){
             if(!level.dimension().location().toString().equals(w.dimension))continue;
             var entity=level.getEntity(w.entityId);
             if(entity instanceof Villager villager)return villager.isAlive()&&!villager.isRemoved();
-            // For never-observed old saves, a loaded home with no actual entity is
-            // UNVERIFIED, not a living citizen. Still keep the record for safe audit.
-            BlockPos last=w.hasLastSafe?new BlockPos(w.lastSafeX,w.lastSafeY,w.lastSafeZ)
-                    :w.hasHome?new BlockPos(w.homeX,w.homeY,w.homeZ):null;
-            return last!=null&&!level.hasChunkAt(last);
+            // The entity is in a chunk that is not loaded: the record of the
+            // resident survives until a real death retires it.
+            return true;
         }
         return false;
     }

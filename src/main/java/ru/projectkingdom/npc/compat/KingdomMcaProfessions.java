@@ -17,7 +17,12 @@ public final class KingdomMcaProfessions {
             DeferredRegister.create(ForgeRegistries.VILLAGER_PROFESSIONS, KingdomNpcMod.MOD_ID);
     private static final Map<String, RegistryObject<VillagerProfession>> JOBS = new LinkedHashMap<>();
     static {
-        for (String job : new String[]{"miner", "lumberjack", "builder", "geologist", "warehouse", "courier", "merchant", "baker", "potter", "weaver", "tanner"}) {
+        // Every profession of the Kingdom has its own identity: MCA must not
+        // show a miner as a mason and a hunter as a farmer.
+        for (String job : new String[]{"miner", "lumberjack", "builder", "geologist", "warehouse",
+                "courier", "merchant", "baker", "potter", "weaver", "tanner", "breeder", "hunter",
+                "fisher", "butcher", "cook", "charcoal_burner", "smelter", "carpenter", "mason",
+                "medic", "priest", "innkeeper"}) {
             JOBS.put(job, PROFESSIONS.register(job, () -> new VillagerProfession(job,
                     holder -> false, holder -> false, ImmutableSet.of(), ImmutableSet.of(), null)));
         }

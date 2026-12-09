@@ -109,18 +109,28 @@ public final class KingdomTavernImmigration {
             if (!firm.owner().equals(civics.plotOwner(binding.dimension(),
                     tavern.getX() >> 4, tavern.getZ() >> 4))) continue;
             for (BlockPos bed : sleepingPlaces(level, tavern, firm.owner())) {
-                boolean taken = false;
-                for (var worker : npcDb.all()) {
-                    if (resident.equals(worker.entityId)) continue;
-                    if (worker.hasHome && worker.homeX == bed.getX()
-                            && worker.homeY == bed.getY() && worker.homeZ == bed.getZ()) {
-                        taken = true; break;
-                    }
-                }
-                if (!taken) return bed.immutable();
+                if (bunkTaken(npcDb, bed, resident)) continue;
+                return bed.immutable();
             }
         }
         return null;
+    }
+
+    /**
+     * Whether a bunk of a tavern is already taken by a resident of the kingdom.
+     *
+     * <p>One bunk belongs to one resident: the check never depends on the
+     * settlement of the resident, otherwise the same physical bunk could be
+     * handed out twice after a change of the settlement.
+     */
+    public static boolean bunkTaken(KingdomNpcData registry, BlockPos bed, UUID resident) {
+        if (registry == null || bed == null) return false;
+        for (var worker : registry.all()) {
+            if (resident != null && resident.equals(worker.entityId)) continue;
+            if (worker.hasHome && worker.homeX == bed.getX()
+                    && worker.homeY == bed.getY() && worker.homeZ == bed.getZ()) return true;
+        }
+        return false;
     }
 
     /** Vanilla + TerraFirmaCraft straw-and-hide beds, without hard mod linkage. */
@@ -266,13 +276,8 @@ public final class KingdomTavernImmigration {
             // Never assign the same physical bunk to multiple NPCs.
             BlockPos home=null;
             for(BlockPos bed:sleepingPlaces(level,tavern,firm.owner())){
-                boolean taken=false;
-                for(var worker:npcDb.all()){
-                    if(town.id().toString().equals(worker.settlement)&&worker.hasHome
-                            &&worker.homeX==bed.getX()&&worker.homeY==bed.getY()
-                            &&worker.homeZ==bed.getZ()) {taken=true;break;}
-                }
-                if(!taken){home=bed;break;}
+                if(bunkTaken(npcDb,bed,null))continue;
+                home=bed;break;
             }
             if(home==null)continue;
             // Reserve one edible REAL ItemStack, not a virtual visitor ration.
@@ -307,6 +312,7 @@ public final class KingdomTavernImmigration {
             created.gender=woman?"female":"male";
             created.ageYears=20+(nextId%35);
             created.hasHome=true;
+            created.homeIsTemporary=true;
             created.homeX=home.getX();
             created.homeY=home.getY();
             created.homeZ=home.getZ();
