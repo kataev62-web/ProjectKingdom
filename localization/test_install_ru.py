@@ -34,6 +34,15 @@ class LocalizationTest(unittest.TestCase):
             self.assertEqual(first.decode().count("file/" + NAME), 1)
             self.assertEqual((game / "options.txt.before-project-kingdom-ru").read_text(), original)
 
+    def test_pack_build_is_deterministic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            first = build(root / "one" / NAME).read_bytes()
+            second = build(root / "two" / NAME).read_bytes()
+            self.assertEqual(first, second)
+            with ZipFile(root / "one" / NAME) as z:
+                self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in z.infolist()))
+
     def test_audit_missing(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
