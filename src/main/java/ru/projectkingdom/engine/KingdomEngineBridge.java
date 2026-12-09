@@ -1,6 +1,5 @@
 package ru.projectkingdom.engine;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
 import ru.projectkingdom.engine.proto.ObservationAck;
@@ -16,6 +15,10 @@ import ru.projectkingdom.engine.proto.PlanTickRequest;
  * asynchronously, and the answers are applied on a later tick on the server thread. When the
  * engine is not reachable the bridge degrades to the classic behaviour of the mod and keeps
  * retrying.</p>
+ *
+ * <p>Every plan is applied exactly once. The receipt of a plan lives in the durable journal, so
+ * a repeated delivery of the same plan after the restart of the server never repeats the
+ * operation in the world: the bridge only sends the receipt again.</p>
  */
 public final class KingdomEngineBridge {
 
@@ -29,7 +32,10 @@ public final class KingdomEngineBridge {
     private final ObservationCollector collector;
     private final KingdomEngineExecutor executor;
     private final KingdomEngineStatus status = new KingdomEngineStatus();
-    private final AtomicReference<PlanBatch> receivedPlans = new AtomicReference<>();
+    private final java.util.Queue<PlanBatch> receivedPlans = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.Set<String> acknowledgementsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** The receipts that the engine confirmed: they leave the durable journal. */
+    private final java.util.Queue<PlanAck> confirmed = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private final AtomicReference<ObservationAck> lastAck = new AtomicReference<>();
     /** Plans that were already executed: the same plan is never executed twice. */
     private final java.util.Set<String> processedPlans =
@@ -43,12 +49,15 @@ public final class KingdomEngineBridge {
     private volatile long lastObservationTick = Long.MIN_VALUE / 2;
     private volatile long lastPlanTick = Long.MIN_VALUE / 2;
 
-    /** A delivery that waits longer than this is given up: ten minutes of game time. */
+    /** A delivery that waits longer than this is given up. */
     private static final long DELIVERY_TIMEOUT_TICKS = 12_000L;
+
+    /** The outstanding receipts are sent again every second. */
+    private static final long RECEIPT_INTERVAL_TICKS = 20L;
 
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
                                ObservationCollector collector, KingdomEngineExecutor executor) {
-        this(config, transport, collector, executor, null);
+        this(config, transport, collector, executor, null, null, null);
     }
 
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
@@ -59,13 +68,14 @@ public final class KingdomEngineBridge {
 
     public KingdomEngineBridge(KingdomEngineConfig config, KingdomEngineTransport transport,
                                ObservationCollector collector, KingdomEngineExecutor executor,
-                               KingdomEnginePlanJournal journal, KingdomEngineDeliveryJournal deliveries,
+                               KingdomEnginePlanJournal journal,
+                               KingdomEngineDeliveryJournal deliveries,
                                KingdomEngineOperations operations) {
         this.config = config;
         this.transport = transport;
         this.collector = collector;
         this.executor = executor;
-        this.journal = journal;
+        this.journal = journal == null ? new KingdomEnginePlanJournal() : journal;
         this.deliveries = deliveries;
         this.operations = operations;
     }
@@ -79,7 +89,20 @@ public final class KingdomEngineBridge {
         if (!config.enabled()) {
             return;
         }
-        applyReceivedPlans(serverTick);
+        // The receipts that the engine confirmed leave the durable journal.
+        for (PlanAck ack; (ack = confirmed.poll()) != null;) {
+            journal.confirmed(ack);
+        }
+        // Every second the outstanding receipts are sent again: a lost receipt
+        // does not stop the engine and does not repeat the operation.
+        if (serverTick % RECEIPT_INTERVAL_TICKS == 0) {
+            for (PlanAck ack : journal.pending()) {
+                sendReceipt(ack, serverTick);
+            }
+        }
+        for (PlanBatch batch; (batch = receivedPlans.poll()) != null;) {
+            applyReceivedPlans(batch, serverTick);
+        }
         confirmDeliveries(serverTick);
         readObservationResult(serverTick);
         if (serverTick - lastObservationTick >= config.observeIntervalTicks()) {
@@ -125,7 +148,7 @@ public final class KingdomEngineBridge {
                 status.recordFailure("plan request failed: " + error, serverTick);
                 return;
             }
-            receivedPlans.set(batch);
+            receivedPlans.add(batch);
             status.recordSuccess(batch.getEngineTick(), serverTick);
             status.countPlansReceived(batch.getPlansCount());
         });
@@ -141,23 +164,34 @@ public final class KingdomEngineBridge {
         }
     }
 
-    private void applyReceivedPlans(long serverTick) {
-        PlanBatch batch = receivedPlans.getAndSet(null);
-        if (batch == null) {
-            return;
-        }
+    /**
+     * Applies the plans of one batch of the engine.
+     *
+     * <p>A plan that already has a receipt in the journal is not executed again: the bridge only
+     * sends the receipt again, so the world never sees the same operation twice.</p>
+     */
+    private void applyReceivedPlans(PlanBatch batch, long serverTick) {
         for (ru.projectkingdom.engine.proto.Plan plan : batch.getPlansList()) {
-            if (alreadyExecuted(plan.getPlanId())) {
+            String planId = plan.getPlanId();
+            PlanAck outstanding = journal.pending(planId);
+            if (outstanding != null) {
+                // The receipt of this plan is still on its way.
+                sendReceipt(outstanding, serverTick);
+                continue;
+            }
+            if (alreadyExecuted(planId)) {
                 // The same plan was already executed: a repeated delivery must not
                 // repeat the operation in the world. The engine is told that the
                 // plan is known, so it does not plan it again.
-                transport.acknowledgePlan(PlanAck.newBuilder()
-                        .setPlanId(plan.getPlanId())
+                PlanAck known = PlanAck.newBuilder()
+                        .setPlanId(planId)
                         .setDedupKey(plan.getDedupKey())
                         .setApplied(false)
                         .setEngineTick(plan.getIssuedTick())
                         .setReason("the plan was already executed")
-                        .build());
+                        .build();
+                journal.queue(known);
+                sendReceipt(known, serverTick);
                 continue;
             }
             PlanAck ack;
@@ -165,29 +199,26 @@ public final class KingdomEngineBridge {
                 ack = executor.execute(plan, serverTick);
             } catch (RuntimeException error) {
                 ack = PlanAck.newBuilder()
-                        .setPlanId(plan.getPlanId())
+                        .setPlanId(planId)
                         .setDedupKey(plan.getDedupKey())
                         .setApplied(false)
                         .setReason("execution failed: " + error)
                         .build();
             }
-            if (deliveries != null && deliveries.byPlan(plan.getPlanId()) != null) {
+            if (deliveries != null && deliveries.byPlan(planId) != null) {
                 // The goods are on their way: the engine is told about the
                 // delivery when the carrier really hands the goods over.
                 status.countPendingDelivery();
                 continue;
             }
             if (ack.getApplied()) {
-                rememberPlan(plan.getPlanId());
+                rememberPlan(planId);
                 status.countApplied();
             } else {
                 status.countRejected();
             }
-            transport.acknowledgePlan(ack).whenComplete((result, error) -> {
-                if (error != null) {
-                    status.recordFailure("acknowledge failed: " + error, serverTick);
-                }
-            });
+            journal.queue(ack);
+            sendReceipt(ack, serverTick);
         }
     }
 
@@ -196,7 +227,7 @@ public final class KingdomEngineBridge {
      *
      * <p>The engine plans a delivery as one step, but the goods travel with the carrier: the
      * plan is confirmed only when the goods lie in the destination. A delivery that waits too
-     * long is given up and reported to the engine as a refusal.</p>
+     * long is given up and reported as a refusal.</p>
      */
     private void confirmDeliveries(long serverTick) {
         if (deliveries == null || operations == null) {
@@ -204,8 +235,7 @@ public final class KingdomEngineBridge {
         }
         for (KingdomEngineDeliveryJournal.Delivery delivery : deliveries.all()) {
             int expected = delivery.expected();
-            int arrived = operations.deliveredAmount(delivery.toStorage(), delivery.resources(),
-                    delivery.baseline());
+            int arrived = operations.deliveredAmount(delivery.toStorage(), delivery.resources(), delivery.baseline());
             if (expected > 0 && arrived >= expected) {
                 deliveries.close(delivery.planId());
                 rememberPlan(delivery.planId());
@@ -216,27 +246,55 @@ public final class KingdomEngineBridge {
             if (serverTick - delivery.openedTick() > DELIVERY_TIMEOUT_TICKS) {
                 deliveries.close(delivery.planId());
                 status.countRejected();
-                acknowledge(delivery.planId(), "", false, arrived,
-                        "the carrier did not hand the goods over", serverTick);
+                acknowledge(delivery.planId(), "", false, arrived, "the carrier did not hand the goods over", serverTick);
             }
         }
     }
 
-    /** Sends the answer of the mod to the engine. */
+    /**
+     * Sends the answers of the world to the engine.
+     *
+     * @param planId the plan the answer belongs to
+     * @param dedupKey the key that keeps the plan unique
+     * @param applied true when the world really did the work
+     * @param amount the goods that really moved
+     * @param reason the reason of the answer
+     * @param serverTick the tick of the server
+     */
     private void acknowledge(String planId, String dedupKey, boolean applied, long amount, String reason,
                              long serverTick) {
-        transport.acknowledgePlan(PlanAck.newBuilder()
+        PlanAck ack = PlanAck.newBuilder()
                 .setPlanId(planId)
                 .setDedupKey(dedupKey)
                 .setApplied(applied)
                 .setActualAmount(amount)
                 .setReason(reason)
                 .setEngineTick(serverTick)
-                .build()).whenComplete((result, error) -> {
-                    if (error != null) {
-                        status.recordFailure("acknowledge failed: " + error, serverTick);
-                    }
-                });
+                .build();
+        journal.queue(ack);
+        sendReceipt(ack, serverTick);
+    }
+
+    /**
+     * Sends one receipt to the engine.
+     *
+     * <p>Only one receipt of a plan is on its way at a time. The receipt leaves the durable
+     * journal when the engine confirms it, so a lost receipt is sent again on the next tick
+     * without a new plan.</p>
+     */
+    private void sendReceipt(PlanAck ack, long serverTick) {
+        String id = ack.getPlanId();
+        if (id == null || id.isEmpty() || !acknowledgementsInFlight.add(id)) {
+            return;
+        }
+        transport.acknowledgePlan(ack).whenComplete((result, error) -> {
+            if (error != null) {
+                status.recordFailure("acknowledge failed: " + error, serverTick);
+            } else if (result.getAccepted() || result.getDuplicate()) {
+                confirmed.add(ack);
+            }
+            acknowledgementsInFlight.remove(id);
+        });
     }
 
     /** True when the plan was executed before, also before a restart of the server. */
@@ -244,7 +302,7 @@ public final class KingdomEngineBridge {
         if (planId == null || planId.isEmpty()) {
             return false;
         }
-        if (journal != null && journal.contains(planId)) {
+        if (journal.contains(planId)) {
             return true;
         }
         synchronized (processedPlans) {
@@ -265,9 +323,7 @@ public final class KingdomEngineBridge {
                 iterator.remove();
             }
         }
-        if (journal != null) {
-            journal.remember(planId);
-        }
+        journal.remember(planId);
     }
 
     /** Closes the transport and releases the resources of the engine. */

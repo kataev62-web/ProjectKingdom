@@ -35,6 +35,7 @@ impl KingdomEngine for EngineService {
         let batch = request.into_inner();
         let (observations, game_time, chunks) = kingdom_engine_proto::observation_batch_from_proto(&batch);
         let ack = self.engine.submit_observations(observations, game_time, chunks);
+        self.engine.save().map_err(|e| Status::unavailable(e.to_string()))?;
         Ok(Response::new(pb::ObservationAck {
             accepted: ack.accepted,
             duplicates: ack.duplicates,
@@ -58,6 +59,7 @@ impl KingdomEngine for EngineService {
             .collect();
         self.engine.enqueue_background_work();
         let outcome = self.engine.plan_tick(request.horizon.max(1) as u32, request.include_background, focus);
+        self.engine.save().map_err(|e| Status::unavailable(e.to_string()))?;
         Ok(Response::new(pb::PlanBatch {
             engine_tick: outcome.engine_tick,
             plans: outcome
@@ -102,6 +104,7 @@ impl KingdomEngine for EngineService {
     ) -> Result<Response<pb::PlanAckResult>, Status> {
         let ack = kingdom_engine_proto::ack_from_proto(&request.into_inner());
         let result = self.engine.acknowledge_plan(ack);
+        self.engine.save().map_err(|e| Status::unavailable(e.to_string()))?;
         Ok(Response::new(pb::PlanAckResult {
             accepted: result.accepted,
             dedup_key: String::new(),
@@ -160,6 +163,10 @@ impl KingdomEngine for EngineService {
                     None => None,
                 };
                 if let Some(outbound) = outbound {
+                    if let Err(error) = engine.save() {
+                        let _ = tx.send(Err(Status::unavailable(error.to_string()))).await;
+                        break;
+                    }
                     if tx.send(Ok(outbound)).await.is_err() {
                         break;
                     }

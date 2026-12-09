@@ -99,7 +99,7 @@ async fn serve(engine: Arc<Engine>, config: Config, listen: Option<String>) -> a
     let service = EngineService::new(Arc::clone(&engine));
     let server = tonic::transport::Server::builder()
         .add_service(KingdomEngineServer::new(service))
-        .serve(address);
+        .serve_with_shutdown(address, shutdown_signal());
 
     // Periodic autosave of the state.
     let autosave = {
@@ -116,9 +116,25 @@ async fn serve(engine: Arc<Engine>, config: Config, listen: Option<String>) -> a
         })
     };
 
-    server.await?;
+    let result = server.await;
     autosave.abort();
+    engine.save()?;
+    result?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = term.recv() => {},
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn simulate(engine: Arc<Engine>, ticks: u64, verbose: bool) -> anyhow::Result<()> {

@@ -1,6 +1,10 @@
 package ru.projectkingdom.engine;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import ru.projectkingdom.engine.proto.PlanAck;
 import java.util.Set;
 
 import net.minecraft.nbt.CompoundTag;
@@ -25,6 +29,27 @@ public final class KingdomEnginePlanJournal extends SavedData {
     private static final int LIMIT = 4096;
 
     private final Set<String> processed = new LinkedHashSet<>();
+
+    private final Map<String, PlanAck> pending = new LinkedHashMap<>();
+
+    public synchronized void queue(PlanAck ack) {
+        pending.put(ack.getPlanId(), ack);
+        setDirty();
+    }
+
+    public synchronized PlanAck pending(String id) {
+        return pending.get(id);
+    }
+
+    public synchronized List<PlanAck> pending() {
+        return List.copyOf(pending.values());
+    }
+
+    public synchronized void confirmed(PlanAck ack) {
+        if (pending.remove(ack.getPlanId(), ack)) {
+            setDirty();
+        }
+    }
 
     public static KingdomEnginePlanJournal get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(KingdomEnginePlanJournal::load,
@@ -61,6 +86,15 @@ public final class KingdomEnginePlanJournal extends SavedData {
                 data.processed.add(planId);
             }
         }
+        ListTag receipts = root.getList("PendingReceipts", Tag.TAG_BYTE_ARRAY);
+        for (int i = 0; i < receipts.size(); i++) {
+            try {
+                PlanAck ack = PlanAck.parseFrom(((net.minecraft.nbt.ByteArrayTag) receipts.get(i)).getAsByteArray());
+                data.pending.put(ack.getPlanId(), ack);
+            } catch (com.google.protobuf.InvalidProtocolBufferException error) {
+                throw new IllegalStateException("Invalid Kingdom Engine receipt", error);
+            }
+        }
         return data;
     }
 
@@ -71,6 +105,9 @@ public final class KingdomEnginePlanJournal extends SavedData {
             list.add(StringTag.valueOf(planId));
         }
         root.put("Plans", list);
+        ListTag receipts = new ListTag();
+        pending.values().forEach(ack -> receipts.add(new net.minecraft.nbt.ByteArrayTag(ack.toByteArray())));
+        root.put("PendingReceipts", receipts);
         return root;
     }
 }
