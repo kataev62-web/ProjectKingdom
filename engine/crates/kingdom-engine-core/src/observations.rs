@@ -126,6 +126,12 @@ pub struct SettlementObservation {
     pub plot_capacity: u32,
     pub founder_id: Option<String>,
     pub mayor_id: Option<String>,
+    #[serde(default)]
+    pub state_name: Option<String>,
+    #[serde(default)]
+    pub state_tax_per_mille: u32,
+    #[serde(default)]
+    pub state_relations: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

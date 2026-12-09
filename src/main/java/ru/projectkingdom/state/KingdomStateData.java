@@ -43,7 +43,7 @@ public final class KingdomStateData extends SavedData {
     }
 
     /** Отношения между государствами. */
-    public enum Relation { NEUTRAL, TRADE, ALLY, VASSAL, WAR }
+    public enum Relation { NEUTRAL, TRADE, ALLY, VASSAL, WAR, ARMISTICE }
 
     /** Предмет обязательства. */
     public enum ObligationKind {
@@ -53,7 +53,7 @@ public final class KingdomStateData extends SavedData {
         DEBT("Задолженность"),
         WAR_CONTRIBUTION("Военный сбор"),
         CONSTRUCTION_FUNDING("Финансирование стройки"),
-        WAGES("Зарплаты чиновников");
+        WAGES("Зарплаты чиновников"), REPARATIONS("Репарации");
         private final String title;
         ObligationKind(String title) { this.title = title; }
         public String title() { return title; }

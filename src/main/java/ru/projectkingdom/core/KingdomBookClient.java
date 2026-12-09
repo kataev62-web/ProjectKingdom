@@ -27,6 +27,7 @@ public final class KingdomBookClient {
         event.enqueueWork(() -> NpcSpeechClientBridge.install(NpcVoiceClient::acceptSpeech));
         event.enqueueWork(NpcVoiceKeyHandler::warmUp);
         event.enqueueWork(() -> MenuScreens.register(KingdomBookRegistry.PLAYER_BOOK_MENU.get(), KingdomBookScreen::new));
+        event.enqueueWork(() -> MenuScreens.register(KingdomBookRegistry.STATE_MENU.get(), ru.projectkingdom.state.KingdomStateScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomEconomyRegistry.PURSE_MENU.get(), MoneyPurseScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomEnterpriseRegistry.CORE_MENU.get(), EnterpriseCoreScreen::new));
         event.enqueueWork(() -> MenuScreens.register(KingdomAdministrationRegistry.CORE_MENU.get(), AdministrativeCoreScreen::new));

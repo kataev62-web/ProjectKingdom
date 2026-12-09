@@ -188,6 +188,10 @@ message SettlementObservation {
   int32 plot_capacity = 8;
   string founder_id = 9;
   string mayor_id = 10;
+  // Only sent by the authoritative capital of a Kingdom state.
+  string state_name = 11;
+  int32 state_tax_per_mille = 12;
+  map<string, string> state_relations = 13;
 }
 
 message ConstructionObservation {

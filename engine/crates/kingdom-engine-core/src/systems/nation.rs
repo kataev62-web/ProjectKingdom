@@ -64,6 +64,9 @@ pub fn treasury_account(nation: &NationId) -> String {
 /// Treasury of a state: the ledger account when it is known, otherwise the
 /// amount the world reported.
 fn treasury_of(state: &EngineState, nation: &NationState) -> Money {
+    if nation.world_authority {
+        return nation.capital.as_ref().map(|id| state.ledger.balance_of(&format!("settlement:{}:treasury", id.as_str()))).unwrap_or(Money::ZERO);
+    }
     let account = treasury_account(&nation.id);
     if state.ledger.balances.contains_key(&account) {
         state.ledger.balance_of(&account)
@@ -115,6 +118,7 @@ fn drift_diplomacy(state: &mut EngineState, ctx: &StepContext) -> Vec<EngineEven
     let mut events = Vec::new();
     for nation_id in nation_ids {
         let Some(nation) = state.nations.get(&nation_id) else { continue };
+        if nation.world_authority { continue; }
         let other_ids: Vec<NationId> = nation.diplomacy.keys().cloned().collect();
         for other_id in other_ids {
             let Some(nation) = state.nations.get_mut(&nation_id) else { break };
@@ -133,7 +137,7 @@ fn drift_diplomacy(state: &mut EngineState, ctx: &StepContext) -> Vec<EngineEven
                         relation.since_tick = ctx.tick;
                     }
                 }
-                RelationKind::Neutral => {
+                RelationKind::Neutral | RelationKind::Armistice | RelationKind::Vassal => {
                     relation.trust = towards_zero(relation.trust);
                 }
             }
@@ -177,6 +181,12 @@ fn recalculate_taxes(state: &mut EngineState, ctx: &StepContext) -> Vec<EngineEv
     let mut events = Vec::new();
     for nation_id in nation_ids {
         let Some(nation) = state.nations.get(&nation_id) else { continue };
+        if nation.world_authority {
+            let rate = nation.tax_rate;
+            let settlements = settlements_of(state, nation);
+            for id in settlements { if let Some(settlement) = state.settlements.get_mut(&id) { settlement.tax_rate = rate; } }
+            continue;
+        }
         let wars = nation
             .diplomacy
             .values()
@@ -293,6 +303,25 @@ mod tests {
         let settlement = state.settlements.get(&SettlementId::external("set-1")).expect("settlement");
         assert_eq!(settlement.tax_rate, nation.tax_rate);
         assert!(events.iter().any(|event| event.kind == "nation_tax"));
+    }
+
+    #[test]
+    fn world_state_treaties_and_rate_are_authoritative() {
+        let mut state = EngineState::default();
+        let mut n = nation("nat-1", &["set-1"]);
+        n.world_authority = true;
+        n.capital = Some(SettlementId::external("set-1"));
+        n.tax_rate = 0.0;
+        n.diplomacy.insert(NationId::external("nat-2"),
+            Relation { kind: RelationKind::Alliance, since_tick: 0, trust: 0.0 });
+        state.nations.insert(NationId::external("nat-1"), n);
+        state.settlements.insert(SettlementId::external("set-1"), settlement("set-1", "nat-1"));
+        let mut ctx = context(1);
+        step(&mut state, &mut ctx);
+        let n = state.nations.get(&NationId::external("nat-1")).unwrap();
+        assert_eq!(n.tax_rate, 0.0);
+        assert_eq!(n.diplomacy.get(&NationId::external("nat-2")).unwrap().kind, RelationKind::Alliance);
+        assert_eq!(state.settlements.get(&SettlementId::external("set-1")).unwrap().tax_rate, 0.0);
     }
 
     #[test]

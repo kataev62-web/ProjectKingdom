@@ -554,7 +554,10 @@ public final class KingdomCivicsData extends SavedData {
     public Nation mirrorNation(UUID id,String name,UUID ruler) {
         if(id==null||name==null||ruler==null)return null;
         Nation existing=nations.get(id);
-        if(existing!=null)return existing;
+        if(existing!=null){
+            if(existing.name().equals(name)&&existing.ruler().equals(ruler))return existing;
+            var updated=new Nation(id,name,ruler,existing.treasury());nations.put(id,updated);setDirty();return updated;
+        }
         Nation nation=new Nation(id,name,ruler,0);
         nations.put(id,nation);
         setDirty();
@@ -563,6 +566,7 @@ public final class KingdomCivicsData extends SavedData {
     public boolean joinNation(UUID mayor,UUID nationId) {
         Town t=townOf(mayor);
         if(t==null||!t.mayor().equals(mayor)||t.nation()!=null||!nations.containsKey(nationId))return false;
+        if(runtimeServer!=null&&ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(nationId)!=null)return false;
         towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),nationId,t.treasury()));setDirty();return true;
     }
     /** Must also acquire the old KingdomTerritories claim before invoking this. */
@@ -687,16 +691,13 @@ public final class KingdomCivicsData extends SavedData {
     /** Transfers funds to the town treasury from a member; wallet debit is performed by the caller. */
     public boolean collectTax(UUID member,long amount) {return depositTown(member,amount);}
     public boolean townPaysNation(UUID mayor,long amount) {
-        Town t=townOf(mayor);
-        if(t==null||!t.mayor().equals(mayor)||t.nation()==null||amount<=0||t.treasury()<amount||runtimeServer==null)return false;
-        Nation n=nations.get(t.nation());if(n==null||n.treasury()>Long.MAX_VALUE-amount)return false;
-        if(!KingdomAdministrationData.get(runtimeServer).withdrawTreasuryReserve(t.id(),amount))return false;
-        towns.put(t.id(),new Town(t.id(),t.name(),t.mayor(),t.nation(),t.treasury()-amount));
-        nations.put(n.id(),new Nation(n.id(),n.name(),n.ruler(),n.treasury()+amount));setDirty();return true;
+        // State tribute must travel as physical coins, never into the legacy virtual account.
+        return false;
     }
     public boolean ally(UUID ruler,UUID otherNation) {
         Nation n=nationOf(ruler),other=nations.get(otherNation);
         if(n==null||other==null||n.id().equals(other.id())||!n.ruler().equals(ruler))return false;
+        if(runtimeServer!=null&&(ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(n.id())!=null||ru.projectkingdom.state.KingdomStateData.get(runtimeServer).stateById(other.id())!=null))return false;
         alliances.computeIfAbsent(n.id(),k->new LinkedHashSet<>()).add(other.id());setDirty();return true;
     }
     public Relation relation(UUID actor,Plot plot) {
@@ -705,7 +706,14 @@ public final class KingdomCivicsData extends SavedData {
         if(town.id().equals(member))return Relation.RESIDENT;
         Town visitor=towns.get(member);
         if(visitor!=null&&town.nation()!=null&&town.nation().equals(visitor.nation()))return Relation.NATION;
-        if(visitor!=null&&town.nation()!=null&&visitor.nation()!=null && alliances.getOrDefault(town.nation(),Set.of()).contains(visitor.nation()))return Relation.ALLY;
+        if(visitor!=null&&town.nation()!=null&&visitor.nation()!=null){
+            if(runtimeServer!=null){
+                var states=ru.projectkingdom.state.KingdomStateData.get(runtimeServer);
+                if(states.stateById(town.nation())!=null&&states.stateById(visitor.nation())!=null)
+                    return states.relationKind(town.nation(),visitor.nation())==ru.projectkingdom.state.KingdomStateData.Relation.ALLY?Relation.ALLY:Relation.OUTSIDER;
+            }
+            if(alliances.getOrDefault(town.nation(),Set.of()).contains(visitor.nation()))return Relation.ALLY;
+        }
         return Relation.OUTSIDER;
     }
     /** Fail closed: never grant build rights on unclaimed land, including NPC architects. */
