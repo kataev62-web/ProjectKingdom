@@ -42,7 +42,9 @@ public final class KingdomSettlementSummary {
         var directory = KingdomSettlementDirectory.get(server);
         var entry = directory.entry(townId);
         UUID settlementId = entry != null ? entry.id() : townId;
-        int residents = members(civics, townId);
+        // The population of a settlement is the census of the Kingdom: the
+        // same number as on the blueprint of MCA and in the town hall.
+        int residents = KingdomSettlementCensus.population(server, townId);
         int plots = plots(civics, townId);
         int buildings = directory.buildingCount(settlementId);
         int borders = directory.reportedBorders(settlementId).size();
@@ -94,18 +96,6 @@ public final class KingdomSettlementSummary {
                 + ", границ " + summary.borderChunks() + " чанков";
         if (summary.merged() > 0) business += ", слито поселений " + summary.merged();
         return text + " | " + business;
-    }
-
-    /** The citizens of a town, counted once. */
-    private static int members(KingdomCivicsData civics, UUID townId) {
-        Set<UUID> seen = new HashSet<>();
-        for (int page = 0; page < 64; page++) {
-            var batch = civics.townMembers(townId, page, 32);
-            if (batch.isEmpty()) break;
-            seen.addAll(batch);
-            if (batch.size() < 32) break;
-        }
-        return seen.size();
     }
 
     /** The plots of a town. */

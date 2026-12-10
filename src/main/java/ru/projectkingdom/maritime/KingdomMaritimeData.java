@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.nio.charset.StandardCharsets;
@@ -35,6 +36,10 @@ public final class KingdomMaritimeData extends SavedData {
     }
     public UUID vesselOwner(UUID vessel) { return vessels.get(vessel); }
     public PortInfo port(String key) { return ports.get(key); }
+    /** All the ports of the world: the key carries the dimension and the position. */
+    public Collection<PortInfo> ports() { return List.copyOf(ports.values()); }
+    /** All the ports of the world with their key: the key carries the position. */
+    public Map<String, PortInfo> portEntries() { return Map.copyOf(ports); }
     public void registerPort(String key, UUID owner, boolean isPublic, UUID enterprise, UUID town, boolean government,
                              int farePerStack, int portFee) {
         if (key == null || key.isBlank() || owner == null) return;

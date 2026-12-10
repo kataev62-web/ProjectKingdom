@@ -79,5 +79,17 @@
   "item.kingdomnpc.clinic": "Лечебница",
   "item.kingdomnpc.temple": "Храм",
   "item.kingdomnpc.military_hospital": "Военный госпиталь",
-  "item.kingdomnpc.bandage": "Бинт"
+  "item.kingdomnpc.bandage": "Бинт",
+  "buildingType.kingdom_town_hall": "Ратуша",
+  "buildingType.kingdom_house": "Жилой дом",
+  "buildingType.kingdom_tavern": "Таверна",
+  "buildingType.kingdom_enterprise": "Предприятие",
+  "buildingType.kingdom_bank": "Банк",
+  "buildingType.kingdom_market": "Рынок",
+  "buildingType.kingdom_warehouse": "Склад",
+  "buildingType.kingdom_port": "Порт",
+  "buildingType.kingdom_plot_free": "Свободный участок",
+  "buildingType.kingdom_plot_leased": "Арендованный участок",
+  "buildingType.kingdom_plot_owned": "Участок горожанина",
+  "buildingType.kingdom_plot_public": "Общественный участок"
 }

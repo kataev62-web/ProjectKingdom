@@ -96,7 +96,52 @@ public final class KingdomAdminOperations {
         root.then(enterprise());
         root.then(market());
         root.then(housing());
+        root.then(settlement());
         root.then(world());
+    }
+
+    // ------------------------------------------------------------- settlement
+
+    /**
+     * The census of the settlements of the Kingdom.
+     *
+     * <p>The population, the capacity and the number of the free beds are the
+     * numbers of the Kingdom: the blueprint of MCA shows the very same
+     * numbers for the same settlement.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> settlement() {
+        var node = Commands.literal("settlement");
+        node.then(Commands.literal("list").executes(ctx -> {
+            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+            var server = ctx.getSource().getServer();
+            var civics = KingdomCivicsData.get(server);
+            for (var town : civics.towns())
+                reply(ctx.getSource(), censusLine(server, town.id()));
+            return 1;
+        }));
+        node.then(Commands.literal("info")
+                .then(Commands.argument("town", StringArgumentType.string())
+                        .executes(ctx -> {
+                            if (!admin(ctx.getSource())) return refuse(ctx.getSource(), "Нет полномочий.");
+                            UUID town = uuid(ctx.getSource(), StringArgumentType.getString(ctx, "town"));
+                            if (town == null) return 0;
+                            reply(ctx.getSource(), censusLine(ctx.getSource().getServer(), town));
+                            return 1;
+                        })));
+        return node;
+    }
+
+    /** One line of the census of a settlement. */
+    private static String censusLine(net.minecraft.server.MinecraftServer server, UUID town) {
+        var census = ru.projectkingdom.settlement.KingdomSettlementCensus.of(server, town);
+        return "Поселение " + (census.name().isEmpty() ? town.toString() : census.name())
+                + " (" + town + ")"
+                + " | жителей " + census.population()
+                + " | жилых мест " + census.capacity()
+                + " | заселено " + census.housed()
+                + " | свободно " + census.freePlaces()
+                + " | коек в таверне " + census.tavernBeds()
+                + ", занято " + census.tavernOccupied();
     }
 
     // ------------------------------------------------------------------ market

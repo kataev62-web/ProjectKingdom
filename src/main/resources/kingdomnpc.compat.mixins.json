@@ -10,12 +10,16 @@
     "TownsteadShiftWorkMixin",
     "KingdomMcaTradeMixin",
     "KingdomMcaWorkplaceMixin",
-    "KingdomMcaGuardMixin"
+    "KingdomMcaGuardMixin",
+    "KingdomMcaVillageMixin",
+    "KingdomMcaInnMixin",
+    "KingdomMcaSpawnQueueMixin"
   ],
   "injectors": {
     "defaultRequire": 1
   },
   "client": [
-    "KingdomMcaScreenMixin"
+    "KingdomMcaScreenMixin",
+    "KingdomMcaBlueprintMixin"
   ]
 }

@@ -5,7 +5,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.npc.Villager;
+import ru.projectkingdom.npc.compat.KingdomMcaUnification;
+import ru.projectkingdom.settlement.KingdomSettlementCensus;
 import ru.projectkingdom.state.KingdomSettlementDirectory;
 
 /**
@@ -13,9 +16,11 @@ import ru.projectkingdom.state.KingdomSettlementDirectory;
  *
  * <p>The village of MCA is not a second settlement: its identity stays an
  * alias of the legal town of the Kingdom, and its data — the number of
- * residents, the number of buildings and the borders — is reported into that
- * one town. The catalogue of the buildings and the rooms of MCA stays the
- * business of MCA, the centre of the town is the town hall of the Kingdom.
+ * residents, the number of buildings and the borders — is the data of that one
+ * town. The direction of the data is one way only: the Kingdom owns the
+ * settlement and MCA draws it. The catalogue of the buildings and the rooms of
+ * MCA stays the business of MCA, the centre of the town is the town hall of
+ * the Kingdom.
  */
 public final class KingdomMcaSettlementBridge {
     private KingdomMcaSettlementBridge() {}
@@ -28,7 +33,16 @@ public final class KingdomMcaSettlementBridge {
         }
     }
 
+    /**
+     * The settlement of a resident of MCA is the settlement of the Kingdom.
+     *
+     * <p>The registry of the settlements receives the real data of the town:
+     * the population of the census, the number of the buildings of the Kingdom
+     * and the chunks of the territory of the town. The data of MCA never
+     * replaces the data of the Kingdom.
+     */
     public static boolean synchronize(MinecraftServer server,Villager npc,KingdomNpcData.Worker worker) {
+        if(server==null||npc==null||worker==null) return false;
         if(!KingdomMcaAdapter.isResident(npc)) return false;
         var civics=KingdomCivicsData.get(server);
         var town=civics.townOf(worker.entityId);
@@ -38,24 +52,43 @@ public final class KingdomMcaSettlementBridge {
             && worker.dimension.equals(e.dimension())).findFirst().orElse(null);
         if(legal==null) return false;
         try {
-            Object residency=npc.getClass().getMethod("getResidency").invoke(npc);
-            Object home=residency.getClass().getMethod("getHomeVillage").invoke(residency);
-            if(!(home instanceof Optional<?> village) || village.isEmpty()) return false;
-            var data=read(village.get(),worker.dimension);
-            boolean linked=directory.linkExternal(legal.id(),KingdomSettlementDirectory.Source.MCA,
-                worker.dimension+":"+data.id());
-            // One settlement: the data of MCA belongs to the legal town.
-            directory.reportPopulation(legal.id(),data.population());
-            directory.reportBuildings(legal.id(),data.buildings());
-            directory.reportBorders(legal.id(),data.chunks());
+            // One settlement, one population: the census of the Kingdom.
+            var census=KingdomSettlementCensus.of(server,town.id());
+            directory.reportPopulation(legal.id(),census.population());
+            directory.reportBuildings(legal.id(),buildings(server,civics,town.id(),worker.dimension));
+            directory.reportBorders(legal.id(),chunks(civics,worker.dimension,town.id()));
             // One settlement, one name and one level: the town hall of the
             // Kingdom is the centre of management, the map and the blueprint of
             // MCA show the very same settlement.
             directory.rename(legal.id(),town.name());
             directory.reportLevel(legal.id(),level(server,town.id(),worker.dimension));
-            renameVillage(village.get(),town.name());
-            return linked;
-        } catch(ReflectiveOperationException | LinkageError unavailable) {return false;}
+            // The village of MCA carries the same name.
+            Object residency=npc.getClass().getMethod("getResidency").invoke(npc);
+            Object home=residency.getClass().getMethod("getHomeVillage").invoke(residency);
+            if(home instanceof Optional<?> village && !village.isEmpty())
+                renameVillage(village.get(),town.name());
+            return true;
+        } catch(ReflectiveOperationException | RuntimeException | LinkageError unavailable) {return false;}
+    }
+
+    /** The buildings of a town of the Kingdom: the town hall, the enterprises and the houses. */
+    static int buildings(MinecraftServer server,KingdomCivicsData civics,UUID town,String dimension){
+        int count=0;
+        for(ServerLevel level:server.getAllLevels()){
+            if(!level.dimension().location().toString().equals(dimension))continue;
+            for(var shape:KingdomMcaUnification.shapes(server,level,civics,town))
+                if(!shape.plot())count++;
+        }
+        return count;
+    }
+
+    /** The chunks of the territory of a town. */
+    static List<String> chunks(KingdomCivicsData civics,String dimension,UUID town){
+        List<String> keys=new ArrayList<>();
+        for(var plot:civics.mapPlots(dimension))
+            if(plot.town()!=null&&plot.town().equals(town))
+                keys.add(dimension+"|"+plot.x()+"|"+plot.z());
+        return List.copyOf(keys);
     }
 
     /** The level of a settlement: it follows the real data of the town. */

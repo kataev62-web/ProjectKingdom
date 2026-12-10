@@ -1247,11 +1247,11 @@ public final class KingdomNpcMod {
         if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
         if (!(event.getTarget() instanceof Villager npc) || !(event.getEntity() instanceof ServerPlayer p)) return;
         var db=KingdomNpcData.get(p.getServer());
-        KingdomNpcData.Worker found=null;
-        for (var w:db.all()) if(w.entityId.equals(npc.getUUID())) {found=w;break;}
-        // Sneak + right-click an ordinary villager to enrol it in Kingdom NPC.
-        // Never overwrite existing contracts and never touch non-vanilla villagers.
-        if (found == null && p.isShiftKeyDown()) {
+        KingdomNpcData.Worker found=db.findByEntity(npc.getUUID());
+        // The villagers of MCA are registered by their appearance, never by the
+        // hand of the player: the opening of an interface never registers a
+        // resident. An ordinary villager is still enrolled on Shift + right click.
+        if (found == null && p.isShiftKeyDown() && !KingdomMcaAdapter.isResident(npc)) {
             if (db.workers.size() >= MAX_NPCS) {
                 p.sendSystemMessage(Component.literal("[Королевство] Достигнут тестовый лимит NPC: " + MAX_NPCS));
                 event.setCancellationResult(InteractionResult.SUCCESS);
@@ -1339,6 +1339,22 @@ public final class KingdomNpcMod {
         if(reason==net.minecraft.world.entity.Entity.RemovalReason.KILLED
                 ||reason==net.minecraft.world.entity.Entity.RemovalReason.DISCARDED)
             KingdomResidentSafety.retire(level,villager);
+    }
+
+    /**
+     * The appearance of a villager of MCA registers him in the Kingdom.
+     *
+     * <p>The identity of the entity is the identity of the resident: a villager
+     * that is loaded again is never a second resident, and a resident that
+     * walks into another chunk is never lost. The storage of the entities of
+     * a chunk reports the villagers of the chunk that were loaded from the
+     * disk, so the residents of an old world are registered as well.
+     */
+    @SubscribeEvent
+    public void kingdomMcaResidentAppeared(net.minecraftforge.event.entity.EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        if (!(event.getEntity() instanceof Villager villager)) return;
+        ru.projectkingdom.npc.compat.KingdomMcaResidents.register(level.getServer(), level, villager);
     }
 
     /**
@@ -1515,6 +1531,13 @@ public final class KingdomNpcMod {
         // One resettlement system: the Kingdom owns the arrivals, the arrivals
         // of MCA at the inns are closed once per server.
         ru.projectkingdom.npc.compat.KingdomMcaImmigration.applyOnce();
+        // One settlement: the Kingdom owns the name, the population, the
+        // capacity and the borders, MCA draws them on its blueprint.
+        ru.projectkingdom.npc.compat.KingdomMcaUnification.tick(server);
+        // The residents of MCA that were loaded with their chunk are
+        // registered once more: a resident is never lost and never twice.
+        if (server.getTickCount() % 200 == 0)
+            ru.projectkingdom.npc.compat.KingdomMcaResidents.sweep(server);
         KingdomResidentAutonomy.tick(server);
         // A resident without a home takes a free place of a house of his
         // settlement, otherwise he asks the tavern of the settlement.
