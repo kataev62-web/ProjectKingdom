@@ -220,13 +220,13 @@ function Resident-Home([int]$id, [string]$uuid) {
     if ($out -notmatch 'жильё: (.+), сумка:') { return $null }
     $part = $matches[1].Trim()
     $hit = [regex]::Match($part, '\(?(-?\d+),\s*(-?\d+),\s*(-?\d+)\)?')
-    $home = @{ text = $part; tavern = $part -like '*койка таверны*'; x = $null; y = $null; z = $null }
+    $place = @{ text = $part; tavern = $part -like '*койка таверны*'; x = $null; y = $null; z = $null }
     if ($hit.Success) {
-        $home.x = [int]$hit.Groups[1].Value
-        $home.y = [int]$hit.Groups[2].Value
-        $home.z = [int]$hit.Groups[3].Value
+        $place.x = [int]$hit.Groups[1].Value
+        $place.y = [int]$hit.Groups[2].Value
+        $place.z = [int]$hit.Groups[3].Value
     }
-    return $home
+    return ,$place
 }
 
 # --- 1. остановка прошлого сервера -------------------------------------------
@@ -328,14 +328,17 @@ $newcomerUuid = $null
 if ($null -ne $townId -and $null -ne $tavernX) {
     $spawnY = if ($null -ne $tavernY) { $tavernY } else { 95 }
     $summon = ''
+    # Один житель: его идентификатор читается у ближайшего к месту появления.
     foreach ($offset in @(@(2, 2), @(3, 3), @(-2, -2), @(0, 3), @(4, 0), @(-3, 1))) {
-        $summon = Rcon ("summon mca:male_villager {0} {1} {2}" -f `
-                ($tavernX + $offset[0]), $spawnY, ($tavernZ + $offset[1]))
+        $spawnX = $tavernX + $offset[0]
+        $spawnZ = $tavernZ + $offset[1]
+        $summon = Rcon ("summon mca:male_villager {0} {1} {2}" -f $spawnX, $spawnY, $spawnZ)
         Write-Report ("[приёмка] новый житель MCA => {0}" -f $summon)
-        if ($summon -match '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})') { break }
+        $nearest = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} as @e[type=mca:male_villager,sort=nearest,limit=1] run data get entity @s UUID" -f `
+                $spawnX, $spawnY, $spawnZ)
+        $uuidHit = [regex]::Match($nearest, 'UUID: ([0-9a-f\-]{36})')
+        if ($uuidHit.Success) { $newcomerUuid = $uuidHit.Groups[1].Value; break }
     }
-    $uuidHit = [regex]::Match($summon, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})')
-    if ($uuidHit.Success) { $newcomerUuid = $uuidHit.Groups[1].Value }
     $registered = $false
     $property = ''
     for ($attempt = 1; $attempt -le 12; $attempt++) {
@@ -409,12 +412,12 @@ foreach ($id in ($residents.Keys | Sort-Object)) {
     $town = Resident-Town $id
     if ($null -eq $town) { continue }
     if ($null -ne $townId -and $town -ne $townId) { continue }
-    $home = Resident-Home $id $residents[$id]
-    if ($null -eq $home) { continue }
-    if ($home.tavern) {
+    $place = Resident-Home $id $residents[$id]
+    if ($null -eq $place) { continue }
+    if ($place.tavern) {
         $hero = $id
         $heroUuid = $residents[$id]
-        Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $id, $home.text)
+        Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $id, $place.text)
         break
     }
 }
