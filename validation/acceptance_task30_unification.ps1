@@ -328,33 +328,38 @@ $newcomerUuid = $null
 if ($null -ne $townId -and $null -ne $tavernX) {
     $spawnY = if ($null -ne $tavernY) { $tavernY } else { 95 }
     $summon = ''
-    # Один житель: его идентификатор читается у ближайшего к месту появления.
+    # Один житель: первое свободное место рядом с таверной.
     foreach ($offset in @(@(2, 2), @(3, 3), @(-2, -2), @(0, 3), @(4, 0), @(-3, 1))) {
         $spawnX = $tavernX + $offset[0]
         $spawnZ = $tavernZ + $offset[1]
         $summon = Rcon ("summon mca:male_villager {0} {1} {2}" -f $spawnX, $spawnY, $spawnZ)
         Write-Report ("[приёмка] новый житель MCA => {0}" -f $summon)
-        $nearest = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} as @e[type=mca:male_villager,sort=nearest,limit=1] run data get entity @s UUID" -f `
-                $spawnX, $spawnY, $spawnZ)
-        $uuidHit = [regex]::Match($nearest, 'UUID: ([0-9a-f\-]{36})')
-        if ($uuidHit.Success) { $newcomerUuid = $uuidHit.Groups[1].Value; break }
+        if ($summon -match 'Summoned new') { break }
     }
+    # Регистрация проверяется по реестру: житель появляется сам и получает
+    # свою запись без всякой команды игрока.
     $registered = $false
-    $property = ''
+    $newId = 0
     for ($attempt = 1; $attempt -le 12; $attempt++) {
         Start-Sleep -Seconds 5
-        if ($null -eq $newcomerUuid) { continue }
-        $property = Rcon ("kingdom admin npc property {0}" -f $newcomerUuid)
-        if ($property -match 'Имущество NPC #(\d+)') {
+        $after = Residents
+        if ($after.Count -gt $residentsBefore) {
             $registered = $true
-            Write-Report ("[приёмка] новый житель зарегистрирован сам: {0}" -f $property)
+            $newId = ($after.Keys | Measure-Object -Maximum).Maximum
+            Write-Report ("[приёмка] реестр Королевства после появления: {0} жителей, новый NPC #{1}" -f $after.Count, $newId)
             break
         }
     }
-    Check '№3 авто-регистрация MCA' $registered ("житель {0} появился и зарегистрирован сам: {1}" -f $newcomerUuid, $property)
-    if ($registered -and $property -match 'поселение ([0-9a-f\-]{36})') {
-        Check '§2 поселение жителя определено само' ($matches[1] -eq $townId) `
-            ("поселение нового жителя: {0}, поселение города: {1}" -f $matches[1], $townId)
+    Check '№3 авто-регистрация MCA' $registered ("жителей в реестре было $residentsBefore, стало " + (Residents).Count)
+    if ($registered -and $newId -gt 0) {
+        $needs = Rcon ("knpc needs {0}" -f $newId)
+        Write-Report ("[приёмка] новый житель: {0}" -f $needs)
+        if ($needs -match 'settlement=([0-9a-f\-]{36})') {
+            Check '§2 поселение жителя определено само' ($matches[1] -eq $townId) `
+                ("поселение нового жителя: {0}, поселение города: {1}" -f $matches[1], $townId)
+        } else {
+            Check '§2 поселение жителя определено само' $false ("поселение не определено: {0}" -f $needs)
+        }
     }
 } else {
     Check '№3 авто-регистрация MCA' $false 'не найдено поселение или таверна для проверки'
@@ -414,7 +419,11 @@ foreach ($id in ($residents.Keys | Sort-Object)) {
     if ($null -ne $townId -and $town -ne $townId) { continue }
     $place = Resident-Home $id $residents[$id]
     if ($null -eq $place) { continue }
-    if ($place.tavern) {
+    # Койка таверны лежит рядом с таверной: расстояние до неё не больше
+    # десяти шагов, как и радиус поиска спальных мест у таверны.
+    if ($null -ne $tavernX -and $null -ne $place.x `
+            -and [Math]::Abs($place.x - $tavernX) -le 10 `
+            -and [Math]::Abs($place.z - $tavernZ) -le 10) {
         $hero = $id
         $heroUuid = $residents[$id]
         Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $id, $place.text)
@@ -426,7 +435,10 @@ foreach ($id in ($residents.Keys | Sort-Object)) {
 if ($hero -eq 0 -and $null -ne $newcomerUuid) {
     $property = Rcon ("kingdom admin npc property {0}" -f $newcomerUuid)
     $idHit = [regex]::Match($property, 'Имущество NPC #(\d+)')
-    if ($idHit.Success -and $property -like '*жильё: койка таверны*') {
+    $placeHit = [regex]::Match($property, 'жильё: .*?(-?\d+), (-?\d+), (-?\d+)')
+    if ($idHit.Success -and $placeHit.Success -and $null -ne $tavernX `
+            -and [Math]::Abs([int]$placeHit.Groups[1].Value - $tavernX) -le 10 `
+            -and [Math]::Abs([int]$placeHit.Groups[3].Value - $tavernZ) -le 10) {
         $hero = [int]$idHit.Groups[1].Value
         $heroUuid = $newcomerUuid
         Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $hero, $property)

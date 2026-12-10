@@ -71,7 +71,7 @@ public final class KingdomMcaUnification {
             Object manager = KingdomMcaReflect.villageManager(level);
             if (manager == null) continue;
             for (Object village : KingdomMcaReflect.villages(manager)) {
-                UUID town = townOf(civics, level, village);
+                UUID town = townOf(server, civics, level, village);
                 if (town == null) continue;
                 apply(server, level, civics, village, town);
             }
@@ -81,12 +81,20 @@ public final class KingdomMcaUnification {
     /**
      * The town of the Kingdom that a village of MCA stands on.
      *
-     * <p>A village of MCA that touches the ground of a town is the alias of
-     * that town: the settlement is one and its data belongs to the Kingdom. A
-     * village of MCA far away from every town is the business of MCA alone.
+     * <p>The residents decide: a village of MCA that holds residents of a town
+     * of the Kingdom is the alias of that town. The territory of MCA is often
+     * smaller than the town itself: the houses of MCA stand here and there,
+     * and the village of MCA is nevertheless the same settlement.
+     *
+     * <p>A village of MCA that touches the ground of a town is its alias as
+     * well. A village of MCA far away from every town is the business of MCA
+     * alone.
      */
-    public static UUID townOf(KingdomCivicsData civics, ServerLevel level, Object village) {
+    public static UUID townOf(MinecraftServer server, KingdomCivicsData civics,
+                              ServerLevel level, Object village) {
         if (civics == null || level == null || village == null) return null;
+        UUID byResident = townOfResidents(server, village);
+        if (byResident != null) return byResident;
         String dimension = level.dimension().location().toString();
         int[] box = KingdomMcaReflect.box(village);
         UUID found = null;
@@ -104,6 +112,40 @@ public final class KingdomMcaUnification {
         // town: the center of the village decides.
         var center = civics.townAt(level, KingdomMcaReflect.center(village));
         return center == null ? null : center.id();
+    }
+
+    /**
+     * The town of the residents of a village of MCA.
+     *
+     * <p>A resident of the Kingdom carries the identity of his settlement: the
+     * village of MCA that holds him is the alias of that settlement. A village
+     * with residents of two different towns stays the business of MCA.
+     */
+    private static UUID townOfResidents(MinecraftServer server, Object village) {
+        if (server == null) return null;
+        var registry = KingdomNpcData.get(server);
+        Map<UUID, Integer> counts = new java.util.HashMap<>();
+        for (var entry : KingdomMcaReflect.residentHomes(village).entrySet()) {
+            var worker = registry.findByEntity(entry.getKey());
+            if (worker == null || worker.settlement == null || worker.settlement.isEmpty()) continue;
+            UUID town;
+            try {
+                town = UUID.fromString(worker.settlement);
+            } catch (IllegalArgumentException notATown) {
+                continue;
+            }
+            counts.merge(town, 1, Integer::sum);
+        }
+        // The town of the greater part of the residents wins: a passer-by of
+        // another town never turns the village of MCA into a second settlement.
+        UUID found = null;
+        int best = 0;
+        boolean tie = false;
+        for (var entry : counts.entrySet()) {
+            if (entry.getValue() > best) { best = entry.getValue(); found = entry.getKey(); tie = false; }
+            else if (entry.getValue() == best) tie = true;
+        }
+        return tie ? null : found;
     }
 
     /** Writes the data of the town of the Kingdom into the village of MCA. */
