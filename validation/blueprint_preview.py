@@ -100,10 +100,11 @@ def village_of(path):
 
 def bounds(village):
     box = village.get('box') or {}
-    minX, minZ = int(box.get('minX', 0)), int(box.get('minZ', 0))
+    minX, minY = int(box.get('minX', 0)), int(box.get('minY', 0))
+    minZ = int(box.get('minZ', 0))
     maxX, maxY = int(box.get('maxX', 0)), int(box.get('maxY', 0))
     maxZ = int(box.get('maxZ', 0))
-    if maxX < minX or maxZ < minZ:
+    if not box or maxX < minX or maxZ < minZ:
         # MCA не хранит границу в файле: она считается по зданиям поселения.
         minX = minY = minZ = 1 << 30
         maxX = maxY = maxZ = -(1 << 30)
@@ -128,7 +129,7 @@ def render(villages_path, jar, out_path, kingdom=None, plots=None):
 
     minX, minY, minZ, maxX, maxY, maxZ = bounds(village)
     centerX, centerZ = (minX + maxX) // 2, (minZ + maxZ) // 2
-    count = max(maxX - minX + 1, maxY - minZ + 1, maxZ - minZ + 1)
+    count = max(maxX - minX + 1, maxZ - minZ + 1)
 
     width, height = 1180, 940
     image = Image.new('RGB', (width, height), BG)
@@ -146,7 +147,7 @@ def render(villages_path, jar, out_path, kingdom=None, plots=None):
     # --- карта: та же математика, что у MCA -----------------------------------
     map_size = 300
     origin_x, origin_y = 26, 92
-    scale = min(map_size / (count + 3) * 2.0, 4.0)
+    scale = min(map_size * 0.92 / max(1, count), 4.0)
     draw.rectangle([origin_x, origin_y, origin_x + map_size, origin_y + map_size],
                    outline=(70, 64, 58), width=2)
 
@@ -170,7 +171,7 @@ def render(villages_path, jar, out_path, kingdom=None, plots=None):
         used[kind] = used.get(kind, 0) + 1
 
     draw.text((origin_x, origin_y + map_size + 12),
-              'Граница поселения — рамка вокруг участков города', fill=MUTED, font=small)
+              'Граница поселения', fill=MUTED, font=small)
 
     # --- сводка чертежа MCA ----------------------------------------------------
     panel_x = origin_x + map_size + 40
