@@ -229,6 +229,29 @@ function Resident-Home([int]$id, [string]$uuid) {
     return ,$place
 }
 
+# --- блоки мира -------------------------------------------------------------
+
+# Ответ сервера на условие `execute if` не доходит до RCON, поэтому проверка
+# блока идёт через таблицу счёта: метка равна 1, условие ставит ей 0.
+function Block-Is([int]$x, [int]$y, [int]$z, [string]$block) {
+    Rcon 'scoreboard objectives add task30probe dummy' | Out-Null
+    Rcon 'scoreboard players set #probe task30probe 1' | Out-Null
+    Rcon ("execute if block {0} {1} {2} {3} run scoreboard players set #probe task30probe 0" -f `
+            $x, $y, $z, $block) | Out-Null
+    $out = Rcon 'scoreboard players get #probe task30probe'
+    return ($out -match 'has 0')
+}
+
+# Пустой ли блок в мире.
+function Block-Air([int]$x, [int]$y, [int]$z) {
+    return (Block-Is $x $y $z 'minecraft:air')
+}
+
+# Твёрдый ли блок в мире.
+function Block-Solid([int]$x, [int]$y, [int]$z) {
+    return (-not (Block-Is $x $y $z 'minecraft:air'))
+}
+
 # --- 1. остановка прошлого сервера -------------------------------------------
 
 Stop-PortOwner 25575 'останавливаю прошлый тестовый сервер'
@@ -322,7 +345,119 @@ $mcaVillagersBefore = Villager-Count
 Write-Report "[приёмка] жителей MCA в мире до приёмки: $mcaVillagersBefore"
 Write-Report "[приёмка] жителей в реестре Королевства до приёмки: $residentsBefore"
 
-# --- 7. №3: появление нового NPC регистрируется само -------------------------
+# --- 7. №6: переселение жителя в дом освобождает место в таверне -------------
+#
+# Сценарий идёт до появления нового жителя MCA: единственным претендентом
+# на свободное место в доме поселения остаётся житель таверны, поэтому
+# проверка однозначна.
+
+$hero = 0
+$heroUuid = $null
+$residents = Residents
+foreach ($id in ($residents.Keys | Sort-Object)) {
+    $town = Resident-Town $id
+    if ($null -eq $town) { continue }
+    if ($null -ne $townId -and $town -ne $townId) { continue }
+    $place = Resident-Home $id $residents[$id]
+    if ($null -eq $place) { continue }
+    # Койка таверны лежит рядом с таверной: расстояние до неё не больше
+    # десяти шагов, как и радиус поиска спальных мест у таверны.
+    if ($null -ne $tavernX -and $null -ne $place.x `
+            -and [Math]::Abs($place.x - $tavernX) -le 10 `
+            -and [Math]::Abs($place.z - $tavernZ) -le 10) {
+        $hero = $id
+        $heroUuid = $residents[$id]
+        Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $id, $place.text)
+        break
+    }
+}
+if ($hero -gt 0 -and $null -ne $townId -and $null -ne $tavernX) {
+    # Койка таверны освобождается: житель остаётся без жилья.
+    Rcon ("forceload add {0} {1}" -f $tavernX, $tavernZ) | Out-Null
+    Start-Sleep -Seconds 10
+    $before = Census | Where-Object { $_.town -eq $townId } | Select-Object -First 1
+    Write-Report ("[приёмка] до: жителей {0}, мест {1}, заселено {2}, свободно {3}, коек в таверне {4}, занято {5}" -f `
+            $before.population, $before.capacity, $before.housed, $before.free, $before.tavernBeds, $before.tavernOccupied)
+    $cleared = Rcon ("kingdom admin npc home {0} clear" -f $hero)
+    Write-Report ("[приёмка] освобождаю койку таверны => {0}" -f $cleared)
+
+    # Житель без дома поселяется в таверне: койка таверны — временное жильё.
+    $bunkHome = $null
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        Start-Sleep -Seconds 5
+        $bunkHome = Resident-Home $hero $heroUuid
+        if ($null -ne $bunkHome -and $bunkHome.tavern) { break }
+    }
+    Write-Report ("[приёмка] жильё жителя после освобождения: {0}" -f `
+            $(if ($null -ne $bunkHome) { $bunkHome.text } else { 'нет' }))
+
+    # Дом поселения: настоящая кровать на настоящей земле, рядом с таверной,
+    # но не в её радиусе и не рядом с её койкой.
+    $houseX = $null; $houseY = $null; $houseZ = $null
+    foreach ($candidate in @(@(4, -17), @(0, -17), @(-4, -17), @(8, -16), @(10, -14), @(-8, -15))) {
+        $x = $tavernX + $candidate[0]
+        $z = $tavernZ + $candidate[1]
+        if ([Math]::Abs($x - $tavernX) -le 10 -and [Math]::Abs($z - $tavernZ) -le 10) { continue }
+        if ($null -ne $bunkHome -and $null -ne $bunkHome.x `
+                -and [Math]::Abs($x - $bunkHome.x) -le 5 -and [Math]::Abs($z - $bunkHome.z) -le 5) { continue }
+        for ($y = 96; $y -ge 92; $y--) {
+            if (-not (Block-Air $x $y $z)) { continue }
+            if (Block-Air $x ($y - 1) $z) { continue }
+            $houseX = $x; $houseY = $y; $houseZ = $z
+            break
+        }
+        if ($null -ne $houseX) { break }
+    }
+    Write-Report ("[приёмка] место дома: {0}, {1}, {2}" -f $houseX, $houseY, $houseZ)
+
+    $bedType = $null
+    if ($null -ne $houseX) {
+        foreach ($type in @('minecraft:red_bed', 'tfc:thatch_bed')) {
+            Rcon ("setblock {0} {1} {2} {3}[part=head,facing=north]" -f $houseX, $houseY, $houseZ, $type) | Out-Null
+            Rcon ("setblock {0} {1} {2} {3}[part=foot,facing=north]" -f $houseX, $houseY, ($houseZ + 1), $type) | Out-Null
+            if (Block-Is $houseX $houseY $houseZ $type) { $bedType = $type; break }
+        }
+    }
+    Write-Report ("[приёмка] кровать дома: {0}" -f $bedType)
+
+    $ownerUuid = $Owner
+    $ownerHit = [regex]::Match($enterprises, 'Таверна[^|]*\| владелец ([0-9a-f\-]{36})')
+    if ($ownerHit.Success) { $ownerUuid = $ownerHit.Groups[1].Value }
+    if ($null -ne $houseX -and $null -ne $bedType) {
+        $found = Rcon ("kingdom admin housing found {0} {1} {2} {3} {4} 1 0 1" -f `
+                $houseX, $houseY, $houseZ, $ownerUuid, $townId)
+        Write-Report ("[приёмка] дом поселения => {0}" -f $found)
+    }
+
+    # Житель таверны переезжает в дом: койка таверны освобождается.
+    $after = $null
+    for ($attempt = 1; $attempt -le 24; $attempt++) {
+        Start-Sleep -Seconds 5
+        $probe = Census | Where-Object { $_.town -eq $townId } | Select-Object -First 1
+        if ($null -ne $probe -and $probe.tavernOccupied -lt $before.tavernOccupied) { $after = $probe; break }
+    }
+    if ($null -ne $after) {
+        Write-Report ("[приёмка] после: жителей {0}, мест {1}, заселено {2}, свободно {3}, коек в таверне {4}, занято {5}" -f `
+                $after.population, $after.capacity, $after.housed, $after.free, $after.tavernBeds, $after.tavernOccupied)
+    }
+    $movedHome = Resident-Home $hero $heroUuid
+    $movedText = if ($null -ne $movedHome) { $movedHome.text } else { 'нет' }
+    Write-Report ("[приёмка] жильё жителя после переселения: {0}" -f $movedText)
+    $occupiedAfter = if ($null -ne $after) { $after.tavernOccupied } else { -1 }
+    Check '№6 место в таверне освобождается' `
+        ($null -ne $after -and $after.tavernOccupied -lt $before.tavernOccupied) `
+        ("занятых коек в таверне было {0}, стало {1}" -f $before.tavernOccupied, $occupiedAfter)
+    Check '§3 житель поселяется в дом' ($null -ne $movedHome -and -not $movedHome.tavern) `
+        ("жильё жителя после переселения: {0}" -f $movedText)
+    Check '§3 переселение не меняет население' `
+        ($null -ne $after -and $after.population -eq $before.population) `
+        ("жителей было {0}, стало {1}" -f $before.population, `
+                $(if ($null -ne $after) { $after.population } else { -1 }))
+} else {
+    Check '№6 место в таверне освобождается' $false 'не найден житель, живущий в таверне'
+}
+
+# --- 8. №3: появление нового NPC регистрируется само -------------------------
 
 $newcomerUuid = $null
 if ($null -ne $townId -and $null -ne $tavernX) {
@@ -365,7 +500,7 @@ if ($null -ne $townId -and $null -ne $tavernX) {
     Check '№3 авто-регистрация MCA' $false 'не найдено поселение или таверна для проверки'
 }
 
-# --- 8. живой прогон: трое игровых суток -------------------------------------
+# --- 9. живой прогон: трое игровых суток -------------------------------------
 
 Write-Report ''
 Write-Report "[приёмка] даю миру пожить $LiveSeconds с"
@@ -406,75 +541,6 @@ if ($null -ne $row) {
 } else {
     Check '№1 вместимость поселения' $false 'перепись поселения недоступна после прогона'
     Check '№2 бесконтрольного спавна нет' $false 'перепись поселения недоступна после прогона'
-}
-
-# --- 9. №6: переселение жителя в дом освобождает место в таверне -------------
-
-$hero = 0
-$heroUuid = $null
-$residents = Residents
-foreach ($id in ($residents.Keys | Sort-Object)) {
-    $town = Resident-Town $id
-    if ($null -eq $town) { continue }
-    if ($null -ne $townId -and $town -ne $townId) { continue }
-    $place = Resident-Home $id $residents[$id]
-    if ($null -eq $place) { continue }
-    # Койка таверны лежит рядом с таверной: расстояние до неё не больше
-    # десяти шагов, как и радиус поиска спальных мест у таверны.
-    if ($null -ne $tavernX -and $null -ne $place.x `
-            -and [Math]::Abs($place.x - $tavernX) -le 10 `
-            -and [Math]::Abs($place.z - $tavernZ) -le 10) {
-        $hero = $id
-        $heroUuid = $residents[$id]
-        Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $id, $place.text)
-        break
-    }
-}
-# Новый житель MCA тоже может получить койку таверны: его номер известен по
-# его идентификатору.
-if ($hero -eq 0 -and $null -ne $newcomerUuid) {
-    $property = Rcon ("kingdom admin npc property {0}" -f $newcomerUuid)
-    $idHit = [regex]::Match($property, 'Имущество NPC #(\d+)')
-    $placeHit = [regex]::Match($property, 'жильё: .*?(-?\d+), (-?\d+), (-?\d+)')
-    if ($idHit.Success -and $placeHit.Success -and $null -ne $tavernX `
-            -and [Math]::Abs([int]$placeHit.Groups[1].Value - $tavernX) -le 10 `
-            -and [Math]::Abs([int]$placeHit.Groups[3].Value - $tavernZ) -le 10) {
-        $hero = [int]$idHit.Groups[1].Value
-        $heroUuid = $newcomerUuid
-        Write-Report ("[приёмка] жилец таверны: NPC #{0}, жильё {1}" -f $hero, $property)
-    }
-}
-if ($hero -gt 0) {
-    $before = Census | Where-Object { $_.town -eq $townId } | Select-Object -First 1
-    Write-Report ("[приёмка] до: жителей {0}, мест {1}, заселено {2}, свободно {3}, коек в таверне {4}, занято {5}" -f `
-        $before.population, $before.capacity, $before.housed, $before.free, $before.tavernBeds, $before.tavernOccupied)
-    # Житель таверны переселяется: место в таверне освобождается, а сам житель
-    # получает место в доме поселения.
-    $cleared = Rcon ("kingdom admin npc home {0} clear" -f $hero)
-    Write-Report ("[приёмка] освобождаю место в таверне => {0}" -f $cleared)
-    Start-Sleep -Seconds 30
-    $after = Census | Where-Object { $_.town -eq $townId } | Select-Object -First 1
-    Write-Report ("[приёмка] после: жителей {0}, мест {1}, заселено {2}, свободно {3}, коек в таверне {4}, занято {5}" -f `
-        $after.population, $after.capacity, $after.housed, $after.free, $after.tavernBeds, $after.tavernOccupied)
-    # Место в таверне должно остаться свободным: житель, который ушёл из
-    # таверны, не занимает койку второй раз.
-    $freeBunks = $after.tavernOccupied
-    for ($attempt = 1; $attempt -le 10; $attempt++) {
-        Start-Sleep -Seconds 3
-        $probe = Census | Where-Object { $_.town -eq $townId } | Select-Object -First 1
-        if ($null -ne $probe -and $probe.tavernOccupied -lt $freeBunks) { $freeBunks = $probe.tavernOccupied }
-        if ($null -ne $probe -and $probe.free -gt $after.free) { $after = $probe }
-    }
-    $movedHome = Resident-Home $hero $heroUuid
-    Write-Report ("[приёмка] жильё жителя после переселения: {0}" -f $movedHome.text)
-    Check '№6 место в таверне освобождается' `
-        ($freeBunks -lt $before.tavernOccupied -or $after.free -gt $before.free) `
-        ("занятых коек в таверне было {0}, стало {1}; свободных мест было {2}, стало {3}" -f `
-                $before.tavernOccupied, $freeBunks, $before.free, $after.free)
-    Check '§3 житель поселяется в дом' ($null -ne $movedHome -and -not $movedHome.tavern) `
-        ("жильё жителя после переселения: {0}" -f $movedHome.text)
-} else {
-    Check '№6 место в таверне освобождается' $false 'не найден житель, живущий в таверне'
 }
 
 # --- 10. №7: выгрузка чанков ------------------------------------------------
