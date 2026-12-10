@@ -26,8 +26,8 @@ final class EconomyResourceTest {
 
     @Test void readableFontIsScopedAndLicensed() throws Exception {
         String font = resource("/assets/kingdomnpc/font/readable.json");
-        assertTrue(font.contains("\"file\": \"dejavu_sans.ttf\""),
-                "the ttf provider resolves the file inside the font directory of the mod");
+        assertTrue(font.contains("\"file\": \"kingdomnpc:dejavu_sans.ttf\""),
+                "the ttf provider resolves the file as <namespace>:font/<path>");
         assertFalse(font.contains("kingdomnpc:font/"),
                 "the font file must not be addressed with the font directory twice");
         assertNotNull(getClass().getResourceAsStream("/assets/kingdomnpc/font/dejavu_sans.ttf"));
