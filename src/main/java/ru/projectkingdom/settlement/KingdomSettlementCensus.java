@@ -102,30 +102,40 @@ public final class KingdomSettlementCensus {
     }
 
     /**
-     * The real capacity of a settlement: its real beds.
+     * The real capacity of a settlement: its real sleeping places.
      *
-     * <p>A bed of the settlement is counted once: a bed of a house of the
+     * <p>A place of a settlement is a real bed: a place of a house of the
      * Kingdom, a bunk of a tavern of the Kingdom, or the bed of a resident
-     * that lives in a house of MCA. The last one is a real bed of the
-     * settlement as well: a resident that lives there occupies a real place,
-     * and the population of a settlement can never be larger than its number
-     * of real beds.
+     * that lives in a house of MCA. The places of the houses and of the
+     * taverns are counted once: a resident that lives there already occupies
+     * one of them.
+     *
+     * <p>The population of a settlement can never be larger than its number
+     * of real places, and the free places are the places that the housing of
+     * the Kingdom can still offer to a new resident.
      */
     public static int capacity(MinecraftServer server, UUID townId) {
         if (server == null || townId == null) return 0;
-        java.util.Set<Long> beds = new java.util.HashSet<>();
-        for (var home : KingdomHousingData.get(server).ofTown(townId.toString()))
+        int places = 0;
+        java.util.Set<Long> kingdomBeds = new java.util.HashSet<>();
+        for (var home : KingdomHousingData.get(server).ofTown(townId.toString())) {
+            places += home.capacity();
             for (var bed : home.beds())
-                beds.add(net.minecraft.core.BlockPos.asLong(bed.getX(), bed.getY(), bed.getZ()));
-        for (var bed : KingdomTavernImmigration.tavernBeds(server, townId))
-            beds.add(net.minecraft.core.BlockPos.asLong(bed.getX(), bed.getY(), bed.getZ()));
-        // The bed of a resident that the Kingdom does not manage itself: the
-        // bed of his house of MCA is a real bed of the settlement.
+                kingdomBeds.add(net.minecraft.core.BlockPos.asLong(bed.getX(), bed.getY(), bed.getZ()));
+        }
+        var tavernBeds = KingdomTavernImmigration.tavernBeds(server, townId);
+        places += tavernBeds.size();
+        for (var bed : tavernBeds)
+            kingdomBeds.add(net.minecraft.core.BlockPos.asLong(bed.getX(), bed.getY(), bed.getZ()));
+        // The resident that lives outside the housing of the Kingdom occupies a
+        // real place of the settlement as well: his own bed.
         for (var worker : KingdomNpcData.get(server).all()) {
             if (worker == null || !worker.hasHome) continue;
             if (!townId.toString().equals(worker.settlement)) continue;
-            beds.add(net.minecraft.core.BlockPos.asLong(worker.homeX, worker.homeY, worker.homeZ));
+            if (kingdomBeds.contains(net.minecraft.core.BlockPos.asLong(
+                    worker.homeX, worker.homeY, worker.homeZ))) continue;
+            places++;
         }
-        return beds.size();
+        return places;
     }
 }

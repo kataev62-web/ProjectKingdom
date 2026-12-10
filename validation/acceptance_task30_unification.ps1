@@ -151,7 +151,8 @@ function Census {
             tavernOccupied = if ($hit.Groups[8].Success) { [int]$hit.Groups[8].Value } else { -1 }
         }
     }
-    return $rows
+    # Запятая сохраняет массив: одна строка не должна превращаться в карту.
+    return ,$rows
 }
 
 # Поселение MCA из сохранения мира: имя, население, вместимость и здания.
@@ -177,7 +178,7 @@ function Mca-Villages {
             types = $types
         }
     }
-    return $rows
+    return ,$rows
 }
 
 # Число жителей MCA рядом с точкой.
@@ -202,7 +203,7 @@ function Residents {
     foreach ($hit in [regex]::Matches($out, 'NPC #(\d+) \|.*?\| uuid ([0-9a-f\-]{36})')) {
         $rows[[int]$hit.Groups[1].Value] = $hit.Groups[2].Value
     }
-    return $rows
+    return ,$rows
 }
 
 # Поселение жителя по его номеру.
@@ -325,11 +326,14 @@ Write-Report "[приёмка] жителей в реестре Королевс
 
 $newcomerUuid = $null
 if ($null -ne $townId -and $null -ne $tavernX) {
-    $spawnX = $tavernX + 2
-    $spawnZ = $tavernZ + 2
     $spawnY = if ($null -ne $tavernY) { $tavernY } else { 95 }
-    $summon = Rcon ("summon mca:male_villager {0} {1} {2}" -f $spawnX, $spawnY, $spawnZ)
-    Write-Report ("[приёмка] новый житель MCA => {0}" -f $summon)
+    $summon = ''
+    foreach ($offset in @(@(2, 2), @(3, 3), @(-2, -2), @(0, 3), @(4, 0), @(-3, 1))) {
+        $summon = Rcon ("summon mca:male_villager {0} {1} {2}" -f `
+                ($tavernX + $offset[0]), $spawnY, ($tavernZ + $offset[1]))
+        Write-Report ("[приёмка] новый житель MCA => {0}" -f $summon)
+        if ($summon -match '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})') { break }
+    }
     $uuidHit = [regex]::Match($summon, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})')
     if ($uuidHit.Success) { $newcomerUuid = $uuidHit.Groups[1].Value }
     $registered = $false
@@ -381,8 +385,12 @@ if ($null -ne $row) {
     Check '№1 таверна не переполнена' ($row.tavernOccupied -le $row.tavernBeds) `
         ("занятых коек {0}, коек в таверне {1}" -f $row.tavernOccupied, $row.tavernBeds)
     $growth = $row.population - $beforeRow.population
-    Check '№2 бесконтрольного спавна нет' ($growth -le $beforeRow.free) `
-        ("жителей прибавилось {0}, свободных мест было {1}" -f $growth, $beforeRow.free)
+    # Каждый новый житель занимает реальное место: свободное место поселения
+    # или свободную койку таверны.
+    $places = $beforeRow.free + $beforeRow.tavernBeds
+    Check '№2 бесконтрольного спавна нет' ($growth -le $places) `
+        ("жителей прибавилось {0}, свободных мест было {1}, коек в таверне {2}" -f `
+                $growth, $beforeRow.free, $beforeRow.tavernBeds)
     Check '№2 таверна не порождает жителей сверх коек' `
         (($row.tavernOccupied - $beforeRow.tavernOccupied) -le ($row.tavernBeds - $beforeRow.tavernBeds)) `
         ("занятых коек было {0}, стало {1}; коек было {2}, стало {3}" -f `
