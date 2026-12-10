@@ -429,10 +429,14 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                     +"  |  чанк "+x+", "+z;
         } else return;
         int y=gridY+gridHeight-17;
-        gui.fill(gridX+2,y,gridX+gridWidth-2,y+15,0xE7292119);
-        gui.fill(gridX+2,y,gridX+4,y+15,0xFFFFD581);
-        gui.drawString(font,font.plainSubstrByWidth(label,gridWidth-13),
-                gridX+7,y+4,0xFFFFE5BB,false);
+        // The name of the settlement is never cut: the line of the summary
+        // grows upwards when the name needs a second line.
+        var lines=wrapText(label,gridWidth-13);
+        int extra=Math.max(0,lines.size()-1)*10;
+        gui.fill(gridX+2,y-extra,gridX+gridWidth-2,y+15,0xE7292119);
+        gui.fill(gridX+2,y-extra,gridX+4,y+15,0xFFFFD581);
+        for(int i=0;i<lines.size();i++)
+            gui.drawString(font,lines.get(i),gridX+7,y+4-extra+i*10,0xFFFFE5BB,false);
     }
 
     /** Right information panel, shared by all map tabs (no separate chest menus). */
@@ -446,16 +450,17 @@ public final class KingdomGraphicAtlasScreen extends Screen {
         gui.fill(x,top+46,x+w,top+47,0xFFA7906D);
 
         int y=top+53;
+        int lines=0;
         if(selectedMarker != null) {
-            shortInfo(gui,selectedMarker.label(),x,y,w,INK);
-            shortInfo(gui,markerTypeName(selectedMarker.kind()),x,y+13,w,MUTED);
-            shortInfo(gui,"X "+selectedMarker.blockX(),x,y+27,w,MUTED);
-            shortInfo(gui,"Z "+selectedMarker.blockZ(),x,y+40,w,MUTED);
+            lines=shortInfo(gui,selectedMarker.label(),x,y,w,INK);
+            lines+=shortInfo(gui,markerTypeName(selectedMarker.kind()),x,y+lines*13,w,MUTED);
+            lines+=shortInfo(gui,"X "+selectedMarker.blockX(),x,y+lines*13,w,MUTED);
+            lines+=shortInfo(gui,"Z "+selectedMarker.blockZ(),x,y+lines*13,w,MUTED);
         } else if(snapshot != null && selectedCol >= 0 && selectedRow >= 0) {
             var tile=snapshot.tile(selectedCol,selectedRow);
-            shortInfo(gui,tile.town().isEmpty()?"Владение не подтверждено":tile.town(),x,y,w,INK);
+            lines=shortInfo(gui,tile.town().isEmpty()?"Владение не подтверждено":tile.town(),x,y,w,INK);
             if(!tile.nation().isEmpty())
-                shortInfo(gui,tile.nation(),x,y+13,w,MUTED);
+                lines+=shortInfo(gui,tile.nation(),x,y+lines*13,w,MUTED);
             String terrain=switch(KingdomAtlasTerrain.Type.values()[tile.terrain()]){
                 case UNKNOWN -> "Не исследовано";
                 case PLAIN -> "Равнина";
@@ -464,20 +469,20 @@ public final class KingdomGraphicAtlasScreen extends Screen {
                 case MOUNTAIN -> "Горы";
                 case ROAD -> "Дорога";
             };
-            shortInfo(gui,terrain,x,y+27,w,MUTED);
+            lines+=shortInfo(gui,terrain,x,y+lines*13,w,MUTED);
             if(tile.enterprises()>0)
-                shortInfo(gui,"Предприятий: "+tile.enterprises(),x,y+40,w,INK);
-            shortInfo(gui,"Статус: "+tile.statusText(),x,y+53,w,INK);
+                lines+=shortInfo(gui,"Предприятий: "+tile.enterprises(),x,y+lines*13,w,INK);
+            lines+=shortInfo(gui,"Статус: "+tile.statusText(),x,y+lines*13,w,INK);
             int chunkX=centerX-(KingdomGraphicAtlasData.COLUMNS/2)+selectedCol*snapshot.scale();
             int chunkZ=centerZ-(KingdomGraphicAtlasData.ROWS/2)+selectedRow*snapshot.scale();
-            shortInfo(gui,"Границы: "+(chunkX<<4)+"…"+((chunkX<<4)+15)+" / "+(chunkZ<<4)+"…"+((chunkZ<<4)+15),x,y+66,w,MUTED);
+            lines+=shortInfo(gui,"Границы: "+(chunkX<<4)+"…"+((chunkX<<4)+15)+" / "+(chunkZ<<4)+"…"+((chunkZ<<4)+15),x,y+lines*13,w,MUTED);
         } else {
-            shortInfo(gui,"Выберите область",x,y,w,MUTED);
-            shortInfo(gui,"или здание",x,y+13,w,MUTED);
+            lines=shortInfo(gui,"Выберите область",x,y,w,MUTED);
+            lines+=shortInfo(gui,"или здание",x,y+lines*13,w,MUTED);
         }
 
         int legendY=Math.min(bottom-46,top+127);
-        if (legendY > y+45) {
+        if (legendY > y+lines*13+8) {
             gui.drawString(font,Component.literal("УСЛОВНЫЕ ЗНАКИ"),x,legendY,INK,false);
             legendItem(gui,x,legendY+12,OWN,"Своя земля",w);
             legendItem(gui,x,legendY+24,0xFFC18D55,"Чужая земля",w);
@@ -485,8 +490,38 @@ public final class KingdomGraphicAtlasScreen extends Screen {
         }
     }
 
-    private void shortInfo(GuiGraphics gui,String value,int x,int y,int maxWidth,int color){
-        gui.drawString(font,font.plainSubstrByWidth(value,Math.max(12,maxWidth)),x,y,color,false);
+    /**
+     * A line of the panel without a cut name.
+     *
+     * <p>A Russian name of a settlement, of a nation or of a building is never
+     * cut: the text is broken into whole words and every line is written in
+     * full. The method returns the number of the drawn lines.
+     */
+    private int shortInfo(GuiGraphics gui,String value,int x,int y,int maxWidth,int color){
+        var lines=wrapText(value,Math.max(12,maxWidth));
+        for(int i=0;i<lines.size();i++)
+            gui.drawString(font,lines.get(i),x,y+i*10,color,false);
+        return lines.size();
+    }
+
+    /** The lines of a text that fit into the width, broken by whole words. */
+    private java.util.List<String> wrapText(String value,int maxWidth){
+        java.util.List<String> lines=new java.util.ArrayList<>();
+        if(value==null||value.isEmpty())return lines;
+        int width=Math.max(12,maxWidth);
+        StringBuilder line=new StringBuilder();
+        for(String word:value.split(" ")){
+            if(line.length()>0&&font.width(line.toString()+" "+word)>width){
+                lines.add(line.toString());line.setLength(0);
+            }
+            if(line.length()>0)line.append(' ');
+            line.append(word);
+        }
+        if(line.length()>0)lines.add(line.toString());
+        for(int i=0;i<lines.size();i++)
+            if(font.width(lines.get(i))>width)
+                lines.set(i,font.plainSubstrByWidth(lines.get(i),width)+"…");
+        return lines;
     }
     private void legendItem(GuiGraphics gui,int x,int y,int color,String name,int w){
         gui.fill(x,y,x+7,y+7,color);

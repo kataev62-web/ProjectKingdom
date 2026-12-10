@@ -16,6 +16,8 @@ import java.util.UUID;
 public final class KingdomNpcData extends SavedData {
     public static final String DATA_NAME = "kingdom_npc_v1";
     public final Map<Integer, Worker> workers = new LinkedHashMap<>();
+    /** The index of the residents by the identity of their entity: one resident, one record. */
+    private final Map<UUID, Worker> byEntity = new LinkedHashMap<>();
     public final Map<UUID, Long> accounts = new LinkedHashMap<>();
     public int nextId = 1;
 
@@ -31,6 +33,10 @@ public final class KingdomNpcData extends SavedData {
             CompoundTag entry = list.getCompound(i);
             Worker worker = Worker.load(entry);
             data.workers.put(worker.id, worker);
+            // The index of the residents is rebuilt from the save: a record
+            // without an identity never becomes a resident of the kingdom.
+            if (worker.entityId != null && !worker.entityId.equals(new UUID(0L, 0L)))
+                data.byEntity.put(worker.entityId, worker);
         }
         ListTag accounts = root.getList("Accounts", Tag.TAG_COMPOUND);
         for (int i = 0; i < accounts.size(); i++) {
@@ -59,8 +65,40 @@ public final class KingdomNpcData extends SavedData {
     public Worker add(UUID entityId, String name, String dimension, long gameDay) {
         Worker worker = new Worker(nextId++, entityId, name, dimension, gameDay);
         workers.put(worker.id, worker);
+        if (entityId != null) byEntity.put(entityId, worker);
         setDirty();
         return worker;
+    }
+
+    /**
+     * The record of a resident by the identity of his entity.
+     *
+     * <p>The identity of the entity is the identity of the resident: a villager
+     * of MCA that is loaded again is never a second resident.
+     */
+    public Worker findByEntity(UUID entityId) {
+        if (entityId == null) return null;
+        var indexed = byEntity.get(entityId);
+        if (indexed != null) return indexed;
+        for (var worker : workers.values())
+            if (entityId.equals(worker.entityId)) {
+                byEntity.put(entityId, worker);
+                return worker;
+            }
+        return null;
+    }
+
+    /**
+     * Registers the resident once.
+     *
+     * <p>The record of an already known resident is returned unchanged: the
+     * contracts, the home and the profession of a resident are never reset by
+     * the mere fact that his chunk was loaded again.
+     */
+    public Worker ensureWorker(UUID entityId, String name, String dimension, long gameDay) {
+        var existing = findByEntity(entityId);
+        if (existing != null) return existing;
+        return add(entityId, name, dimension, gameDay);
     }
 
     /** A confirmed entity death removes its ACTIVE worker record. Chunk unloads never call this. */
@@ -69,7 +107,9 @@ public final class KingdomNpcData extends SavedData {
         for(var entry:workers.entrySet()){
             if(!entityId.equals(entry.getValue().entityId))continue;
             Worker dead=entry.getValue();
-            workers.remove(entry.getKey());setDirty();return dead;
+            workers.remove(entry.getKey());
+            byEntity.remove(entityId);
+            setDirty();return dead;
         }
         return null;
     }

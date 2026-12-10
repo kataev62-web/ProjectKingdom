@@ -26,5 +26,17 @@
   "item.kingdomnpc.clinic": "Clinic",
   "item.kingdomnpc.temple": "Temple",
   "item.kingdomnpc.military_hospital": "Military Hospital",
-  "item.kingdomnpc.bandage": "Bandage"
+  "item.kingdomnpc.bandage": "Bandage",
+  "buildingType.kingdom_town_hall": "Town Hall",
+  "buildingType.kingdom_house": "House",
+  "buildingType.kingdom_tavern": "Tavern",
+  "buildingType.kingdom_enterprise": "Enterprise",
+  "buildingType.kingdom_bank": "Bank",
+  "buildingType.kingdom_market": "Market",
+  "buildingType.kingdom_warehouse": "Warehouse",
+  "buildingType.kingdom_port": "Port",
+  "buildingType.kingdom_plot_free": "Free plot",
+  "buildingType.kingdom_plot_leased": "Leased plot",
+  "buildingType.kingdom_plot_owned": "Plot of a citizen",
+  "buildingType.kingdom_plot_public": "Public plot"
 }

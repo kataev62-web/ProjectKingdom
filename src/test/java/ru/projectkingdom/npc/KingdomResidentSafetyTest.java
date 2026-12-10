@@ -58,7 +58,9 @@ final class KingdomResidentSafetyTest {
         assertTrue(safety.contains("assignLocalCitizen("));
         assertTrue(safety.contains("hasCarriedItems(worker)"));
         assertTrue(source("administration/KingdomAdministrationData.java").contains("removeDeceasedNpcRoles(UUID npcId)"));
-        assertTrue(source("settlement/KingdomTavernImmigration.java").contains("KingdomResidentSafety.countsAsPresent"));
+        assertTrue(source("settlement/KingdomTavernImmigration.java").contains("KingdomSettlementCensus.population"),
+                "перепись поселения считает только присутствующих жителей");
+        assertTrue(source("settlement/KingdomSettlementCensus.java").contains("KingdomResidentSafety.countsAsPresent"));
         assertTrue(mod.contains("Commands.literal(\"residents\")"));
         assertTrue(mod.contains("Commands.literal(\"repair\")"));
     }

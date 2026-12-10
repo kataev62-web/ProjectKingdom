@@ -33,6 +33,105 @@ public final class KingdomTavernImmigration {
     public static final int BED_RADIUS=10;
     public record Capacity(int beds,int residents,int places,int meals,boolean tavernReady,String message) {}
 
+    /** One tavern of a settlement with its level and its real beds. */
+    private record Tavern(ServerLevel level, BlockPos pos, UUID owner, UUID enterprise, UUID town) {}
+
+    /**
+     * The taverns of a settlement.
+     *
+     * <p>A tavern counts only when it is real, bound, active and stands on the
+     * land of its owner inside the settlement.
+     */
+    private static List<Tavern> taverns(MinecraftServer server, UUID town) {
+        List<Tavern> result = new ArrayList<>();
+        if (server == null || town == null) return result;
+        var firms = KingdomEnterpriseData.get(server);
+        var civics = KingdomCivicsData.get(server);
+        for (var firm : firms.all()) {
+            if (firms.kind(firm.id()) != EnterpriseKind.TAVERN) continue;
+            var binding = firms.core(firm.id());
+            if (binding == null || !binding.active()) continue;
+            ServerLevel level = null;
+            for (ServerLevel candidate : server.getAllLevels())
+                if (candidate.dimension().location().toString().equals(binding.dimension())) {
+                    level = candidate; break;
+                }
+            if (level == null) continue;
+            BlockPos tavern = BlockPos.of(binding.packedPos());
+            if (!level.hasChunkAt(tavern)) continue;
+            var record = civics.townAt(level, tavern);
+            if (record == null || !town.equals(record.id())) continue;
+            if (!firm.owner().equals(civics.plotOwner(binding.dimension(),
+                    tavern.getX() >> 4, tavern.getZ() >> 4))) continue;
+            result.add(new Tavern(level, tavern, firm.owner(), firm.id(), town));
+        }
+        return result;
+    }
+
+    /**
+     * The beds of a tavern that are free for the residents of the settlement.
+     *
+     * <p>The bed of a house that the Kingdom already counts is never counted a
+     * second time: one bed belongs to one resident.
+     */
+    private static List<BlockPos> availableBeds(MinecraftServer server, Tavern tavern) {
+        List<BlockPos> result = new ArrayList<>();
+        var homes = ru.projectkingdom.housing.KingdomHousingData.get(server).ofTown(tavern.town().toString());
+        for (BlockPos bed : sleepingPlaces(tavern.level(), tavern.pos(), tavern.owner())) {
+            boolean counted = false;
+            for (var home : homes)
+                if (home.beds().contains(bed)) { counted = true; break; }
+            if (!counted) result.add(bed);
+        }
+        return result;
+    }
+
+    /** The number of the residents that live in the beds of a tavern. */
+    private static int occupants(MinecraftServer server, List<BlockPos> beds) {
+        var registry = KingdomNpcData.get(server);
+        int count = 0;
+        for (BlockPos bed : beds)
+            for (var worker : registry.all())
+                if (worker.hasHome && worker.homeX == bed.getX()
+                        && worker.homeY == bed.getY() && worker.homeZ == bed.getZ()) { count++; break; }
+        return count;
+    }
+
+    /**
+     * The real beds of the taverns of a settlement.
+     *
+     * <p>Every bunk belongs to one resident: a bed of a house of the Kingdom
+     * is never counted a second time as a bunk of a tavern.
+     */
+    public static List<BlockPos> tavernBeds(MinecraftServer server, UUID town) {
+        List<BlockPos> result = new ArrayList<>();
+        for (var tavern : taverns(server, town)) result.addAll(availableBeds(server, tavern));
+        return result;
+    }
+
+    /**
+     * The number of the real beds of the taverns of a settlement.
+     *
+     * <p>The capacity of a settlement is a number of real beds: the houses of
+     * the Kingdom and the bunks of its taverns. Nothing is counted twice.
+     */
+    public static int tavernCapacity(MinecraftServer server, UUID town) {
+        return tavernBeds(server, town).size();
+    }
+
+    /**
+     * The number of the residents that live in the bunks of the taverns of a
+     * settlement.
+     *
+     * <p>One bunk belongs to one resident: the number of the occupied bunks is
+     * never larger than the number of the real bunks of the taverns.
+     */
+    public static int tavernOccupants(MinecraftServer server, UUID town) {
+        int total = 0;
+        for (var tavern : taverns(server, town)) total += occupants(server, availableBeds(server, tavern));
+        return total;
+    }
+
     /** Calls may be made from a GUI; never intentionally load any chunk. */
     public static Capacity inspect(MinecraftServer server, UUID enterprise){
         if(server==null||enterprise==null)return new Capacity(0,0,0,0,false,"Нет таверны");
@@ -60,23 +159,23 @@ public final class KingdomTavernImmigration {
         if(town==null||!firm.owner().equals(civics.plotOwner(binding.dimension(),
                 core.getX()>>4,core.getZ()>>4)))
             return new Capacity(0,0,0,0,false,"Таверна должна стоять на земле своего владельца в городе");
-        int beds=countBeds(level,core,firm.owner());
-        int people=countResidents(server,town.id());
-        int places=Math.min(MAX_SETTLEMENT_RESIDENTS,beds);
+        // The capacity of a tavern is the number of its real beds, and the
+        // number of its residents is the number of the residents that live in
+        // these beds. The population of the whole settlement never limits the
+        // tavern: the town hall and the houses hold their own residents.
+        var tavern=new Tavern(level,core,firm.owner(),enterprise,town.id());
+        var beds=availableBeds(server,tavern);
+        int people=occupants(server,beds);
+        int places=beds.size();
         var food=KingdomTavernProvisions.inspect(level,enterprise);
-        return new Capacity(beds,people,places,food.meals(),true,beds==0
+        return new Capacity(places,people,places,food.meals(),true,places==0
                 ?"Для переселенцев нужны кровати под крышей на своей земле"
                 :people>=places?"Все спальные места заняты"
                 :!food.ready()?food.issue():"Есть еда и кровати: ожидаются переселенцы");
     }
 
     public static int countResidents(MinecraftServer server,UUID town){
-        if(server==null||town==null)return 0;
-        int n=0;
-        for(var worker:KingdomNpcData.get(server).all())
-            if(town.toString().equals(worker.settlement)
-                    &&ru.projectkingdom.npc.KingdomResidentSafety.countsAsPresent(server,worker))n++;
-        return n;
+        return ru.projectkingdom.settlement.KingdomSettlementCensus.population(server,town);
     }
 
     /**
@@ -89,30 +188,12 @@ public final class KingdomTavernImmigration {
      */
     public static BlockPos freeTavernBed(MinecraftServer server, UUID town, UUID resident) {
         if (server == null || town == null || resident == null) return null;
-        var companies = KingdomEnterpriseData.get(server);
-        var civics = KingdomCivicsData.get(server);
         var npcDb = KingdomNpcData.get(server);
-        for (var firm : companies.all()) {
-            if (companies.kind(firm.id()) != EnterpriseKind.TAVERN) continue;
-            var binding = companies.core(firm.id());
-            if (binding == null || !binding.active()) continue;
-            ServerLevel level = null;
-            for (ServerLevel candidate : server.getAllLevels())
-                if (candidate.dimension().location().toString().equals(binding.dimension())) {
-                    level = candidate; break;
-                }
-            if (level == null) continue;
-            BlockPos tavern = BlockPos.of(binding.packedPos());
-            if (!level.hasChunkAt(tavern)) continue;
-            var townRecord = civics.townAt(level, tavern);
-            if (townRecord == null || !townRecord.id().equals(town)) continue;
-            if (!firm.owner().equals(civics.plotOwner(binding.dimension(),
-                    tavern.getX() >> 4, tavern.getZ() >> 4))) continue;
-            for (BlockPos bed : sleepingPlaces(level, tavern, firm.owner())) {
+        for (var tavern : taverns(server, town))
+            for (BlockPos bed : availableBeds(server, tavern)) {
                 if (bunkTaken(npcDb, bed, resident)) continue;
                 return bed.immutable();
             }
-        }
         return null;
     }
 
@@ -233,10 +314,6 @@ public final class KingdomTavernImmigration {
         return existing;
     }
 
-    private static int countBeds(ServerLevel level,BlockPos tavern,UUID owner){
-        return sleepingPlaces(level,tavern,owner).size();
-    }
-
     /** Server-only, bounded, no chunk forcing. A nearby player witnesses arrival. */
     public static void tick(MinecraftServer server){
         if(server==null||server.getTickCount()%200!=0)return;
@@ -266,6 +343,9 @@ public final class KingdomTavernImmigration {
             var town=civics.townAt(level,tavern);
             if(town==null||!firm.owner().equals(civics.plotOwner(binding.dimension(),
                     tavern.getX()>>4,tavern.getZ()>>4)))continue;
+            // The capacity of the tavern is the number of its real beds, and
+            // the number of its residents is the number of the residents that
+            // live in these beds: a full tavern never creates a new resident.
             var available=inspect(server,firm.id());
             if(!available.tavernReady()||available.places()<=available.residents()
                     ||available.meals()<KingdomTavernProvisions.MIN_MEALS_TO_ATTRACT)continue;
@@ -273,9 +353,17 @@ public final class KingdomTavernImmigration {
             if(!arrivals.ready(town.id(),tick))continue;
             BlockPos spawn=safeSpawn(level,tavern,town.id());
             if(spawn==null)continue;
-            // Never assign the same physical bunk to multiple NPCs.
+            // One bunk belongs to one resident. The bunk of a pending arrival
+            // is reserved before the resident is created, and the reservation
+            // survives the restart of the server.
+            long reserved=arrivals.reservedBed(town.id());
+            if(reserved!=-1L&&bunkTaken(npcDb,BlockPos.of(reserved),null)){
+                arrivals.releaseBed(town.id());reserved=-1L;
+            }
+            var tavernRecord=new Tavern(level,tavern,firm.owner(),firm.id(),town.id());
             BlockPos home=null;
-            for(BlockPos bed:sleepingPlaces(level,tavern,firm.owner())){
+            for(BlockPos bed:availableBeds(server,tavernRecord)){
+                if(BlockPos.asLong(bed.getX(),bed.getY(),bed.getZ())==reserved)continue;
                 if(bunkTaken(npcDb,bed,null))continue;
                 home=bed;break;
             }
@@ -300,11 +388,13 @@ public final class KingdomTavernImmigration {
             String name=first[nextId%first.length]+" "+family;
             villager.setCustomName(Component.literal(name));
             villager.setCustomNameVisible(true);
-            if(!level.noCollision(villager))continue;
+            if(!level.noCollision(villager)){villager.discard();continue;}
+            // The bunk is reserved before the resident exists.
+            arrivals.reserveBed(town.id(),BlockPos.asLong(home.getX(),home.getY(),home.getZ()));
             // Ensure no NPC entity or citizen record is created on a failed spawn.
-            if(!level.addFreshEntity(villager))continue;
+            if(!level.addFreshEntity(villager)){arrivals.releaseBed(town.id());continue;}
             if(!KingdomTavernProvisions.consume(serving)){
-                villager.discard();continue;
+                villager.discard();arrivals.releaseBed(town.id());continue;
             }
             var created=npcDb.add(villager.getUUID(),name,binding.dimension(),level.getDayTime()/24000L);
             created.settlement=town.id().toString();
@@ -330,9 +420,17 @@ public final class KingdomTavernImmigration {
             civics.joinTown(villager.getUUID(),town.id());
             ru.projectkingdom.npc.KingdomFemaleOutfitSync.notifyChanged(server,created);
             arrivals.record(town.id(),tick);
-            witness.sendSystemMessage(Component.literal("[Kingdom] В таверну «"+firm.name()
-                    +"» прибыл новый житель: "+name+". Население "+(available.residents()+1)
-                    +"/"+available.places()+". В таверне осталось еды: "+(available.meals()-1)+"."));
+            arrivals.releaseBed(town.id());
+            String notice="[Королевство] В таверну «"+firm.name()+"» прибыл новый житель: "
+                    +name+". Жильё "+(available.residents()+1)+"/"+available.places()
+                    +". В таверне осталось еды: "+(available.meals()-1)+".";
+            com.mojang.logging.LogUtils.getLogger().info(notice);
+            // The message of the arrival goes to the owner of the tavern, not
+            // to everybody: the chat of the settlement never floods.
+            ServerPlayer owner=null;
+            for(ServerPlayer player:server.getPlayerList().getPlayers())
+                if(player.getUUID().equals(firm.owner())){owner=player;break;}
+            (owner!=null?owner:witness).sendSystemMessage(Component.literal(notice));
             break; // At most ONE physical NPC per scan across the whole server.
         }
     }
