@@ -65,8 +65,7 @@ public final class KingdomFarmWorker {
         if(seedId.isBlank()||KingdomNpcFarmOwner.workOwner(level,w)==null||!w.hasSource)return false;
         BlockPos pos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(pos)
-            ||!KingdomTerritories.get(level.getServer()).usable(level,pos,KingdomNpcFarmOwner.workOwner(level,w),"raw")
-            )return false;
+            ||!KingdomTerritories.get(level.getServer()).usable(level,pos,KingdomNpcFarmOwner.workOwner(level,w),"raw"))return false;
         Container raw=KingdomContainerAccess.resolve(level,pos);
         if(raw==null)return false;
         if(!storeNear(level,npc,pos)){
@@ -104,8 +103,7 @@ public final class KingdomFarmWorker {
         }
         BlockPos store=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
         if(!level.hasChunkAt(store)||!KingdomTerritories.get(level.getServer())
-                .usable(level,store,KingdomNpcFarmOwner.workOwner(level,w),"raw")
-                )return false;
+                .usable(level,store,KingdomNpcFarmOwner.workOwner(level,w),"raw"))return false;
         Container raw=KingdomContainerAccess.resolve(level,store);
         if(raw==null)return false;
         if(!storeNear(level,npc,store)){

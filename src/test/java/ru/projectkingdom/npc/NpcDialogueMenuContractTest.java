@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 final class NpcDialogueMenuContractTest {
     @Test void menuStartsWithDialogueTopicsAndKeepsManagementPage() throws Exception {
         String source = Files.readString(Path.of("src/main/java/ru/projectkingdom/npc/KingdomNpcMenu.java"));
-        assertTrue(source.contains("enum Page { DIALOGUE, MANAGEMENT, PROFESSIONS, LIFE, SHIFT, SUPPLY, CAREER }"));
+        assertTrue(source.contains("enum Page { DIALOGUE, MANAGEMENT, PROFESSIONS, LIFE, SHIFT, SUPPLY, CAREER, PRODUCTION }"));
         assertTrue(source.contains("redrawProfessions"));
         assertTrue(source.contains("page=Page.PROFESSIONS"));
         assertTrue(source.contains("KingdomProfessionRegistry.all().get(index).id()"));

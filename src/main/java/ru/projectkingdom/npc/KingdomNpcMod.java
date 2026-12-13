@@ -1475,7 +1475,8 @@ public final class KingdomNpcMod {
         if(sweep) {
             // Food is a REAL owned item: a hungry self-employed owner can
             // collect it even when its daily goal is EAT, not WORK.
-            executed |= KingdomNpcFoodRoutine.tick(level,resident,w);
+            // The meal owns this decision. The finally block still flushes the real bag.
+            if(KingdomNpcFoodRoutine.tick(level,resident,w))return true;
         }
         // The physical adapters are shared by the workday scheduler.
         // Every physical profession observes the same shift authority.

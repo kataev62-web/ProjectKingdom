@@ -81,4 +81,28 @@ final class KingdomMineToolsTest {
         assertFalse(KingdomMineTools.matches(ItemStack.EMPTY, KingdomMineTools.Tool.PICKAXE));
         assertFalse(KingdomMineTools.matches(new ItemStack(Items.IRON_PICKAXE), KingdomMineTools.Tool.BLOCKED));
     }
+
+    @Test void woodenPickCannotBeIssuedForObsidian() {
+        var w=worker();
+        var pick=new ItemStack(Items.WOODEN_PICKAXE);
+        w.fieldInventory.add(pick);
+        var target=net.minecraft.world.level.block.Blocks.OBSIDIAN.defaultBlockState();
+        assertFalse(KingdomMineTools.selectInView(w,KingdomMineTools.Tool.PICKAXE,target));
+        assertTrue(w.fieldTool.isEmpty());
+        assertEquals(List.of(pick),w.fieldInventory);
+    }
+
+    @Test void switchingToSoilPreservesBothToolsAndWear() {
+        var w=worker();
+        var pick=new ItemStack(Items.IRON_PICKAXE);
+        var shovel=new ItemStack(Items.IRON_SHOVEL);
+        shovel.setDamageValue(21);
+        w.fieldTool=pick;
+        w.fieldInventory.add(shovel);
+        var target=net.minecraft.world.level.block.Blocks.GRAVEL.defaultBlockState();
+        assertTrue(KingdomMineTools.selectInView(w,KingdomMineTools.required(target),target));
+        assertEquals(shovel,w.fieldTool);
+        assertEquals(21,w.fieldTool.getDamageValue());
+        assertEquals(List.of(pick),w.fieldInventory);
+    }
 }

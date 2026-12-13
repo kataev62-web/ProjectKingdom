@@ -15,7 +15,7 @@ import net.minecraft.world.item.Items;
 
 /** Server-authoritative UI backed by the vanilla three-row chest menu. No client-side menu registration required. */
 public final class KingdomNpcMenu extends ChestMenu {
-    private enum Page { DIALOGUE, MANAGEMENT, PROFESSIONS, LIFE, SHIFT, SUPPLY, CAREER }
+    private enum Page { DIALOGUE, MANAGEMENT, PROFESSIONS, LIFE, SHIFT, SUPPLY, CAREER, PRODUCTION }
     private int professionPage;
     private final SimpleContainer display;
     private final int npcId;
@@ -340,8 +340,10 @@ public final class KingdomNpcMenu extends ChestMenu {
         icon(2, Items.CLOCK, "Смена и работа");
         icon(3, Items.CHEST, "Снабжение и запросы");
         icon(4, Items.WRITABLE_BOOK, "Договор и развитие");
+        icon(5, Items.CRAFTING_TABLE, "Задание | "+ResidentWorkPages.section(w.job));
         icon(22, Items.SPYGLASS, "Обновить сведения");
         icon(26, Items.OAK_DOOR, "Назад к управлению");
+        if(page==Page.PRODUCTION){redrawProduction(w);return;}
         if (page == Page.LIFE) {
             Item[] symbols = {Items.BREAD, Items.WATER_BUCKET, Items.RED_BED, Items.SUNFLOWER,
                     Items.SHIELD, Items.APPLE};
@@ -357,8 +359,8 @@ public final class KingdomNpcMenu extends ChestMenu {
             icon(9,Items.BOOK,professionText(w));
             icon(10,Items.PAPER,contractText(w));
             icon(11,Items.GOLD_NUGGET,wageText(w));
-            icon(12,Items.EMERALD,financesText(w));
-            icon(13,Items.CRAFTING_TABLE,enterpriseText(w));
+            icon(12,Items.EMERALD,"Кошелёк: "+purse(w)+" мед.");
+            icon(13,Items.CRAFTING_TABLE,"Предприятие | "+ResidentWorkPages.section(w.job));
             icon(14,Items.CLOCK,scheduleText(viewer.getServer(),w).replace(" (ЛКМ)",""));
         } else {
             var level=viewer.serverLevel();
@@ -382,10 +384,7 @@ public final class KingdomNpcMenu extends ChestMenu {
             } else {
                 String request=ResidentWorkPages.supply(w.supplyStatus);
                 if(!"IDLE".equals(w.supplyStatus) && !w.supplyItem.isBlank()){
-                    var id=net.minecraft.resources.ResourceLocation.tryParse(w.supplyItem);
-                    String name=id==null?w.supplyItem:net.minecraft.core.registries.BuiltInRegistries.ITEM
-                            .getOptional(id).map(item->item.getDescription().getString()).orElse(w.supplyItem);
-                    request+=" | "+name+" × "+w.supplyCount;
+                    request+=" | "+stockName(w.supplyItem)+" × "+w.supplyCount;
                 }
                 icon(15,Items.WRITABLE_BOOK,"Заявка | "+request);
                 depot(9,w,true);
@@ -397,6 +396,94 @@ public final class KingdomNpcMenu extends ChestMenu {
                 icon(14,Items.PAPER,"Доставлено: "+w.deliveredItems+" | Добыто: "+w.fieldHarvested);
             }
         }
+    }
+
+    private static String stockName(String value) {
+        if(value==null || value.isBlank())return "не назначено";
+        var id=net.minecraft.resources.ResourceLocation.tryParse(value);
+        return id==null?value:net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getOptional(id).map(item->item.getDescription().getString()).orElse(value);
+    }
+
+    private java.util.UUID workplace(KingdomNpcData.Worker w){
+        var server=viewer.getServer();
+        if(w.workplaceId==null || w.workplaceId.isBlank())return null;
+        java.util.UUID id;
+        try{id=java.util.UUID.fromString(w.workplaceId);}
+        catch(IllegalArgumentException ex){return null;}
+        var contract=KingdomEnterprisePayrollData.get(server).contract(id,w.entityId);
+        return contract!=null && contract.active() && KingdomEnterpriseData.get(server)
+                .mayManage(viewer.getUUID(),id)?id:null;
+    }
+
+    private void redrawProduction(KingdomNpcData.Worker w){
+        var server=viewer.getServer();
+        var firm=workplace(w);
+        icon(9,Items.BOOK,profession(w.job)+" | Выполнено действий: "+w.workUnits+" | Опыт: "+w.skillXp);
+        if(firm==null){
+            icon(10,Items.PAPER,"Нет доступного предприятия по договору");
+            return;
+        }
+        int slot=10;
+        if("farmer".equals(w.job)){
+            for(var field:KingdomFarmFieldData.get(server).of(firm)){
+                icon(slot++,Items.WHEAT,(field.enabled()?"Посев":"Приостановлено")+" | "+stockName(field.seedId())
+                        +" | Площадь: "+field.area()+" | "+field.centerCrop().toShortString());
+            }
+            icon(19,Items.WHEAT_SEEDS,"Поля и семена | Настройка рядом с блоком фермы");
+        }else if("lumberjack".equals(w.job)){
+            for(var area:KingdomForestData.get(server).of(firm)){
+                icon(slot++,Items.OAK_SAPLING,(area.enabled()?"Лесосека":"Приостановлено")+" | "+stockName(area.sapling())
+                        +" | Запас: "+area.minLogs()+"–"+area.maxLogs()+" | Посадка: "+(area.replant()?"да":"нет"));
+            }
+            icon(19,Items.OAK_LOG,"Участки и посадка | Настройка рядом с блоком лесопилки");
+        }else if("miner".equals(w.job)||"geologist".equals(w.job)){
+            var mine=KingdomMineSettings.get(server);
+            icon(10,Items.IRON_PICKAXE,w.mineStatus+" | Слой: "+mine.shaftLayer(firm)
+                    +" | Этажей по плану: "+mine.levels(firm)+" | Тоннелей: "+mine.tunnels(firm).size());
+            for(var route:mine.tunnels(firm)){
+                if(slot>=17)break;
+                icon(++slot,Items.RAIL,"Этаж "+route.floor()+" | "+route.heading().label()+" | "
+                        +route.width()+" × "+route.height()+" | Пройдено: "+mine.tunnelDistance(firm,route.id())+"/"+route.length());
+            }
+            icon(19,Items.MAP,"Все маршруты и выбор этажа — в чертеже шахты на предприятии");
+        }else if(KingdomNpcDuty.kind(w.job)==KingdomNpcDuty.Kind.WORKSHOP){
+            var workshop=KingdomNpcWorkshopData.get(server);
+            var plan=workshop.plan(w.entityId);
+            if(plan!=null && firm.equals(plan.enterprise())){
+                var stage=workshop.progress(w.entityId);
+                icon(10,Items.CRAFTING_TABLE,stockName(plan.output())+" | Остатки: "+plan.low()+"–"+plan.high()
+                        +" | Цена: "+plan.salePrice()+" мед. | "+(stage!=null && stage.running()?"В работе":"Ожидание"));
+                for(int i=0;i<9;i++){
+                    var ingredient=plan.grid().get(i);
+                    if(!ingredient.isBlank())icon(11+i,Items.PAPER,"Ячейка "+(i+1)+" | "+stockName(ingredient));
+                }
+            }else icon(10,Items.ANVIL,"smith".equals(w.job)?"Ковка | "+stockName(w.smithRecipeId):"Нет плана верстака");
+            icon(20,Items.CRAFTING_TABLE,"Настроить рецепт");
+        }else{
+            icon(10,Items.MINECART,"Доставлено: "+w.deliveredItems+" | "+ResidentWorkPages.supply(w.supplyStatus));
+            for(var cargo:w.enterpriseCargo){
+                if(slot>=19)break;
+                icon(++slot,Items.CHEST,stockName(cargo.itemId())+" × "+cargo.count());
+            }
+        }
+    }
+
+    private void openPlots(KingdomNpcData.Worker w){
+        var firm=workplace(w);
+        if(firm==null)return;
+        var core=KingdomEnterpriseData.get(viewer.getServer()).core(firm);
+        if(core==null||!core.active()||!core.dimension().equals(w.dimension))return;
+        var pos=net.minecraft.core.BlockPos.of(core.packedPos());
+        var level=viewer.serverLevel();
+        if(pos.distSqr(viewer.blockPosition())>64 || !level.hasChunkAt(pos)
+                || !(level.getBlockEntity(pos) instanceof ru.projectkingdom.enterprise.EnterpriseCoreBlockEntity block)
+                || !firm.equals(block.enterpriseId())){
+            info("Для настройки подойди к блоку предприятия.");
+            return;
+        }
+        if("farmer".equals(w.job))KingdomFarmFieldsMenu.open(viewer,firm,pos);
+        if("lumberjack".equals(w.job))KingdomForestMenu.open(viewer,firm,pos);
     }
 
     private void depot(int slot, KingdomNpcData.Worker w, boolean raw) {
@@ -552,12 +639,15 @@ public final class KingdomNpcMenu extends ChestMenu {
                 case 2 -> Page.SHIFT;
                 case 3 -> Page.SUPPLY;
                 case 4 -> Page.CAREER;
+                case 5 -> Page.PRODUCTION;
                 case 26 -> Page.MANAGEMENT;
                 default -> null;
             };
             if(next!=null){page=next;redraw();return;}
+            if(page==Page.PRODUCTION && slotId==19){openPlots(w);return;}
             // Route to existing validated handlers, never trust an action ID from a client.
             slotId=switch(page){
+                case PRODUCTION -> slotId==20 && KingdomNpcDuty.kind(w.job)==KingdomNpcDuty.Kind.WORKSHOP && workplace(w)!=null?9:-1;
                 case LIFE -> slotId==17?18:-1;
                 case CAREER -> slotId==9?1:slotId==11?13:-1;
                 case SHIFT -> switch(slotId){
