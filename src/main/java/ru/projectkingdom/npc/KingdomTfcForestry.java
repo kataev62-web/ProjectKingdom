@@ -235,6 +235,8 @@ public final class KingdomTfcForestry {
     }
 
     private static final Map<Villager,Chop> CHOPPING=new WeakHashMap<>();
+    /** The planting spot of a resident: it is kept until it is taken. */
+    private static final Map<Villager,BlockPos> PLANT_SPOTS=new WeakHashMap<>();
     private static final Map<Villager,Long> NEXT_SCAN=new WeakHashMap<>();
     private static final class Chop {
         final UUID area;final BlockPos root;float progress;long lastTick=-1;
@@ -296,15 +298,8 @@ public final class KingdomTfcForestry {
     }
     private static boolean isPlantingSpot(ServerLevel level,BlockPos location,
                                            KingdomForestData.Area area,UUID owner,Block block) {
-        if(!authorized(level,location,owner,area)
-           ||(KingdomCivicsData.get(level.getServer()).plot(level,location)!=null
-               &&!KingdomCivicsData.get(level.getServer()).allowed(
-                   owner,level.dimension().location().toString(),location.getX(),
-                   location.getZ(),KingdomCivicsData.Action.BUILD))
-           ||!level.hasChunkAt(location.below())
-           ||!level.getBlockState(location).isAir()
-           ||level.getMaxLocalRawBrightness(location.above())<9
-           ||!block.defaultBlockState().canSurvive(level,location))return false;
+        if(!level.hasChunkAt(location)||!level.hasChunkAt(location.below()))return false;
+        if(!level.getBlockState(location).isAir())return false;
         // At least four blocks between planted saplings / mature trunks.
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)
             for(int dy=-1;dy<=2;dy++){
@@ -313,7 +308,35 @@ public final class KingdomTfcForestry {
                 var state=level.getBlockState(p);
                 if(state.getBlock() instanceof SaplingBlock ||state.is(TFC_LOGS))return false;
             }
-        return true;
+        if(!authorized(level,location,owner,area))return false;
+        if(KingdomCivicsData.get(level.getServer()).plot(level,location)!=null
+           &&!KingdomCivicsData.get(level.getServer()).allowed(
+               owner,level.dimension().location().toString(),location.getX(),
+               location.getZ(),KingdomCivicsData.Action.BUILD))return false;
+        return level.getMaxLocalRawBrightness(location.above())>=9
+            &&block.defaultBlockState().canSurvive(level,location);
+    }
+    /**
+     * The free ground of the area that is nearest to the resident.
+     *
+     * <p>Every cell of the area is a candidate: a coarse grid of one
+     * spot on four blocks fell on the litter of the forest every time,
+     * and a far corner of the area is not reachable either.
+     */
+    private static BlockPos nearestPlantingSpot(ServerLevel level,Villager npc,
+                                                     KingdomForestData.Area area,
+                                                     UUID owner,Block block){
+        var cells=new java.util.ArrayList<BlockPos>();
+        for(int x=area.minX()+1;x<area.maxX();x++)
+            for(int z=area.minZ()+1;z<area.maxZ();z++){
+                var pos=new BlockPos(x,area.y()+1,z);
+                if(level.getBlockState(pos).isAir())cells.add(pos);
+            }
+        cells.sort(Comparator.comparingDouble(pos->
+            npc.distanceToSqr(pos.getX()+.5,pos.getY(),pos.getZ()+.5)));
+        for(var pos:cells)
+            if(isPlantingSpot(level,pos,area,owner,block))return pos;
+        return null;
     }
     private static boolean plant(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   KingdomForestData.Area area,Container raw,BlockPos source){
@@ -321,14 +344,13 @@ public final class KingdomTfcForestry {
         var key=ResourceLocation.tryParse(area.sapling());
         Item seed=BuiltInRegistries.ITEM.get(key);
         Block block=((BlockItem)seed).getBlock();
-        BlockPos target=null;
         // Plant only on approved natural soil. Space real tree trunks 4 blocks apart.
-        for(int x=area.minX()+1;x<area.maxX() &&target==null;x+=4)
-            for(int z=area.minZ()+1;z<area.maxZ();z+=4){
-                var pos=new BlockPos(x,area.y()+1,z);
-                if(isPlantingSpot(level,pos,area,w.employer,block)){target=pos;break;}
-            }
-        if(target==null)return false;
+        BlockPos target=PLANT_SPOTS.get(npc);
+        if(target==null||!isPlantingSpot(level,target,area,w.employer,block)){
+            target=nearestPlantingSpot(level,npc,area,w.employer,block);
+            if(target==null){PLANT_SPOTS.remove(npc);return false;}
+            PLANT_SPOTS.put(npc,target.immutable());
+        }
         int carried=-1;
         for(int i=0;i<w.fieldInventory.size();i++)
             if(w.fieldInventory.get(i).is(seed)){carried=i;break;}
@@ -346,7 +368,14 @@ public final class KingdomTfcForestry {
             }
             return false;
         }
-        if(!near(npc,target)){walk(level,npc,target);return false;}
+        if(!near(npc,target)){
+            // The ground navigator of a villager refuses the littered floor
+            // of a TFC forest: the real floor is walked when the path fails.
+            var outcome=KingdomActionEngine.walkTo(level,npc,target,.8);
+            if(outcome.status()!=KingdomActionEngine.Status.MOVING)
+                KingdomActionEngine.walkClearFloor(level,npc,target,.8);
+            return false;
+        }
         if(!isPlantingSpot(level,target,area,w.employer,block))return false;
         ItemStack carriedStack=w.fieldInventory.get(carried);
         ItemStack consumed=carriedStack.split(1);
@@ -358,7 +387,9 @@ public final class KingdomTfcForestry {
         }
         // TFC's TickCounterBlockEntity controls growth from its own calendar.
         block.setPlacedBy(level,target,block.defaultBlockState(),npc,consumed);
+        PLANT_SPOTS.remove(npc);
         w.workUnits++;w.energy=Math.max(0,w.energy-1);
+        status(level,w,"Посажен саженец "+target.toShortString());
         KingdomNpcData.get(level.getServer()).setDirty();
         return true;
     }

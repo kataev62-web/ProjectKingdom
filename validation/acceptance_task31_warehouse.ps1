@@ -396,7 +396,10 @@ try {
     Put-Item $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z 0 $axe 1 | Out-Null
     Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 0 $beam 32 | Out-Null
     # Настил, лестницы и ограда шахты: без них шахтёр не может копать дальше.
-    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 20 'minecraft:oak_planks' 64 | Out-Null
+    # Доска в этой сборке складывается только по 32: настил нужен настоящий.
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 23 'minecraft:oak_planks' 32 | Out-Null
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 24 'minecraft:oak_planks' 32 | Out-Null
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 25 'minecraft:oak_planks' 32 | Out-Null
     Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 21 'minecraft:ladder' 32 | Out-Null
     Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 22 'minecraft:oak_fence' 32 | Out-Null
     # Личное имущество жителя: еда не должна попасть на склад предприятия.
@@ -512,6 +515,16 @@ try {
         $plantDeadline = (Get-Date).AddSeconds(360)
         while ((Get-Date) -lt $plantDeadline) {
             Start-Sleep -Seconds 20
+            $statusText = Worker-Status $lumber
+            # Лесоруб называет место посадки: саженец проверяется по-настоящему.
+            if ($statusText -match 'Посажен саженец ([-0-9]+), ([-0-9]+), ([-0-9]+)') {
+                $px = [int]$matches[1]; $py = [int]$matches[2]; $pz = [int]$matches[3]
+                if (Block-Is $px $py $pz $sapling) {
+                    Write-Report ("  > саженец {0} на {1},{2},{3}" -f $sapling, $px, $py, $pz)
+                    $planted = $true
+                    break
+                }
+            }
             for ($x = $minX + 1; $x -lt $maxX; $x += 4) {
                 for ($z = $minZ + 1; $z -lt $maxZ; $z += 4) {
                     if (Block-Is $x ($areaY + 1) $z $sapling) {
@@ -524,7 +537,7 @@ try {
                 if ($planted) { break }
             }
             if ($planted) { break }
-            Write-Report ("  > саженцев пока нет, состояние лесоруба: {0}" -f (Worker-Status $lumber))
+            Write-Report ("  > саженцев пока нет, состояние лесоруба: {0}" -f $statusText)
         }
         Check '№4b посадка саженцев' $planted ("саженец {0} на лесном участке" -f $sapling)
     } else {
@@ -535,7 +548,8 @@ try {
     Write-Report ''
     Write-Report "[приёмка] перезапускаю мир"
     Stop-AcceptServer $log
-    $server = Start-AcceptServer $log
+    $restartLog = Join-Path $ServerDir "task31-warehouse-$stamp-restart.out.log"
+    $server = Start-AcceptServer $restartLog
     $ready = $server.Ready
     Check 'перезапуск сервера' $ready ("сервер поднялся: {0}" -f $ready)
     if ($ready) {
@@ -552,7 +566,7 @@ try {
         Check '№7 работа продолжается после перезапуска' $works ("состояние: {0}" -f $statusAfter)
     }
 } catch {
-    Check 'приёмка без исключений' $false $_.Exception.Message
+    Check 'приёмка без исключений' $false ("{0} | {1}" -f $_.Exception.Message, $_.InvocationInfo.PositionMessage)
 } finally {
     Stop-AcceptServer $log
 }
