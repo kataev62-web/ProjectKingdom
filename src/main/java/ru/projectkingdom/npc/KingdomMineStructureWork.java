@@ -204,6 +204,11 @@ public final class KingdomMineStructureWork {
                 lastReason="идёт на свободную клетку рядом с настилом";
                 return Result.WALKING;
             }
+            // The path was consumed already: the resident stands at the stance.
+            if(KingdomActionEngine.arrived(npc,stand)) {
+                lastReason="на свободной клетке рядом с настилом";
+                return Result.READY;
+            }
         }
         lastReason="нет доступной свободной клетки рядом с настилом "+at.toShortString();
         return Result.UNSAFE;

@@ -454,6 +454,40 @@ public final class KingdomNpcMod {
         return KingdomResidentInventory.isEnterpriseTool(stack);
     }
 
+    /**
+     * Returns the tools of the enterprise to the raw storage of the enterprise.
+     *
+     * <p>The tools that do not fit stay in the world as real items: nothing
+     * disappears when the operator takes the working tool away.
+     *
+     * @return the number of the tools that went back to the storage.
+     */
+    private static int returnTools(CommandSourceStack source, KingdomNpcData.Worker worker,
+                                   java.util.List<ItemStack> tools) {
+        if (tools == null || tools.isEmpty()) return 0;
+        ServerLevel level = null;
+        for (ServerLevel candidate : source.getServer().getAllLevels()) {
+            if (!worker.dimension.equals(candidate.dimension().location().toString())) continue;
+            level = candidate;
+            break;
+        }
+        var raw = level == null ? null : KingdomWorkerWarehouse.raw(level, worker);
+        int returned = 0;
+        for (ItemStack stack : tools) {
+            if (stack == null || stack.isEmpty()) continue;
+            if (raw != null && raw.ok() && raw.container() != null) {
+                int inserted = KingdomResidentInventory.insertCount(raw.container(), stack);
+                if (inserted > 0) {
+                    raw.container().setChanged();
+                    returned += inserted;
+                }
+            }
+            // What did not fit stays in the world as a real item.
+            if (!stack.isEmpty()) worker.pendingMigration.add(stack.copy());
+        }
+        return returned;
+    }
+
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         return source.getPlayerOrException();
     }
@@ -949,22 +983,28 @@ public final class KingdomNpcMod {
                 var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
                 if(w==null){reply(src,"NPC not found");return 0;}
                 boolean had=!w.fieldTool.isEmpty();
-                w.fieldTool=ItemStack.EMPTY;
-                // The tools of the enterprise go away with the working tool:
-                // a spare axe of the enterprise in the bag works as well. The
-                // private tools of the resident stay with the resident.
-                w.fieldInventory.removeIf(KingdomNpcMod::workingTool);
+                // The tools of the enterprise go back to the enterprise: they
+                // are never destroyed. The private tools of the resident stay
+                // with the resident.
+                var tools=new java.util.ArrayList<ItemStack>();
+                if(!w.fieldTool.isEmpty()){tools.add(w.fieldTool.copy());w.fieldTool=ItemStack.EMPTY;}
+                w.fieldInventory.removeIf(stack->{
+                    if(!workingTool(stack))return false;
+                    tools.add(stack.copy());return true;
+                });
                 // The working tool lies in the bag of the resident: it goes
-                // away there too, otherwise the next bind gives it back.
+                // back to the warehouse of the enterprise from there too.
                 for (net.minecraft.server.level.ServerLevel level : src.getServer().getAllLevels()) {
                     if (!(level.getEntity(w.entityId) instanceof net.minecraft.world.entity.npc.Villager resident))
                         continue;
-                    KingdomResidentInventory.clearEnterpriseTools(
-                        KingdomResidentInventory.personal(resident));
+                    tools.addAll(KingdomResidentInventory.takeEnterpriseTools(
+                        KingdomResidentInventory.personal(resident)));
                     break;
                 }
+                int returned=returnTools(src,w,tools);
                 KingdomNpcData.get(src.getServer()).setDirty();
-                reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было"));
+                reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было")
+                    +" (на склад сырья: "+returned+")");
                 return had?1:0;
             }))));
         root.then(Commands.literal("settlement").then(Commands.argument("id", IntegerArgumentType.integer(1))

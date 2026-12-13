@@ -339,15 +339,29 @@ public final class KingdomResidentInventory {
      * @return the number of tools that were taken away.
      */
     public static int clearEnterpriseTools(Container personal) {
-        if (personal == null) return 0;
         int taken = 0;
+        for (ItemStack stack : takeEnterpriseTools(personal)) taken += stack.getCount();
+        return taken;
+    }
+
+    /**
+     * Takes the tools of the enterprise away from the bag of a resident.
+     *
+     * <p>The tools are returned to the caller: the tool of the enterprise
+     * goes back to the warehouse of the enterprise and never disappears.
+     *
+     * @return the tools that were taken away.
+     */
+    public static List<ItemStack> takeEnterpriseTools(Container personal) {
+        List<ItemStack> taken = new ArrayList<>();
+        if (personal == null) return taken;
         for (int slot = 0; slot < personal.getContainerSize(); slot++) {
             ItemStack stack = personal.getItem(slot);
             if (stack.isEmpty() || !isEnterpriseTool(stack)) continue;
-            taken += stack.getCount();
+            taken.add(stack.copy());
             personal.setItem(slot, ItemStack.EMPTY);
         }
-        if (taken > 0) personal.setChanged();
+        if (!taken.isEmpty()) personal.setChanged();
         return taken;
     }
 

@@ -53,6 +53,21 @@ public final class KingdomActionEngine {
     /** The squared distance of the reach of a resident. */
     public static final double REACH_SQR = REACH * REACH;
 
+    /**
+     * Whether the resident stands at the target.
+     *
+     * <p>The pathfinder of a villager consumes the last node of a path as
+     * soon as the resident stands within its own width plus one step, and
+     * such a consumed path cannot be installed again: the resident would look
+     * as if it could not move at all. The tolerance of the pathfinder is the
+     * real arrival of the resident and not a failure of the work.
+     */
+    public static boolean arrived(Villager resident, BlockPos target) {
+        if (resident == null || target == null) return false;
+        double tolerance = Math.max(1.0, resident.getBbWidth() + 0.75);
+        return resident.distanceToSqr(Vec3.atCenterOf(target)) <= tolerance * tolerance;
+    }
+
     /** The progress of the navigation of one resident. */
     private static final class Nav {
         BlockPos target;
@@ -132,9 +147,18 @@ public final class KingdomActionEngine {
         var path = resident.getNavigation().createPath(target, 0);
         if (!reaches(path, target))
             return new Outcome(Status.BLOCKED, "нет пути к безопасному месту добычи");
-        if (!resident.getNavigation().moveTo(path, speed))
-            return new Outcome(Status.FAILED, "не удалось начать движение");
-        return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        if (resident.getNavigation().moveTo(path, speed))
+            return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        // The path of the resident was consumed already: the pathfinder stops
+        // within its own tolerance, which is wider than the reach of the work.
+        // The resident that stands at the target has arrived.
+        if (arrived(resident, target))
+            return new Outcome(Status.DONE, "на месте");
+        // The consumed path blocks the new one: drop it and walk again.
+        resident.getNavigation().stop();
+        if (resident.getNavigation().moveTo(path, speed))
+            return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        return new Outcome(Status.FAILED, "не удалось начать движение");
     }
 
     /**
@@ -163,6 +187,31 @@ public final class KingdomActionEngine {
         }
         opened += openDoorsOnPath(level, path);
         opened += openDoorsOnLine(level, resident, target);
+        // The storage itself is not a walkable cell, and a closed wooden door
+        // is impassable for the pathfinder: the route of the resident does not
+        // exist while the door of its own hut is closed. The doors around the
+        // storage are the doors of the workplace and they are opened here.
+        opened += openDoorsAround(level, target, 3);
+        return opened;
+    }
+
+    /**
+     * The closed doors around a position.
+     *
+     * <p>The hut of an enterprise stands around its storage, and a closed
+     * wooden door is impassable for the pathfinder: the worker opens the
+     * doors of its own workplace before it tries the way.
+     *
+     * @return the number of the doors that were opened.
+     */
+    public static int openDoorsAround(ServerLevel level, BlockPos pos, int radius) {
+        if (level == null || pos == null || radius <= 0) return 0;
+        int opened = 0;
+        for (int dx = -radius; dx <= radius; dx++)
+            for (int dz = -radius; dz <= radius; dz++)
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (openDoor(level, pos.offset(dx, dy, dz))) opened++;
+                }
         return opened;
     }
 
@@ -242,9 +291,14 @@ public final class KingdomActionEngine {
         if (level == null || resident == null || target == null)
             return new Outcome(Status.FAILED, "нет жителя или цели");
         openDoorsOnRoute(level, resident, target);
-        if (!resident.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, speed))
-            return new Outcome(Status.FAILED, "путь не найден");
-        return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        if (resident.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, speed))
+            return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        if (arrived(resident, target))
+            return new Outcome(Status.DONE, "на месте");
+        resident.getNavigation().stop();
+        if (resident.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, speed))
+            return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+        return new Outcome(Status.FAILED, "путь не найден");
     }
 
     /** A surface depot is reached through the mine's existing descent, not

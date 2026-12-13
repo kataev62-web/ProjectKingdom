@@ -237,6 +237,12 @@ public final class KingdomTfcForestry {
     private static final Map<Villager,Chop> CHOPPING=new WeakHashMap<>();
     /** The planting spot of a resident: it is kept until it is taken. */
     private static final Map<Villager,BlockPos> PLANT_SPOTS=new WeakHashMap<>();
+    /** The real reason why the last planting did not happen. */
+    private static String PLANT_REASON="";
+    /** The light of the refused cell: the operator sees the real cause. */
+    private static int PLANT_LIGHT=15;
+    /** The reason why a cell is not a planting spot. */
+    private enum Spot { OK, UNLOADED, OCCUPIED, TOO_CLOSE, FOREIGN, BUILDING, DARK, UNSUITABLE }
     private static final Map<Villager,Long> NEXT_SCAN=new WeakHashMap<>();
     private static final class Chop {
         final UUID area;final BlockPos root;float progress;long lastTick=-1;
@@ -301,23 +307,50 @@ public final class KingdomTfcForestry {
     }
     private static boolean isPlantingSpot(ServerLevel level,BlockPos location,
                                            KingdomForestData.Area area,UUID owner,Block block) {
-        if(!level.hasChunkAt(location)||!level.hasChunkAt(location.below()))return false;
-        if(!level.getBlockState(location).isAir())return false;
+        return plantingSpot(level,location,area,owner,block)==Spot.OK;
+    }
+    /**
+     * The real reason why a cell is not a planting spot.
+     *
+     * <p>A dark cell, a foreign ground, a tree too close and an unloaded
+     * chunk are different reasons, and the worker names the one that really
+     * stops it instead of hiding it behind the norm of the wood stock.
+     */
+    private static Spot plantingSpot(ServerLevel level,BlockPos location,
+                                      KingdomForestData.Area area,UUID owner,Block block) {
+        if(!level.hasChunkAt(location)||!level.hasChunkAt(location.below()))return Spot.UNLOADED;
+        if(!level.getBlockState(location).isAir())return Spot.OCCUPIED;
         // At least four blocks between planted saplings / mature trunks.
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)
             for(int dy=-1;dy<=2;dy++){
                 BlockPos p=location.offset(dx,dy,dz);
-                if(!level.hasChunkAt(p))return false;
+                if(!level.hasChunkAt(p))return Spot.UNLOADED;
                 var state=level.getBlockState(p);
-                if(state.getBlock() instanceof SaplingBlock ||state.is(TFC_LOGS))return false;
+                if(state.getBlock() instanceof SaplingBlock ||state.is(TFC_LOGS))return Spot.TOO_CLOSE;
             }
-        if(!authorized(level,location,owner,area))return false;
+        if(!authorized(level,location,owner,area))return Spot.FOREIGN;
         if(KingdomCivicsData.get(level.getServer()).plot(level,location)!=null
            &&!KingdomCivicsData.get(level.getServer()).allowed(
                owner,level.dimension().location().toString(),location.getX(),
-               location.getZ(),KingdomCivicsData.Action.BUILD))return false;
-        return level.getMaxLocalRawBrightness(location.above())>=9
-            &&block.defaultBlockState().canSurvive(level,location);
+               location.getZ(),KingdomCivicsData.Action.BUILD))return Spot.BUILDING;
+        int light=level.getMaxLocalRawBrightness(location.above());
+        if(light<9){PLANT_LIGHT=light;return Spot.DARK;}
+        if(!block.defaultBlockState().canSurvive(level,location))return Spot.UNSUITABLE;
+        return Spot.OK;
+    }
+    /** The Russian reason of a refused planting spot. */
+    private static String spotReason(Spot spot,BlockPos at) {
+        if(at==null)return "нет клетки";
+        return switch(spot){
+            case UNLOADED->"участок леса не загружен";
+            case OCCUPIED->"клетка "+at.toShortString()+" занята";
+            case TOO_CLOSE->"рядом дерево или саженец у "+at.toShortString();
+            case FOREIGN->"клетка "+at.toShortString()+" вне земли предприятия";
+            case BUILDING->"клетка "+at.toShortString()+" занята застройкой";
+            case DARK->"клетка "+at.toShortString()+" темна (свет "+PLANT_LIGHT+")";
+            case UNSUITABLE->"клетка "+at.toShortString()+" не подходит для саженца";
+            default->"";
+        };
     }
     /**
      * The free ground of the area that is nearest to the resident.
@@ -337,12 +370,18 @@ public final class KingdomTfcForestry {
             }
         cells.sort(Comparator.comparingDouble(pos->
             npc.distanceToSqr(pos.getX()+.5,pos.getY(),pos.getZ()+.5)));
-        for(var pos:cells)
-            if(isPlantingSpot(level,pos,area,owner,block))return pos;
+        Spot reason=Spot.OK;BlockPos refused=null;
+        for(var pos:cells){
+            Spot spot=plantingSpot(level,pos,area,owner,block);
+            if(spot==Spot.OK)return pos;
+            if(refused==null){refused=pos;reason=spot;}
+        }
+        PLANT_REASON="Нет места для посадки: "+spotReason(reason,refused);
         return null;
     }
     private static boolean plant(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   KingdomForestData.Area area,Container raw,BlockPos source){
+        PLANT_REASON="";
         if(!area.replant()||!validSapling(area.sapling()))return false;
         var key=ResourceLocation.tryParse(area.sapling());
         Item seed=BuiltInRegistries.ITEM.get(key);
@@ -358,7 +397,10 @@ public final class KingdomTfcForestry {
         for(int i=0;i<w.fieldInventory.size();i++)
             if(w.fieldInventory.get(i).is(seed)){carried=i;break;}
         if(carried<0){
-            if(!near(npc,source)){walk(level,npc,source);return false;}
+            if(!near(npc,source)){
+                PLANT_REASON="Идёт за саженцем на склад сырья";
+                walk(level,npc,source);status(level,w,PLANT_REASON);return false;
+            }
             for(int slot=0;slot<raw.getContainerSize();slot++){
                 ItemStack stack=raw.getItem(slot);
                 if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack)
@@ -367,16 +409,21 @@ public final class KingdomTfcForestry {
                 if(taken.isEmpty())return false;
                 NpcFieldWork.put(w,taken);
                 raw.setChanged();KingdomNpcData.get(level.getServer()).setDirty();
+                PLANT_REASON="Идёт к месту посадки с саженцем";
+                status(level,w,PLANT_REASON);
                 return true; // The NPC must physically carry its seed to the forest.
             }
+            PLANT_REASON="Нет саженцев на складе сырья";
             return false;
         }
         if(!near(npc,target)){
             // The ground navigator of a villager refuses the littered floor
             // of a TFC forest: the real floor is walked when the path fails.
+            PLANT_REASON="Идёт к месту посадки "+target.toShortString();
             var outcome=KingdomActionEngine.walkTo(level,npc,target,.8);
             if(outcome.status()!=KingdomActionEngine.Status.MOVING)
                 KingdomActionEngine.walkClearFloor(level,npc,target,.8);
+            status(level,w,PLANT_REASON);
             return false;
         }
         if(!isPlantingSpot(level,target,area,w.employer,block))return false;
@@ -606,7 +653,10 @@ public final class KingdomTfcForestry {
                 if(!allowedHarvest){
                     CHOPPING.remove(npc);
                     if(plant(level,npc,w,area,raw,source))return true;
-                    blocked="Достигнута норма запаса древесины: "+stock.physical()+"/"+area.maxLogs();
+                    // The real reason of the stop: the planting spot, the
+                    // sapling or the way to the forest.
+                    String norm="норма запаса древесины: "+stock.physical()+"/"+area.maxLogs();
+                    blocked=(PLANT_REASON.isEmpty()?"Достигнута "+norm:PLANT_REASON+" ("+norm+")");
                     continue;
                 }
                 if(!takeAxe(level,npc,w,raw,source)){

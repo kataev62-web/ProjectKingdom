@@ -56,7 +56,7 @@ public final class KingdomGeologistWork {
                 int slot=-1;
                 for(int i=0;i<storage.getContainerSize();i++)if(propick(storage.getItem(i))&&storage.canTakeItem(storage,i,storage.getItem(i))){slot=i;break;}
                 if(slot<0)return status(level,worker,"Нужна геологическая кирка TFC на складе сырья");
-                if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>KingdomActionEngine.REACH_SQR){
+                if(!KingdomActionEngine.arrived(npc,depot)){
                     KingdomActionEngine.navigate(level,npc,depot,.75);return false;
                 }
                 var personal=KingdomMcaAdapter.isResident(npc)?KingdomResidentInventory.personal(npc):null;
@@ -68,7 +68,7 @@ public final class KingdomGeologistWork {
             worker.fieldTool=tool;
             KingdomNpcData.get(level.getServer()).setDirty();
         }
-        if(npc.distanceToSqr(approach.getX()+.5,approach.getY(),approach.getZ()+.5)>KingdomActionEngine.REACH_SQR){
+        if(!KingdomActionEngine.arrived(npc,approach)){
             KingdomActionEngine.navigate(level,npc,approach,.75);return false;
         }
         if(npc.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(rock))>20.25

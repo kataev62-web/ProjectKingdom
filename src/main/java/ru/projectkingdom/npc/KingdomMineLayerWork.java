@@ -148,8 +148,7 @@ public final class KingdomMineLayerWork {
                     status(level, worker, "Нет безопасного места для добычи: " + approach.toShortString());
                     return false;
                 }
-                if (npc.distanceToSqr(approach.getX() + 0.5, approach.getY(),
-                        approach.getZ() + 0.5) > REACH_SQR) {
+                if (!KingdomActionEngine.arrived(npc, approach)) {
                     var movement = KingdomActionEngine.navigate(level, npc, approach, 0.75);
                     status(level, worker, movement.message());
                     return false;

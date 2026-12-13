@@ -158,6 +158,20 @@ final class KingdomResidentInventoryTest {
         assertTrue(bag.getItem(1).isEmpty(), "the bag has no tool of the enterprise");
     }
 
+    @Test void theToolOfTheEnterpriseComesBackToTheEnterprise() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+
+        List<ItemStack> taken = KingdomResidentInventory.takeEnterpriseTools(bag);
+
+        assertEquals(1, taken.size(), "the shovel of the enterprise comes back");
+        assertTrue(taken.get(0).is(Items.IRON_SHOVEL), "the real shovel comes back");
+        assertTrue(KingdomResidentInventory.isTool(bag.getItem(0)),
+            "the private pickaxe of the resident stays with the resident");
+        assertTrue(bag.getItem(1).isEmpty(), "the bag has no tool of the enterprise");
+    }
+
     @Test void theToolOfTheEnterpriseWorksAndThePrivateToolDoesNot() {
         SimpleContainer bag = new SimpleContainer(9);
         bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
