@@ -246,6 +246,18 @@ function Put-Personal([int]$id, [int]$slot, [string]$item, [int]$count) {
     return $false
 }
 
+# Содержимое личной сумки жителя: его личное имущество и его инструменты.
+function Personal-Items([int]$id) {
+    $place = Rcon "knpc needs $id"
+    if ($place -notmatch 'позиция: minecraft:overworld (-?\d+), (-?\d+), (-?\d+)') { return '' }
+    $x = [int]$matches[1]; $y = [int]$matches[2]; $z = [int]$matches[3]
+    foreach ($kind in @('mca:female_villager', 'mca:male_villager', 'minecraft:villager')) {
+        $out = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} run data get entity @e[type={3},sort=nearest,limit=1,distance=..3] Inventory" -f $x, $y, $z, $kind)
+        if ($out -notmatch 'No entity was found|Unknown option|Expected|ошибка|Error') { return $out }
+    }
+    return ''
+}
+
 # --- 1. остановка прошлого сервера -------------------------------------------
 
 Stop-PortOwner 25575 'останавливаю прошлый тестовый сервер'
@@ -371,11 +383,20 @@ try {
 
     # --- 6а. §5 склад без материалов: работник называет настоящую причину ---
     Write-Report ''
-    Write-Report '[приёмка] опустошаю склад сырья лесоруба: топора на складе нет'
-    Clear-Chest $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
     # И рабочий инструмент в руках работника снят: иначе работник продолжит
-    # работу и не назовёт настоящую причину остановки.
-    Write-Report ("[приёмка] рабочий инструмент лесоруба снят: {0}" -f (Rcon "knpc tool $lumber clear"))
+    # работу и не назовёт настоящую причину остановки. Снятый инструмент
+    # предприятия возвращается на склад сырья, поэтому склад опустошается после
+    # снятия, и операция повторяется: у работника не остаётся топора.
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        Write-Report ("[приёмка] рабочий инструмент лесоруба снят: {0}" -f (Rcon "knpc tool $lumber clear"))
+        Write-Report '[приёмка] опустошаю склад сырья лесоруба: топора на складе нет'
+        Clear-Chest $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
+        Start-Sleep -Seconds 5
+        $leftChest = Chest-Items $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
+        $leftBag = Personal-Items $lumber
+        Write-Report ("  > после снятия: склад сырья: {0} | сумка: {1}" -f $leftChest, $leftBag)
+        if ($leftChest -notmatch 'tfc:metal/axe' -and $leftBag -notmatch 'tfc:metal/axe') { break }
+    }
     $starved = $false
     $lumberStatus = ''
     $starveDeadline = (Get-Date).AddSeconds(300)
