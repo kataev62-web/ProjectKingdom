@@ -33,7 +33,7 @@ final class KingdomVolumeAndNeedsIntegrationTest {
         var forest=source("npc/KingdomTfcForestry.java");
         assertTrue(forest.contains("validRoot(level,p,w.fieldTool)"));
         assertTrue(forest.contains("nativeLogging.invoke(null,level,root,fake,w.fieldTool)"));
-        assertTrue(forest.contains("ownedHarvestLand(level,next,owner)"));
+        assertTrue(forest.contains("ownedHarvestLand(level,p,owner)"));
     }
     @Test void liveNpcNeedDescriptionsDoNotMintItemsOrChangeEmployment() throws Exception {
         String diagnostics=source("npc/KingdomNpcWorkDiagnostics.java");

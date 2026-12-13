@@ -16,6 +16,9 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.sounds.SoundSource;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 
@@ -90,6 +93,9 @@ public final class KingdomActionEngine {
     public static Outcome navigate(ServerLevel level, Villager resident, BlockPos target, double speed) {
         if (resident == null || target == null) return new Outcome(Status.FAILED, "нет жителя или цели");
         if (!level.hasChunkAt(target)) return new Outcome(Status.BLOCKED, "цель в незагруженном чанке");
+        // The closed door of the hut is a physical obstacle: the resident
+        // opens it on the way, exactly like it takes its tool.
+        openDoorsOnRoute(level, resident, target);
         Nav nav = NAVIGATIONS.computeIfAbsent(resident.getUUID(), id -> new Nav());
         if (!target.equals(nav.target)) {
             nav = new Nav();
@@ -124,6 +130,116 @@ public final class KingdomActionEngine {
             return new Outcome(Status.BLOCKED, "нет пути к безопасному месту добычи");
         if (!resident.getNavigation().moveTo(path, speed))
             return new Outcome(Status.FAILED, "не удалось начать движение");
+        return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
+    }
+
+    /**
+     * Opens the closed doors that stand on the route of the resident.
+     *
+     * <p>The navigator of a villager treats a closed wooden door as a walkable
+     * cell, but the villager never opens it: the resident would stand in front
+     * of the door of its own warehouse forever and the work would stop with a
+     * false reason. The door of the workplace is a physical action of the
+     * resident, exactly like the taking of a tool.
+     *
+     * <p>The doors of the planned route are opened first: the hut of the
+     * enterprise has one entrance, and the straight line to the chest does not
+     * pass through it. The doors around the resident are opened as well, when
+     * the closed door denies the whole route.
+     *
+     * @return how many doors were opened
+     */
+    public static int openDoorsOnRoute(ServerLevel level, Villager resident, BlockPos target) {
+        if (level == null || resident == null || target == null) return 0;
+        int opened = 0;
+        var path = resident.getNavigation().createPath(target, 0);
+        if (path == null) {
+            opened += openDoorsAround(level, resident);
+            if (opened > 0) path = resident.getNavigation().createPath(target, 0);
+        }
+        opened += openDoorsOnPath(level, path);
+        opened += openDoorsOnLine(level, resident, target);
+        return opened;
+    }
+
+    /** The closed doors on the planned route of the resident. */
+    public static int openDoorsOnPath(ServerLevel level,
+                                       net.minecraft.world.level.pathfinder.Path path) {
+        if (level == null || path == null) return 0;
+        int opened = 0;
+        for (int i = 0; i < path.getNodeCount(); i++) {
+            BlockPos pos = path.getNodePos(i);
+            if (openDoor(level, pos)) opened++;
+            if (openDoor(level, pos.above())) opened++;
+        }
+        return opened;
+    }
+
+    /** The closed doors around the resident: the door it walks into. */
+    public static int openDoorsAround(ServerLevel level, Villager resident) {
+        if (level == null || resident == null) return 0;
+        BlockPos feet = resident.blockPosition();
+        int opened = 0;
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (openDoor(level, feet.relative(side))) opened++;
+            if (openDoor(level, feet.relative(side).above())) opened++;
+        }
+        return opened;
+    }
+
+    /** The closed doors on the straight line to the target. */
+    public static int openDoorsOnLine(ServerLevel level, Villager resident, BlockPos target) {
+        if (level == null || resident == null || target == null) return 0;
+        BlockPos feet = resident.blockPosition();
+        int x0 = feet.getX(), z0 = feet.getZ();
+        int x1 = target.getX(), z1 = target.getZ();
+        int steps = Math.min(48, Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0)));
+        int opened = 0;
+        for (int i = 0; i <= steps; i++) {
+            double f = steps == 0 ? 0.0 : (double) i / steps;
+            int x = x0 + (int) Math.round((x1 - x0) * f);
+            int z = z0 + (int) Math.round((z1 - z0) * f);
+            for (int dy = -1; dy <= 1; dy++)
+                if (openDoor(level, new BlockPos(x, feet.getY() + dy, z))) opened++;
+        }
+        return opened;
+    }
+
+    /**
+     * Opens one closed door that a hand can open. An iron door needs a key and
+     * is never forced: the worker reports the lack of a path instead.
+     */
+    public static boolean openDoor(ServerLevel level, BlockPos pos) {
+        if (level == null || pos == null || !level.hasChunkAt(pos)) return false;
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof DoorBlock door)) return false;
+        if (state.getValue(DoorBlock.OPEN) || !door.type().canOpenByHand()) return false;
+        BlockPos lower = state.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos;
+        BlockState lowerState = level.getBlockState(lower);
+        if (!lowerState.is(door) || lowerState.getValue(DoorBlock.OPEN)) return false;
+        // Both halves must stand open: a half-open door still blocks the way.
+        level.setBlock(lower, lowerState.setValue(DoorBlock.OPEN, true), 10);
+        BlockPos upper = lower.above();
+        BlockState upperState = level.getBlockState(upper);
+        if (upperState.is(door) && upperState.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER)
+            level.setBlock(upper, upperState.setValue(DoorBlock.OPEN, true), 10);
+        level.playSound(null, lower, door.type().doorOpen(), SoundSource.BLOCKS, 1.0F, 1.0F);
+        return true;
+    }
+
+    /**
+     * Walks the resident to a position and clears the doors of the route.
+     *
+     * <p>The storage of a chest is not a walkable cell: the resident stands
+     * next to it. The door between the resident and the storage is opened
+     * first, otherwise the walk would stop at the closed door of the hut.
+     */
+    public static Outcome walkTo(ServerLevel level, Villager resident, BlockPos target, double speed) {
+        if (level == null || resident == null || target == null)
+            return new Outcome(Status.FAILED, "нет жителя или цели");
+        openDoorsOnRoute(level, resident, target);
+        if (!resident.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, speed))
+            return new Outcome(Status.FAILED, "путь не найден");
         return new Outcome(Status.MOVING, "идёт к " + target.toShortString());
     }
 
@@ -183,14 +299,18 @@ public final class KingdomActionEngine {
         BlockPos at=resident.blockPosition();
         boolean inShaft=at.getX()>=shaft.minX()&&at.getX()<=shaft.maxX()
             &&at.getZ()>=shaft.minZ()&&at.getZ()<=shaft.maxZ();
-        BlockPos routeTarget=inShaft&&resident.getY()<shaft.surfaceY()+.5&&target.getY()>=shaft.surfaceY()
+        // A miner that already stands on the surface has left the shaft: it
+        // walks to the depot itself, and not back to the gate of the shaft.
+        BlockPos routeTarget=inShaft&&resident.getY()<shaft.surfaceY()&&target.getY()>=shaft.surfaceY()
             ?KingdomMineCentralShaftPlan.entrance(shaft):target;
         var result=navigate(level,resident,routeTarget,speed);
         if(routeTarget.getY()<=resident.getY()+1||resident.getY()>=shaft.surfaceY()+.5)return result;
         int x=shaft.minX(),z=shaft.maxZ();
         double horizontal=Math.pow(resident.getX()-(x+.5),2)+Math.pow(resident.getZ()-(z+.5),2);
         if(horizontal<.49){maintainClimb(resident);return new Outcome(Status.MOVING,"поднимается по лестнице к складу");}
-        for(int dy=0;dy>=-2;dy--){
+        // The ladder may hang one or two blocks above the feet: the miner
+        // steps up onto the real ladder cell and climbs it from there.
+        for(int dy=2;dy>=-2;dy--){
             BlockPos ladder=new BlockPos(x,resident.blockPosition().getY()+dy,z);
             if(!level.hasChunkAt(ladder)||!level.getBlockState(ladder).is(net.minecraft.tags.BlockTags.CLIMBABLE))continue;
             var path=resident.getNavigation().createPath(ladder,0);

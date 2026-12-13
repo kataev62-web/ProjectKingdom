@@ -43,7 +43,8 @@ public final class KingdomTfcForestry {
         new ResourceLocation("tfc","axes_that_log"));
     private static final int MAX_TREE=160;
     private static boolean initialized,available;
-    private static Method nativeLogging,nativeShouldLog,nativeIsLoggingBlock;
+    private static Method nativeLogging,nativeShouldLog,nativeIsLoggingBlock,
+        nativeFindLogs,nativeBranchConnected;
     private static final String LOG_LOOT_OWNER="KingdomForestWorker";
     private record HarvestContext(ServerLevel level,UUID worker,List<ItemEntity> drops){}
     private static final ThreadLocal<HarvestContext> CURRENT=new ThreadLocal<>();
@@ -90,6 +91,10 @@ public final class KingdomTfcForestry {
             nativeShouldLog=helper.getMethod("shouldLog",LevelAccessor.class,BlockPos.class,
                 BlockState.class,ItemStack.class);
             nativeIsLoggingBlock=helper.getMethod("isLoggingBlock",BlockState.class);
+            nativeFindLogs=helper.getMethod("findLogs",LevelAccessor.class,BlockPos.class);
+            nativeBranchConnected=Class.forName(
+                "net.dries007.tfc.common.blocks.wood.BranchDirection"
+            ).getMethod("connected",BlockPos.class,BlockPos.class);
             available=true;
         }catch(ReflectiveOperationException|LinkageError ex){
             System.err.println("[Kingdom] TFC natural tree logging unavailable: "+ex);
@@ -140,47 +145,86 @@ public final class KingdomTfcForestry {
         return area.inside(at) && ownedHarvestLand(level,at,owner);
     }
     /**
-     * 26-neighbour BFS is deliberately MORE conservative than the native
-     * direction-dependent branch traversal. Entire connected wood cluster and
-     * adjacent leaves must be on our actual land, loaded, inside selected plot.
-     * Never run an unbounded TFC findLogs against unloaded terrain.
+     * The preflight of a tree and the real reason of its refusal.
+     *
+     * <p>Native TFC trees are connected by the direction of their branches: a
+     * branch belongs to its trunk only when the branch points at it. A blanket
+     * 26-neighbour walk refused every tree of a mixed forest, because a log of
+     * another species stands next to it. The preflight follows the native
+     * direction rules, keeps every read inside a loaded chunk and compares the
+     * result with TFC's own findLogs() before the felling starts.
      */
+    private record TreeCheck(List<BlockPos> logs,String blocker) {
+        static TreeCheck blocked(String reason) {return new TreeCheck(List.of(),reason);}
+    }
+
+    @SuppressWarnings({"unchecked","rawtypes"})
+    private static boolean nativeConnection(BlockPos from,BlockPos to,BlockState state)
+            throws ReflectiveOperationException {
+        if(!Boolean.TRUE.equals(nativeIsLoggingBlock.invoke(null,state)))return false;
+        for(net.minecraft.world.level.block.state.properties.Property<?> property
+                :state.getProperties())
+            if("branch_direction".equals(property.getName())){
+                Object direction=state.getValue((net.minecraft.world.level.block.state.properties.Property)property);
+                return Boolean.TRUE.equals(nativeBranchConnected.invoke(direction,from,to));
+            }
+        return false;
+    }
+
+    private static TreeCheck checkTree(ServerLevel level,BlockPos root,UUID owner,
+                                       KingdomForestData.Area area,String species) {
+        if(!init())return TreeCheck.blocked("TFC API рубки недоступен");
+        if(!treeLog(level,root,species))
+            return TreeCheck.blocked("Выбранная порода не совпадает с деревом");
+        var queue=new ArrayDeque<BlockPos>();
+        var seen=new LinkedHashSet<BlockPos>();
+        queue.add(root.immutable());
+        seen.add(root.immutable());
+        try{
+            while(!queue.isEmpty()){
+                BlockPos p=queue.removeFirst();
+                if(seen.size()>MAX_TREE)
+                    return TreeCheck.blocked("Дерево больше безопасного лимита "+MAX_TREE+" брёвен");
+                if(Math.abs(p.getX()-root.getX())>12||Math.abs(p.getZ()-root.getZ())>12
+                    ||Math.abs(p.getY()-root.getY())>32)
+                    return TreeCheck.blocked("Ветви уходят слишком далеко от ствола "+root.toShortString());
+                if(!ownedHarvestLand(level,p,owner))
+                    return TreeCheck.blocked("Бревно "+p.toShortString()+" вне земли с правом рубки");
+                if(!treeLog(level,p,species))
+                    return TreeCheck.blocked("Соединённое бревно "+p.toShortString()
+                        +" имеет другую породу или тип");
+                for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)
+                    for(int dz=-1;dz<=1;dz++){
+                        if(dx==0&&dy==0&&dz==0)continue;
+                        BlockPos next=p.offset(dx,dy,dz);
+                        if(!level.hasChunkAt(next))
+                            return TreeCheck.blocked("Чанк рядом с веткой "+next.toShortString()
+                                +" не загружен");
+                        if(!seen.contains(next)
+                            &&nativeConnection(p,next,level.getBlockState(next))){
+                            seen.add(next.immutable());
+                            queue.add(next.immutable());
+                        }
+                    }
+            }
+            if(seen.size()<2)
+                return TreeCheck.blocked("TFC не нашёл соединённых природных ветвей");
+            Object result=nativeFindLogs.invoke(null,level,root);
+            if(!(result instanceof List<?> actual)
+                ||actual.size()!=seen.size()
+                ||actual.stream().anyMatch(pos->!(pos instanceof BlockPos)
+                    ||!seen.contains(pos)))
+                return TreeCheck.blocked("Маршрут TFC не совпал с безопасной проверкой");
+            // Use TFC's exact reverse-order list, never a blanket neighbouring-log list.
+            return new TreeCheck(actual.stream().map(pos->(BlockPos)pos).toList(),null);
+        }catch(ReflectiveOperationException|RuntimeException ex){
+            return TreeCheck.blocked("Ошибка проверки направления ветвей TFC");
+        }
+    }
+
     private static List<BlockPos> safeTree(ServerLevel level,BlockPos root,UUID owner,
                                            KingdomForestData.Area area,String species) {
-        if(!treeLog(level,root,species))return List.of();
-        var queue=new ArrayDeque<BlockPos>();
-        var seen=new HashSet<BlockPos>();
-        queue.add(root.immutable());
-        while(!queue.isEmpty()){
-            if(seen.size()>=MAX_TREE)return List.of();
-            BlockPos p=queue.removeFirst();
-            if(!seen.add(p))continue;
-            if(Math.abs(p.getX()-root.getX())>12||Math.abs(p.getZ()-root.getZ())>12
-                ||Math.abs(p.getY()-root.getY())>32
-                ||!ownedHarvestLand(level,p,owner)
-                ||!treeLog(level,p,species))return List.of();
-            for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)
-                for(int dz=-1;dz<=1;dz++){
-                    if(dx==0&&dy==0&&dz==0)continue;
-                    var next=p.offset(dx,dy,dz);
-                    if(!level.hasChunkAt(next))return List.of();
-                    BlockState state=level.getBlockState(next);
-                    // Protect the whole canopy, even where it overhangs plots.
-                    // A natural canopy often crosses the selected 16x16 forest
-                    // work area; leaves may overhang it while remaining on this
-                    // owner's legally protected land. Do not require area.inside
-                    // for leaves, but never touch another citizen's chunk.
-                    if(state.is(BlockTags.LEAVES)
-                        &&!ownedHarvestLand(level,next,owner))
-                        return List.of();
-                    if(state.is(TFC_LOGS)){
-                        if(!treeLog(level,next,species)||!ownedHarvestLand(level,next,owner))
-                            return List.of();
-                        if(!seen.contains(next))queue.add(next.immutable());
-                    }
-                }
-        }
-        return seen.size()<2?List.of():List.copyOf(seen);
+        return checkTree(level,root,owner,area,species).logs();
     }
     private static boolean status(ServerLevel level,KingdomNpcData.Worker w,String message){
         String value="Лесоруб: "+message;
@@ -221,8 +265,8 @@ public final class KingdomTfcForestry {
     private static boolean near(Villager npc,BlockPos at){
         return npc.distanceToSqr(at.getX()+.5,at.getY()+.5,at.getZ()+.5)<=6.25;
     }
-    private static void walk(Villager npc,BlockPos at){
-        npc.getNavigation().moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,.8);
+    private static void walk(ServerLevel level,Villager npc,BlockPos at){
+        KingdomActionEngine.walkTo(level,npc,at,.8);
     }
     private static boolean takeAxe(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                    Container raw,BlockPos source){
@@ -240,7 +284,7 @@ public final class KingdomTfcForestry {
             w.fieldInventory.add(w.fieldTool);w.fieldTool=ItemStack.EMPTY;
             KingdomNpcData.get(level.getServer()).setDirty();
         }
-        if(!near(npc,source)){walk(npc,source);return false;}
+        if(!near(npc,source)){walk(level,npc,source);return false;}
         for(int i=0;i<raw.getContainerSize();i++){
             ItemStack stock=raw.getItem(i);
             if(axe(stock)&&raw.canTakeItem(raw,i,stock)){
@@ -289,7 +333,7 @@ public final class KingdomTfcForestry {
         for(int i=0;i<w.fieldInventory.size();i++)
             if(w.fieldInventory.get(i).is(seed)){carried=i;break;}
         if(carried<0){
-            if(!near(npc,source)){walk(npc,source);return false;}
+            if(!near(npc,source)){walk(level,npc,source);return false;}
             for(int slot=0;slot<raw.getContainerSize();slot++){
                 ItemStack stack=raw.getItem(slot);
                 if(!stack.is(seed)||!raw.canTakeItem(raw,slot,stack)
@@ -302,7 +346,7 @@ public final class KingdomTfcForestry {
             }
             return false;
         }
-        if(!near(npc,target)){walk(npc,target);return false;}
+        if(!near(npc,target)){walk(level,npc,target);return false;}
         if(!isPlantingSpot(level,target,area,w.employer,block))return false;
         ItemStack carriedStack=w.fieldInventory.get(carried);
         ItemStack consumed=carriedStack.split(1);
@@ -478,8 +522,11 @@ public final class KingdomTfcForestry {
         BlockPos source=rawSlot.pos();
         BlockPos dest=finishedSlot.pos();
         // Deliver carried physical goods first, even when the desired stock is full.
+        // Only the goods of the enterprise are goods: the belongings of the
+        // resident never reach the storage of the employer and must never
+        // block the work with a delivery that can never happen.
         boolean hasGoods=w.fieldInventory.stream().anyMatch(stack->
-            !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
+            NpcFieldWork.deliverable(w,stack)&&!validSapling(BuiltInRegistries.ITEM
                 .getKey(stack.getItem()).toString()));
         if(hasGoods){
             CHOPPING.remove(npc);
@@ -488,7 +535,7 @@ public final class KingdomTfcForestry {
                 return status(level,w,KingdomWorkerWarehouse.message(delivery.problem()));
             status(level,w,"Несёт древесину на склад");
             if(delivery.moved()||w.fieldInventory.stream().anyMatch(stack->
-                !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
+                NpcFieldWork.deliverable(w,stack)&&!validSapling(BuiltInRegistries.ITEM
                     .getKey(stack.getItem()).toString())))return delivery.moved();
         }
         long scanTick=level.getGameTime();
@@ -522,7 +569,13 @@ public final class KingdomTfcForestry {
                 }
                 if(!takeAxe(level,npc,w,raw,source)){
                     CHOPPING.remove(npc);
-                    return status(level,w,near(npc,source)?"Нет подходящего топора TFC на складе":"Идёт за топором");
+                    // The real reason of the stop: no tool on the shelf, no
+                    // way to the shelf, or the walk to the shelf.
+                    if(near(npc,source))return status(level,w,
+                        KingdomWorkerWarehouse.message(KingdomWorkerWarehouse.Problem.NO_MATERIALS));
+                    if(!KingdomWorkerWarehouse.reachable(npc,source))return status(level,w,
+                        KingdomWorkerWarehouse.message(KingdomWorkerWarehouse.Problem.NO_PATH));
+                    return status(level,w,"Идёт за топором");
                 }
                 Chop active=CHOPPING.get(npc);
                 if(active!=null){
@@ -546,8 +599,13 @@ public final class KingdomTfcForestry {
                             roots.add(p);
                         }
                 roots.sort(Comparator.comparingDouble(p->p.distSqr(npc.blockPosition())));
+                String refusal=null;
                 for(BlockPos candidate:roots){
-                    if(safeTree(level,candidate,w.employer,area,wood).isEmpty())continue;
+                    var check=checkTree(level,candidate,w.employer,area,wood);
+                    if(check.logs().isEmpty()){
+                        if(refusal==null)refusal=check.blocker();
+                        continue;
+                    }
                     sawSafeTree=true;
                     boolean reachable=near(npc,candidate)
                         &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),candidate)!=null;
@@ -557,14 +615,16 @@ public final class KingdomTfcForestry {
                         }
                     }
                     if(reachable){best=candidate;break;}
+                    if(refusal==null)refusal="Нет свободного подхода к выбранным деревьям";
                 }
                 if(best!=null){
                     if(fell(level,npc,w,area,best))return true;
                     return false;
                 }
                 if(sawSpecies){
-                    blocked=sawSafeTree?"Нет свободного подхода к выбранным деревьям":
-                        "Деревья не готовы к рубке либо пересекают чужую землю";
+                    blocked=refusal!=null?refusal:
+                        (sawSafeTree?"Нет свободного подхода к выбранным деревьям":
+                            "Деревья не готовы к рубке либо пересекают чужую землю");
                     continue;
                 }
                 if(plant(level,npc,w,area,raw,source))return true;

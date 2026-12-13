@@ -31,9 +31,9 @@ final class KingdomResidentScheduleTest {
     }
 
     @Test void theMorningAndTheEveningBelongToMca() {
-        assertEquals(KingdomResidentSchedule.Mode.MCA_LIFE,
+        assertEquals(KingdomResidentSchedule.Mode.KINGDOM_WORK,
             KingdomResidentSchedule.modeOf(at(7), true, false, false),
-            "06:00-08:00 is the life of MCA");
+            "06:00-12:00 is the work of the Kingdom");
         assertEquals(KingdomResidentSchedule.Mode.MCA_LIFE,
             KingdomResidentSchedule.modeOf(at(20), true, false, false),
             "18:00-06:00 is the life of MCA, the sleep included");
@@ -99,7 +99,7 @@ final class KingdomResidentScheduleTest {
 
     @Test void workWindowsRepeatAcrossRestartAndNegativeDayTime() {
         for (int hour=0; hour<24; hour++) {
-            boolean working = hour>=8 && hour<12 || hour>=13 && hour<18;
+            boolean working = hour>=6 && hour<12 || hour>=13 && hour<18;
             for (long offset : new long[]{-24000, 0, 24000, 2400000}) {
                 var mode = KingdomResidentSchedule.modeOf(at(hour)+offset, true, false, false);
                 assertEquals(working, KingdomResidentSchedule.working(mode), "hour="+hour);

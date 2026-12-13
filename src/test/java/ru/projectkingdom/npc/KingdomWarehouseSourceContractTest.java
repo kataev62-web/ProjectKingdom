@@ -68,4 +68,52 @@ class KingdomWarehouseSourceContractTest {
         String quick = source("KingdomNpcQuickSetup.java");
         assertTrue(quick.contains("land.storageOwner(level,position)"));
     }
+
+    @Test void theWorkerOpensTheDoorOfItsOwnWorkplace() throws Exception {
+        String engine = source("KingdomActionEngine.java");
+        // The resident opens the closed door of the hut on its way to the chest.
+        assertTrue(engine.contains("public static int openDoorsOnRoute("));
+        assertTrue(engine.contains("public static boolean openDoor("));
+        assertTrue(engine.contains("instanceof DoorBlock door"));
+        // An iron door needs a key and is never forced.
+        assertTrue(engine.contains("door.type().canOpenByHand()"));
+        // The walk to the storage clears the doors of the route first.
+        assertTrue(engine.contains("public static Outcome walkTo("));
+        String field = source("NpcFieldWork.java");
+        assertTrue(field.contains("KingdomActionEngine.walkTo(level,npc,pos,.8)"));
+        String forestry = source("KingdomTfcForestry.java");
+        assertTrue(forestry.contains("KingdomActionEngine.walkTo(level,npc,at,.8)"));
+    }
+
+    @Test void theWorkerNamesTheMissingMaterialAndTheMissingPath() throws Exception {
+        String forestry = source("KingdomTfcForestry.java");
+        assertTrue(forestry.contains("KingdomWorkerWarehouse.Problem.NO_MATERIALS"));
+        assertTrue(forestry.contains("KingdomWorkerWarehouse.Problem.NO_PATH"));
+        // The vague reason of the lumberjack is gone.
+        assertFalse(forestry.contains("\u041d\u0435\u0442 \u043f\u043e\u0434\u0445\u043e\u0434\u044f\u0449\u0435\u0433\u043e \u0442\u043e\u043f\u043e\u0440\u0430 TFC"));
+        // The storage itself is not a walkable cell: the approach decides.
+        String warehouse = source("KingdomWorkerWarehouse.java");
+        assertTrue(warehouse.contains("static java.util.List<BlockPos> approach(Villager npc, BlockPos pos)"));
+    }
+
+    @Test void theWorkerNamesTheRealReasonOfAStop() throws Exception {
+        String diagnostics = source("KingdomNpcWorkDiagnostics.java");
+        // The shift and the contract are checked before the trade itself.
+        assertTrue(diagnostics.contains("private static Status blocker(ServerLevel level, KingdomNpcData.Worker w)"));
+        assertTrue(diagnostics.contains("KingdomResidentSchedule.cause("));
+        // The schedule of MCA, the manual order and the sleep are named apart.
+        String schedule = source("KingdomResidentSchedule.java");
+        assertTrue(schedule.contains("public static String cause(MinecraftServer server, UUID resident, KingdomNpcData.Worker worker)"));
+        assertTrue(schedule.contains("\u0433\u0440\u0430\u0444\u0438\u043a MCA \u043d\u0435 \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u043d"));
+        assertTrue(schedule.contains("\u0440\u0443\u0447\u043d\u043e\u0439 \u043f\u0440\u0438\u043a\u0430\u0437 MCA"));
+        assertTrue(diagnostics.contains("\u043d\u0435\u0442 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044e\u0449\u0435\u0433\u043e \u0442\u0440\u0443\u0434\u043e\u0432\u043e\u0433\u043e \u0434\u043e\u0433\u043e\u0432\u043e\u0440\u0430"));
+        // The miner names the reason of a stopped delivery instead of a vague status.
+        String mine = source("KingdomMineWork.java");
+        assertTrue(mine.contains("KingdomWorkerWarehouse.message(delivery.problem())"));
+        assertTrue(mine.contains("var delivery=NpcFieldWork.deliver(level,npc,worker);"));
+        // The old vague status of the lumberjack is gone from the code of the trade.
+        String forestry = source("KingdomTfcForestry.java");
+        assertTrue(forestry.contains("KingdomWorkerWarehouse.message(problem)"));
+    }
 }
+

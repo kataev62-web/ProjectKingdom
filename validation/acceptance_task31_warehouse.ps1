@@ -69,7 +69,7 @@ function Stop-PortOwner([int]$port, [string]$why) {
 
 # --- RCON -------------------------------------------------------------------
 
-$password = 'kingdom-local-test'
+$password = ''
 foreach ($line in Get-Content $properties -ErrorAction SilentlyContinue) {
     if ($line -like 'rcon.password=*') { $password = $line.Substring(14) }
 }
@@ -138,6 +138,14 @@ function Chest-Items([int]$x, [int]$y, [int]$z) {
     return $out
 }
 
+# Общее количество предметов в сундуке: реальная добыча шахтёра, а не только её вид.
+function Chest-Count([int]$x, [int]$y, [int]$z) {
+    $out = Chest-Items $x $y $z
+    $total = 0
+    foreach ($hit in [regex]::Matches($out, 'Count:\s*(\d+)b')) { $total += [int]$hit.Groups[1].Value }
+    return $total
+}
+
 # Кладёт настоящий предмет в настоящий сундук и проверяет, что он там лежит.
 function Put-Item([int]$x, [int]$y, [int]$z, [int]$slot, [string]$item, [int]$count) {
     $answer = Rcon "item replace block $x $y $z container.$slot with $item $count"
@@ -162,6 +170,20 @@ function Block-Is([int]$x, [int]$y, [int]$z, [string]$block) {
             $x, $y, $z, $block) | Out-Null
     $out = Rcon 'scoreboard players get #probe task31probe'
     return ($out -match 'has 0')
+}
+
+# Ставит мир в рабочее время и держит жителей поселения в зоне симуляции.
+function Prepare-World([int]$x, [int]$y, [int]$z) {
+    Write-Report ("[приёмка] точка возрождения: " + (Rcon "setworldspawn $x $y $z"))
+    Write-Report ("[приёмка] дневной цикл: " + (Rcon 'gamerule doDaylightCycle false'))
+    $day = Rcon 'time query daytime'
+    Write-Report ("[приёмка] время до: $day")
+    $current = 0
+    if ($day -match 'day time is (\d+)') { $current = [int]$matches[1] }
+    $target = 2000
+    $delta = ($target - $current + 24000) % 24000
+    if ($delta -gt 0) { Rcon "time add ticks $delta" | Out-Null }
+    Write-Report ("[приёмка] время после: " + (Rcon 'time query daytime'))
 }
 
 # --- работники ---------------------------------------------------------------
@@ -201,15 +223,26 @@ function Worker-Status([int]$id) {
 }
 
 # Кладёт предмет в личную сумку жителя: его личное имущество.
-function Put-Personal([string]$uuid, [int]$slot, [string]$item, [int]$count) {
-    foreach ($kind in @('mca:male_villager', 'mca:female_villager', 'minecraft:villager')) {
-        $answer = Rcon ("execute in minecraft:overworld as @e[type={0}] run data get entity @s UUID" -f $kind)
-        if ($answer -notmatch [regex]::Escape($uuid)) { continue }
-        $out = Rcon ("item replace entity @e[type={0},limit=1] container.{1} with {2} {3}" -f $kind, $slot, $item, $count)
-        Write-Report ("  > личное {0} x{1} жителю {2} => {3}" -f $item, $count, $uuid, $out)
-        return $true
+# Команда item replace не работает с жителем MCA: его сумка пишется в NBT.
+function Put-Personal([int]$id, [int]$slot, [string]$item, [int]$count) {
+    $place = Rcon "knpc needs $id"
+    if ($place -notmatch 'позиция: minecraft:overworld (-?\d+), (-?\d+), (-?\d+)') {
+        Write-Report ("  > личное {0} x{1} жителю #{2} => позиция не найдена" -f $item, $count, $id)
+        return $false
     }
-    Write-Report ("  > личное {0} x{1} жителю {2} => сущность не найдена" -f $item, $count, $uuid)
+    $x = [int]$matches[1]; $y = [int]$matches[2]; $z = [int]$matches[3]
+    foreach ($kind in @('mca:female_villager', 'mca:male_villager', 'minecraft:villager')) {
+        foreach ($try in @($slot) + (0..8 | Where-Object { $_ -ne $slot })) {
+            $out = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} run data modify entity @e[type={3},sort=nearest,limit=1,distance=..3] Inventory append value {{Slot:{4}b,id:'{5}',Count:{6}b}}" -f $x, $y, $z, $kind, $try, $item, $count)
+            if ($out -notmatch 'No entity was found|Unknown option|Expected|ошибка|Error') {
+                $check = Rcon ("execute in minecraft:overworld positioned {0} {1} {2} run data get entity @e[type={3},sort=nearest,limit=1,distance=..3] Inventory" -f $x, $y, $z, $kind)
+                $inside = $check -match [regex]::Escape($item)
+                Write-Report ("  > личное {0} x{1} жителю #{2} ({3},{4},{5}) слот {6} => {7} | в сумке: {8}" -f $item, $count, $id, $x, $y, $z, $try, $out, $check)
+                if ($inside) { return $true }
+            }
+        }
+    }
+    Write-Report ("  > личное {0} x{1} жителю #{2} => не удалось положить в сумку" -f $item, $count, $id)
     return $false
 }
 
@@ -243,10 +276,29 @@ Copy-Item $WorldSource $target -Recurse -Force
 Get-ChildItem $target -Filter 'session.lock' -ErrorAction SilentlyContinue |
     ForEach-Object { try { [System.IO.File]::Delete($_.FullName) } catch { } }
 
+    # Счётчики работы копии мира: срубленные деревья и смены шахтёра.
+    # Их нужно прочитать до старта сервера: работник начинает работать сразу.
+    $lumberDaysStart = 0
+    $minerDaysStart = 0
+    & py -3 (Join-Path $PSScriptRoot 'worker_workdays.py') (Join-Path $target 'data\kingdom_npc_v1.dat') 2>&1 |
+        ForEach-Object {
+            if ($_ -match 'job=lumberjack workdays=(\d+)') { $lumberDaysStart = [int]$matches[1] }
+            if ($_ -match 'job=miner workdays=(\d+)') { $minerDaysStart = [int]$matches[1] }
+        }
+    Write-Report ("[приёмка] смены работы в копии мира: лесоруб {0}, шахтёр {1}" -f $lumberDaysStart, $minerDaysStart)
+
+    # Рабочее время смены: 09:00 по времени Minecraft.
+& py -3 (Join-Path $PSScriptRoot 'set_world_time.py') (Join-Path $target 'level.dat') 3000 | ForEach-Object {
+    Write-Report "[приёмка] $_"
+}
+
 $content = Get-Content $properties -Raw
 $content = [regex]::Replace($content, '(?m)^level-name=.*$', "level-name=$AcceptName")
+# The residents of the settlement are twelve chunks away from the point of
+# spawning: without a wide simulation area they never tick and never work.
+$content = [regex]::Replace($content, '(?m)^simulation-distance=.*$', 'simulation-distance=12')
 Set-Content -Path $properties -Value $content -Encoding ASCII -NoNewline
-Write-Report "[приёмка] level-name=$AcceptName"
+Write-Report "[приёмка] level-name=$AcceptName, simulation-distance=12"
 
 # --- 4. запуск сервера -------------------------------------------------------
 
@@ -299,25 +351,76 @@ try {
             @($minerStore.raw.x, $minerStore.raw.z))) {
         Rcon ("forceload add {0} {1}" -f $point[0], $point[1]) | Out-Null
     }
-    Start-Sleep -Seconds 10
+    Prepare-World $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
+    # Поселение целиком: склад, лес и шахта должны тикать.
+    $chunkX = [int]($lumberStore.raw.x / 16)
+    $chunkZ = [int]($lumberStore.raw.z / 16)
+    Rcon ("forceload add {0} {1} {2} {3}" -f ($chunkX - 4), ($chunkZ - 4), ($chunkX + 4), ($chunkZ + 4)) | Out-Null
+    Start-Sleep -Seconds 15
 
     # --- 6. №1 назначение склада ----------------------------------------------
     $lumberStatus = Worker-Status $lumber
     $minerStatus = Worker-Status $miner
     Write-Report ("[приёмка] лесоруб: {0}" -f $lumberStatus)
     Write-Report ("[приёмка] шахтёр: {0}" -f $minerStatus)
-    $accessOk = ($lumberStatus -notmatch 'Нет доступа к назначенным складам') `
-        -and ($lumberStatus -notmatch 'Склад предприятия не назначен') `
-        -and ($minerStatus -notmatch 'Нет доступа к назначенным складам') `
-        -and ($minerStatus -notmatch 'Склад предприятия не назначен')
+    $blocked = 'Нет доступа к назначенным складам|Склад предприятия не назначен|Нет прав доступа|Склад сырья предприятия не назначен|Нет пути к складу|Склад предприятия не загружен'
+    $accessOk = ($lumberStatus -notmatch $blocked) `
+        -and ($minerStatus -notmatch $blocked)
     Check '№1 назначение склада' $accessOk `
         ("лесоруб: {0} | шахтёр: {1}" -f $lumberStatus, $minerStatus)
 
-    # Настоящий инструмент на настоящем складе сырья лесоруба.
+    # --- 6а. §5 склад без материалов: работник называет настоящую причину ---
+    Write-Report ''
+    Write-Report '[приёмка] опустошаю склад сырья лесоруба: топора на складе нет'
+    Clear-Chest $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
+    # И рабочий инструмент в руках работника снят: иначе работник продолжит
+    # работу и не назовёт настоящую причину остановки.
+    Write-Report ("[приёмка] рабочий инструмент лесоруба снят: {0}" -f (Rcon "knpc tool $lumber clear"))
+    $starved = $false
+    $lumberStatus = ''
+    $starveDeadline = (Get-Date).AddSeconds(300)
+    while ((Get-Date) -lt $starveDeadline) {
+        Start-Sleep -Seconds 15
+        $lumberStatus = Worker-Status $lumber
+        Write-Report ("  > лесоруб без топора: {0}" -f $lumberStatus)
+        if ($lumberStatus -match 'Нет подходящего топора|нет нужных материалов|нужен топор|Нет прав доступа|Склад предприятия') {
+            $starved = $true
+            break
+        }
+    }
+    Check '№5a причина остановки названа' $starved ("состояние: {0}" -f $lumberStatus)
+
+    # --- 6б. §6 пополнение склада: работник сам возобновляет работу ---------
+    Write-Report ''
+    Write-Report '[приёмка] пополняю склад сырья лесоруба настоящим топором'
     Put-Item $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z 0 $axe 1 | Out-Null
     Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 0 $beam 32 | Out-Null
+    # Настил, лестницы и ограда шахты: без них шахтёр не может копать дальше.
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 20 'minecraft:oak_planks' 64 | Out-Null
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 21 'minecraft:ladder' 32 | Out-Null
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 22 'minecraft:oak_fence' 32 | Out-Null
     # Личное имущество жителя: еда не должна попасть на склад предприятия.
-    Put-Personal $workers[$lumber].uuid 0 $bread 4 | Out-Null
+    Put-Personal $lumber 0 $bread 4 | Out-Null
+    $resumed = $false
+    $axeTaken = $false
+    $resumeDeadline = (Get-Date).AddSeconds(300)
+    while ((Get-Date) -lt $resumeDeadline) {
+        Start-Sleep -Seconds 15
+        $lumberStatus = Worker-Status $lumber
+        $lumberItems = Chest-Items $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
+        Write-Report ("  > лесоруб после пополнения: {0} | склад сырья: {1}" -f $lumberStatus, $lumberItems)
+        if ($lumberItems -notmatch [regex]::Escape($axe)) {
+            # Топор ушёл со склада: работник сам взял его и продолжил работу.
+            $axeTaken = $true
+            $resumed = $true
+            break
+        }
+        if ($lumberStatus -match 'Идёт за топором|Рубит|Идёт к дереву|Несёт древесину') {
+            $resumed = $true
+            break
+        }
+    }
+    Check '№5b работа возобновилась после пополнения' $resumed ("состояние: {0}" -f $lumberStatus)
 
     # --- 7. живой прогон ------------------------------------------------------
     Write-Report ''
@@ -329,6 +432,8 @@ try {
     $personalLeak = $false
     $lumberWork = $false
     $minerWork = $false
+    $lumberDays = $lumberDaysStart
+    $minerDays = $minerDaysStart
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 30
         $lumberStatus = Worker-Status $lumber
@@ -336,55 +441,95 @@ try {
         $lumberItems = Chest-Items $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
         $lumberDone = Chest-Items $lumberStore.finished.x $lumberStore.finished.y $lumberStore.finished.z
         $minerDone = Chest-Items $minerStore.finished.x $minerStore.finished.y $minerStore.finished.z
+        $minerCount = Chest-Count $minerStore.finished.x $minerStore.finished.y $minerStore.finished.z
         Write-Report ("  > {0} | лесоруб: {1}" -f (Get-Date -Format 'HH:mm:ss'), $lumberStatus)
         Write-Report ("  > шахтёр: {0}" -f $minerStatus)
         Write-Report ("  > склад сырья лесоруба: {0}" -f $lumberItems)
         Write-Report ("  > склад продукции лесоруба: {0}" -f $lumberDone)
         Write-Report ("  > склад продукции шахтёра: {0}" -f $minerDone)
+        $stock = Rcon "knpc stock $lumber"
+        if ($stock -match 'workdays=(\d+)') { $lumberDays = [int]$matches[1] }
+        $stock = Rcon "knpc stock $miner"
+        if ($stock -match 'workdays=(\d+)') { $minerDays = [int]$matches[1] }
+        Write-Report ("  > смены работы: лесоруб {0}, шахтёр {1}" -f $lumberDays, $minerDays)
         if ($lumberItems -notmatch [regex]::Escape($axe)) { $axeTaken = $true }
         if ($lumberDone -match 'tfc:wood/log/') { $lumberWood = $true }
         if ($minerDone -match 'tfc:') { $minerOre = $true }
         if ($lumberDone -match 'minecraft:bread') { $personalLeak = $true }
-        if ($lumberStatus -match 'Рубит|Срублено|Топор') { $lumberWork = $true }
+        if ($lumberStatus -match 'Рубит|Срублено|топор|Топор') { $lumberWork = $true }
         if ($minerStatus -match 'Добывает|балк|креплен') { $minerWork = $true }
-        if ($axeTaken -and $lumberWood -and $minerOre -and -not $personalLeak) { break }
+        $lumberTrees = $lumberDays - $lumberDaysStart
+        if ($lumberTrees -ge 1) { $lumberWork = $true }
+        Write-Report ("  > срублено деревьев: {0}" -f $lumberTrees)
+        if ($axeTaken -and $lumberWood -and $minerOre -and $minerCount -gt 64 `
+            -and $lumberTrees -ge 2 -and -not $personalLeak) { break }
     }
 
     Check '№2 получение инструментов' $axeTaken `
         ("топор {0} взят лесорубом со склада сырья" -f $axe)
-    Check '№3 работа шахтёра' ($minerWork -and $minerOre) `
-        ("состояние: {0} | продукция шахтёра: {1}" -f $minerStatus, $minerDone)
-    Check '№4 работа лесоруба' ($lumberWork -and $lumberWood) `
-        ("состояние: {0} | продукция лесоруба: {1}" -f $lumberStatus, $lumberDone)
+    $minerShifts = $minerDays - $minerDaysStart
+    $minerCount = Chest-Count $minerStore.finished.x $minerStore.finished.y $minerStore.finished.z
+    Check '№3 работа шахтёра' ($minerWork -and $minerOre -and $minerCount -gt 64) `
+        ("состояние: {0} | продукция шахтёра: {1} | сдано единиц: {2}" -f $minerStatus, $minerDone, $minerCount)
+    $lumberTrees = $lumberDays - $lumberDaysStart
+    Check '№4 работа лесоруба' ($lumberWork -and $lumberWood -and $lumberTrees -ge 2) `
+        ("состояние: {0} | продукция лесоруба: {1} | срублено деревьев: {2}" -f $lumberStatus, $lumberDone, $lumberTrees)
     Check '№6 личное имущество' (-not $personalLeak) `
         ("хлеб в складе продукции: {0}" -f $personalLeak)
 
-    # --- 8. №5 пополнение склада ---------------------------------------------
+    # --- 8б. §4.5 посадка саженцев -------------------------------------------
     Write-Report ''
-    Write-Report "[приёмка] опустошаю склад сырья лесоруба"
-    Clear-Chest $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z
-    $starved = $false
-    $starveDeadline = (Get-Date).AddSeconds(240)
-    while ((Get-Date) -lt $starveDeadline) {
-        Start-Sleep -Seconds 20
-        $lumberStatus = Worker-Status $lumber
-        Write-Report ("  > лесоруб без материалов: {0}" -f $lumberStatus)
-        if ($lumberStatus -match 'Нет подходящего топора|нет нужных материалов|Нет прав|Склад предприятия') {
-            $starved = $true
-            break
+    Write-Report "[приёмка] проверяю посадку саженцев лесорубом"
+    $forest = (& py -3 (Join-Path $PSScriptRoot 'forest_area.py') (Join-Path $target 'data\kingdom_forests_v1.dat') 2>&1 | Out-String)
+    $forest = ($forest -replace "`r?`n", ' ').Trim()
+    Write-Report ("[приёмка] лесной участок: {0}" -f $forest)
+    if ($forest -match 'minX=(-?\d+) maxX=(-?\d+) minZ=(-?\d+) maxZ=(-?\d+) y=(-?\d+) sapling=(\S+) min=(\d+) max=(\d+)') {
+        $minX = [int]$matches[1]; $maxX = [int]$matches[2]
+        $minZ = [int]$matches[3]; $maxZ = [int]$matches[4]
+        $areaY = [int]$matches[5]; $sapling = $matches[6]
+        $maxLogs = [int]$matches[8]
+        $kind = $sapling.Substring('tfc:wood/sapling/'.Length)
+        $log = 'tfc:wood/log/' + $kind
+        # Норма запаса достигнута: лесоруб перестаёт рубить и сажает саженцы.
+        # Бревно TFC складывается только по 16: норма запаса набирается по слотам.
+        $perSlot = 16
+        for ($s = 0; $s -lt 27; $s++) {
+            $count = [int][Math]::Min($perSlot, $maxLogs - $s * $perSlot)
+            if ($count -le 0) { break }
+            Put-Item $lumberStore.finished.x $lumberStore.finished.y $lumberStore.finished.z $s $log $count | Out-Null
         }
+        Put-Item $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z 8 $sapling 8 | Out-Null
+        # Лесоруб должен быть без древесины в руках, иначе он упрётся в
+        # полный склад и никогда не возьмёт саженец.
+        $emptyDeadline = (Get-Date).AddSeconds(240)
+        while ((Get-Date) -lt $emptyDeadline) {
+            $statusText = Worker-Status $lumber
+            Write-Report ("  > лесоруб перед нормой запаса: {0}" -f $statusText)
+            if ($statusText -match 'Идёт к дереву|Рубит дерево|Идёт за топором') { break }
+            Start-Sleep -Seconds 10
+        }
+        $planted = $false
+        $plantDeadline = (Get-Date).AddSeconds(360)
+        while ((Get-Date) -lt $plantDeadline) {
+            Start-Sleep -Seconds 20
+            for ($x = $minX + 1; $x -lt $maxX; $x += 4) {
+                for ($z = $minZ + 1; $z -lt $maxZ; $z += 4) {
+                    if (Block-Is $x ($areaY + 1) $z $sapling) {
+                        $saplingY = $areaY + 1
+                        Write-Report ("  > саженец {0} на {1},{2},{3}" -f $sapling, $x, $saplingY, $z)
+                        $planted = $true
+                        break
+                    }
+                }
+                if ($planted) { break }
+            }
+            if ($planted) { break }
+            Write-Report ("  > саженцев пока нет, состояние лесоруба: {0}" -f (Worker-Status $lumber))
+        }
+        Check '№4b посадка саженцев' $planted ("саженец {0} на лесном участке" -f $sapling)
+    } else {
+        Check '№4b посадка саженцев' $false ("данные участка не прочитаны: {0}" -f $forest)
     }
-    Check '№5a причина остановки названа' $starved ("состояние: {0}" -f $lumberStatus)
-    Put-Item $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z 0 $axe 1 | Out-Null
-    $resumed = $false
-    $resumeDeadline = (Get-Date).AddSeconds(300)
-    while ((Get-Date) -lt $resumeDeadline) {
-        Start-Sleep -Seconds 20
-        $lumberStatus = Worker-Status $lumber
-        Write-Report ("  > лесоруб после пополнения: {0}" -f $lumberStatus)
-        if ($lumberStatus -match 'Рубит|Срублено|Идёт за топором') { $resumed = $true; break }
-    }
-    Check '№5b работа возобновилась после пополнения' $resumed ("состояние: {0}" -f $lumberStatus)
 
     # --- 9. №7 перезапуск мира -----------------------------------------------
     Write-Report ''
@@ -403,8 +548,7 @@ try {
         Check '№7 привязки сохранены после перезапуска' $kept ("склады: {0}" -f $after.text)
         $statusAfter = Worker-Status $lumber
         Write-Report ("[приёмка] лесоруб после перезапуска: {0}" -f $statusAfter)
-        $works = $statusAfter -notmatch 'Нет доступа к назначенным складам' `
-            -and $statusAfter -notmatch 'Склад предприятия не назначен'
+        $works = $statusAfter -notmatch $blocked
         Check '№7 работа продолжается после перезапуска' $works ("состояние: {0}" -f $statusAfter)
     }
 } catch {

@@ -137,9 +137,11 @@ public final class KingdomMineSupportBuilder {
         }
         if(sample.isEmpty())return Result.NO_STOCK;
         if(!KingdomWorkerWarehouse.inReach(npc,pos)){
-            if(!KingdomWorkerWarehouse.reachable(npc,pos))return Result.NO_PATH;
-            KingdomActionEngine.navigateMine(level,npc,worker,pos,.75);
-            return Result.WALKING;
+            // The miner climbs his own shaft: the ground pathfinder cannot
+            // plan a vertical ladder, so the route of the mine decides.
+            var outcome=KingdomActionEngine.navigateMine(level,npc,worker,pos,.75);
+            if(outcome.status()==KingdomActionEngine.Status.MOVING)return Result.WALKING;
+            if(!KingdomWorkerWarehouse.inReach(npc,pos))return Result.NO_PATH;
         }
         ItemStack request=sample.copy();request.setCount(missing);
         if(missing>0&&!NpcFieldWork.canFit(worker,java.util.List.of(request)))return Result.NEED_CLEAR_POCKETS;

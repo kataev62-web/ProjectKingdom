@@ -43,6 +43,24 @@ public final class TownsteadNpcCompatibility {
         }
     };
 
+    /**
+     * Whether the resident collapsed: a real danger.
+     *
+     * <p>The Kingdom never takes the navigation of a collapsed resident.
+     */
+    public static boolean collapsed(Villager resident) {
+        if (resident == null || !KingdomMcaAdapter.isResident(resident)
+                || !ModList.get().isLoaded("townstead")) return false;
+        Access access = ACCESS.get(resident.getClass());
+        if (access.collapse() == null) return true;
+        try {
+            return Boolean.TRUE.equals(access.collapse().invoke(null, resident));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            warn(error);
+            return true;
+        }
+    }
+
     /** Unknown installed Townstead APIs prevent Kingdom from taking a work lease. */
     public static boolean mustRest(Villager resident) {
         if (resident == null || !KingdomMcaAdapter.isResident(resident)

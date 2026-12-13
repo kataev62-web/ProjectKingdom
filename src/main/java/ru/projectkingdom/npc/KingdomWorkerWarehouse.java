@@ -154,7 +154,21 @@ public final class KingdomWorkerWarehouse {
     public static boolean reachable(Villager npc, BlockPos pos) {
         if (npc == null || pos == null) return false;
         if (inReach(npc, pos)) return true;
-        var path = npc.getNavigation().createPath(pos, 0);
-        return path != null && path.canReach();
+        // The storage itself is not a walkable cell: the approach decides.
+        for (BlockPos candidate : approach(npc, pos)) {
+            var path = npc.getNavigation().createPath(candidate, 0);
+            if (path != null && path.canReach()) return true;
+        }
+        return false;
+    }
+
+    /** The cells a resident may stand on to handle the storage. */
+    static java.util.List<BlockPos> approach(Villager npc, BlockPos pos) {
+        var cells = new java.util.ArrayList<BlockPos>();
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            cells.add(pos.relative(side));
+        cells.sort(java.util.Comparator.comparingDouble(at ->
+            npc.distanceToSqr(at.getX() + .5, at.getY(), at.getZ() + .5)));
+        return cells;
     }
 }

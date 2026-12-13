@@ -129,7 +129,7 @@ public final class NpcFieldWork {
         Container c=slot.container();
         if(!KingdomWorkerWarehouse.inReach(npc,pos)){
             if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);
-            else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);
+            else KingdomActionEngine.walkTo(level,npc,pos,.8);
             return false;
         }
         for(int i=0;i<c.getContainerSize();i++){
@@ -146,6 +146,21 @@ public final class NpcFieldWork {
     }
     /** The result of a delivery: what moved and what stopped the worker. */
     public record Delivery(boolean moved, KingdomWorkerWarehouse.Problem problem) {}
+
+    /**
+     * Whether the stack is a good of the enterprise that the delivery would
+     * really hand over.
+     *
+     * <p>The belongings of the resident never reach the storage of the
+     * employer. A resident that carries such a thing is not a resident that
+     * carries goods: the work must not wait for a delivery that can never
+     * happen.
+     */
+    public static boolean deliverable(KingdomNpcData.Worker w, ItemStack stack) {
+        if (w == null || stack == null || stack.isEmpty()) return false;
+        if (!KingdomProfessionWork.isCargo(w, stack)) return false;
+        return !residentFood(stack);
+    }
 
     /** Route harvested stock into a marked finished warehouse. Unemployed keep it in a persistent personal inventory. */
     static boolean deposit(ServerLevel level,Villager npc, KingdomNpcData.Worker w){
@@ -165,11 +180,26 @@ public final class NpcFieldWork {
         BlockPos pos=slot.pos();
         Container c=slot.container();
         if(!KingdomWorkerWarehouse.inReach(npc,pos)){
-            if(!KingdomWorkerWarehouse.reachable(npc,pos))
-                return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
-            if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);
-            else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);
-            return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+            if("miner".equals(w.job)){
+                // The miner climbs his own shaft: the ground pathfinder cannot
+                // plan a vertical ladder, so the route of the mine decides.
+                var outcome=KingdomActionEngine.navigateMine(level,npc,w,pos,.8);
+                if(outcome.status()==KingdomActionEngine.Status.MOVING)
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+                if(!KingdomWorkerWarehouse.inReach(npc,pos))
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+            } else {
+                // The doors of the route are physical obstacles: they are
+                // opened before the reachability is judged, otherwise the
+                // closed door of the hut would hide the real route.
+                KingdomActionEngine.openDoorsOnRoute(level,npc,pos);
+                if(!KingdomWorkerWarehouse.reachable(npc,pos))
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+                var outcome=KingdomActionEngine.walkTo(level,npc,pos,.8);
+                if(outcome.failed())
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+                return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+            }
         }
         boolean moved=false;
         java.util.Set<String> reservedSeeds=new java.util.HashSet<>();

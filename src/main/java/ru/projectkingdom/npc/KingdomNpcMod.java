@@ -919,6 +919,19 @@ public final class KingdomNpcMod {
                 +" | позиция: "+position(src,w));
             return 1;
         })));
+        // The working tool of a worker is taken away by the operator only:
+        // the worker must name the real reason of its stop, not an old status.
+        root.then(Commands.literal("tool").requires(src -> src.hasPermission(2))
+            .then(Commands.argument("id", IntegerArgumentType.integer(1))
+            .then(Commands.literal("clear").executes(ctx -> {
+                var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
+                if(w==null){reply(src,"NPC not found");return 0;}
+                boolean had=!w.fieldTool.isEmpty();
+                w.fieldTool=ItemStack.EMPTY;
+                KingdomNpcData.get(src.getServer()).setDirty();
+                reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было"));
+                return had?1:0;
+            }))));
         root.then(Commands.literal("settlement").then(Commands.argument("id", IntegerArgumentType.integer(1))
             .then(Commands.argument("name", StringArgumentType.word()).executes(ctx -> {
                 var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
@@ -1398,6 +1411,9 @@ public final class KingdomNpcMod {
                             && KingdomNpcDuty.autonomousOrder(worker.order));
                 if (shift) {
                     KingdomMcaShiftArbiter.hold(resident);
+                    // The shift of the Kingdom takes the resident from his bed:
+                    // his private sleep ends when the paid work begins.
+                    if (resident.isSleeping()) resident.stopSleeping();
                     if("miner".equals(worker.job))KingdomActionEngine.maintainClimb(resident);
                     if (mode == KingdomResidentSchedule.Mode.EVACUATING) {
                         KingdomResidentRestController.evacuate(level, resident);
