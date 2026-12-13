@@ -5,15 +5,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.BlockEntity;
+
 
 /** Conservative, server-only chest-to-chest hauling: existing items move, never spawn. */
 public final class NpcLogistics {
     private NpcLogistics() {}
 
     public static boolean isContainer(ServerLevel level, BlockPos pos) {
-        BlockEntity entity = level.getBlockEntity(pos);
-        return entity instanceof Container;
+        return KingdomContainerAccess.resolve(level,pos)!=null;
     }
 
     public static void tick(ServerLevel level, Villager npc, KingdomNpcData.Worker worker) {
@@ -24,6 +23,7 @@ public final class NpcLogistics {
         KingdomTerritories access=KingdomTerritories.get(level.getServer());
         BlockPos source=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
         BlockPos destination=new BlockPos(worker.destX,worker.destY,worker.destZ);
+        if(KingdomContainerAccess.samePhysicalStorage(level,source,destination))return;
         if (!access.usable(level,source,worker.employer,"raw") || !access.usable(level,destination,worker.employer,"finished")) return;
 
         BlockPos target = worker.cargo.isEmpty() ? new BlockPos(worker.sourceX, worker.sourceY, worker.sourceZ) : new BlockPos(worker.destX, worker.destY, worker.destZ);
@@ -33,8 +33,8 @@ public final class NpcLogistics {
             return;
         }
         npc.getNavigation().stop();
-        BlockEntity be=level.getBlockEntity(target);
-        if (!(be instanceof Container chest)) return;
+        Container chest=KingdomContainerAccess.resolve(level,target);
+        if(chest==null)return;
         if (worker.cargo.isEmpty()) {
             for (int i=0;i<chest.getContainerSize();i++) {
                 ItemStack original=chest.getItem(i);
@@ -44,30 +44,14 @@ public final class NpcLogistics {
                 if (extracted.isEmpty()) continue;
                 worker.cargo=extracted.copy();
                 chest.setChanged();
+                KingdomNpcData.get(level.getServer()).setDirty();
                 return;
             }
         } else {
-            ItemStack remaining=worker.cargo.copy();
-            for (int i=0;i<chest.getContainerSize() && !remaining.isEmpty();i++) {
-                if (!chest.canPlaceItem(i,remaining)) continue;
-                ItemStack existing=chest.getItem(i);
-                if (existing.isEmpty()) {
-                    int move=Math.min(remaining.getCount(),Math.min(remaining.getMaxStackSize(),chest.getMaxStackSize()));
-                    ItemStack placed=remaining.copy(); placed.setCount(move);
-                    chest.setItem(i,placed); remaining.shrink(move);
-                } else if (ItemStack.isSameItemSameTags(existing,remaining)) {
-                    int free=Math.min(existing.getMaxStackSize(),chest.getMaxStackSize())-existing.getCount();
-                    if (free<=0) continue;
-                    int move=Math.min(free,remaining.getCount());
-                    existing.grow(move); remaining.shrink(move);
-                    chest.setChanged();
-                }
-            }
-            if (remaining.getCount()!=worker.cargo.getCount()) {
-                chest.setChanged();
-                if (remaining.isEmpty()) worker.deliveredItems+=worker.cargo.getCount();
-                else worker.deliveredItems+=worker.cargo.getCount()-remaining.getCount();
-                worker.cargo=remaining;
+            int delivered=KingdomResidentInventory.insertCount(chest,worker.cargo);
+            if(delivered>0){
+                worker.deliveredItems+=delivered;
+                KingdomNpcData.get(level.getServer()).setDirty();
             }
         }
     }

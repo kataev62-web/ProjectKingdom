@@ -49,8 +49,9 @@ public final class KingdomContainerAccess {
 
     /** A double chest is one physical inventory, even when bindings point to opposite halves. */
     public static boolean samePhysicalStorage(ServerLevel level,BlockPos first,BlockPos second){
+        if(first==null||second==null)return false;
         if(first.equals(second))return true;
-        if(level==null||first==null||second==null
+        if(level==null
                 ||first.distManhattan(second)!=1
                 ||!level.hasChunkAt(first)||!level.hasChunkAt(second))return false;
         var a=level.getBlockState(first);
@@ -59,7 +60,8 @@ public final class KingdomContainerAccess {
                 && a.getValue(ChestBlock.TYPE)!=ChestType.SINGLE
                 && b.getValue(ChestBlock.TYPE)!=ChestType.SINGLE
                 && a.getValue(ChestBlock.TYPE)!=b.getValue(ChestBlock.TYPE)
-                && a.getValue(ChestBlock.FACING)==b.getValue(ChestBlock.FACING);
+                && a.getValue(ChestBlock.FACING)==b.getValue(ChestBlock.FACING)
+                && first.relative(ChestBlock.getConnectedDirection(a)).equals(second);
     }
     private static final class ModdedContainer implements Container {
         private final BlockEntity entity;

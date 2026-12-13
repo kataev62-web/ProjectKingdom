@@ -128,15 +128,15 @@ public final class KingdomNpcQuickSetup {
         String label=role==EnterpriseBindingRole.RAW_STORAGE?"raw":"finished";
         var registered=firms.storageBinding(enterprise,role);
         if(registered!=null&&registered.dimension().equals(level.dimension().location().toString())
-                &&!registered.pos().equals(excluded)
+                &&!KingdomContainerAccess.samePhysicalStorage(level,registered.pos(),excluded)
                 &&registered.pos().distSqr(center)<=36
                 &&acceptable(level,registered.pos(),owner,label,enterprise,firms)
                 &&NpcLogistics.isContainer(level,registered.pos()))return registered.pos();
         BlockPos best=null;double distance=Double.MAX_VALUE;
         for(int x=-7;x<=7;x++)for(int y=-3;y<=3;y++)for(int z=-7;z<=7;z++){
             BlockPos p=center.offset(x,y,z);
-            if(p.equals(excluded)||p.distSqr(center)>36||!level.hasChunkAt(p)
-                ||!NpcLogistics.isContainer(level,p)
+            if(KingdomContainerAccess.samePhysicalStorage(level,p,excluded)||p.distSqr(center)>36||!level.hasChunkAt(p)
+                ||!(level.getBlockEntity(p) instanceof net.minecraft.world.Container)
                 ||!acceptable(level,p,owner,label,enterprise,firms))continue;
             double score=p.distSqr(center);
             if(score<distance){best=p.immutable();distance=score;}
@@ -255,7 +255,7 @@ public final class KingdomNpcQuickSetup {
                 EnterpriseBindingRole.FINISHED_STORAGE,source):null;
         if(warehousesRequired&&(source==null||dest==null))return new Result(false,
             "Возле «"+business.name()+"» не найдены ДВА разных склада на своей земле. "
-            +"Поставь сундуки в пределах 7 блоков от ядра или привяжи склады предприятия.");
+            +"Поставь сундуки в пределах 6 блоков от ядра или привяжи склады предприятия.");
         if(warehousesRequired&&
             (!register(level,firms,business.id(),owner,source,"raw",EnterpriseBindingRole.RAW_STORAGE)
             ||!register(level,firms,business.id(),owner,dest,"finished",

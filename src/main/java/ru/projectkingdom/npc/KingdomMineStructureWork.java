@@ -224,7 +224,7 @@ public final class KingdomMineStructureWork {
         Result access=approachDeck(level,npc,at);
         if(access!=Result.READY)return access;
         if(!state.isAir()) {
-            if(!KingdomMineTools.equip(level,npc,w,KingdomMineTools.required(state))) {
+            if(!KingdomMineTools.equip(level,npc,w,KingdomMineTools.required(state),state)) {
                 lastReason=KingdomMineTools.lastReason();return Result.NEED_TOOL;
             }
             if(!KingdomMineWork.safeToBreak(level,at,w)

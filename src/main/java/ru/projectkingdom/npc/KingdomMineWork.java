@@ -299,10 +299,8 @@ public final class KingdomMineWork {
                     status(level,worker,"Неподходящий блок для проходки");
                     return false;
                 }
-                if(!KingdomMineTools.equip(level,npc,worker,needed)){
-                    status(level,worker,needed==KingdomMineTools.Tool.SHOVEL
-                        ?"Нужна лопата для грунта на складе сырья"
-                        :"Нужна кирка для камня на складе сырья");
+                if(!KingdomMineTools.equip(level,npc,worker,needed,level.getBlockState(target))){
+                    status(level,worker,KingdomMineTools.lastReason());
                     return false;
                 }
                 if (!safeToBreak(level,target,worker)) {status(level,worker,"Проходка остановлена: опасная или защищённая порода");return false;}

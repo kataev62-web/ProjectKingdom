@@ -44,7 +44,7 @@ public final class KingdomMineSupportExcavation {
             if(block.is(net.minecraft.world.level.block.Blocks.LADDER)
                 ||KingdomMineStructureWork.isDeckBlock(block))return Result.UNSAFE;
             if(!KingdomMineTools.equip(level,npc,worker,
-                    KingdomMineTools.required(block)))return Result.UNSAFE;
+                    KingdomMineTools.required(block),block))return Result.UNSAFE;
             if(!KingdomMineWork.safeToBreak(level,pos,worker)
                 ||KingdomMineSupportSafety.inspect(level,pos)
                     !=KingdomMineSupportSafety.Result.SAFE)return Result.UNSAFE;

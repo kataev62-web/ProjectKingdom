@@ -26,7 +26,9 @@ public final class KingdomNpcFoodRoutine {
         BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
         if(!level.hasChunkAt(pos) || !KingdomTerritories.get(level.getServer())
                 .usable(level,pos,owner,"finished")
-                || !(level.getBlockEntity(pos) instanceof Container foodStore))return false;
+                )return false;
+        Container foodStore=KingdomContainerAccess.resolve(level,pos);
+        if(foodStore==null)return false;
         int selected=-1, top=Integer.MIN_VALUE;
         long bestExpiry=Long.MAX_VALUE;
         long now=KingdomFoodFreshness.now();
@@ -54,7 +56,9 @@ public final class KingdomNpcFoodRoutine {
             ItemStack old=foodStore.getItem(selected);
             if(old.isEmpty())foodStore.setItem(selected,eaten);
             else if(ItemStack.isSameItemSameTags(old,eaten)
-                &&old.getCount()<old.getMaxStackSize())old.grow(1);
+                &&old.getCount()<old.getMaxStackSize()){
+                ItemStack restored=old.copy();restored.grow(1);foodStore.setItem(selected,restored);
+            }
             else NpcFieldWork.put(w,eaten);
             foodStore.setChanged();KingdomNpcData.get(level.getServer()).setDirty();
             return false;

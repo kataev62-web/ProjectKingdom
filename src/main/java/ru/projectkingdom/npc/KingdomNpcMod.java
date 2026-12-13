@@ -394,6 +394,12 @@ public final class KingdomNpcMod {
         }
         KingdomTerritories territories=KingdomTerritories.get(p.getServer());
         String role=request.role();
+        BlockPos opposite = "raw".equals(role) && w.hasDestination ? new BlockPos(w.destX,w.destY,w.destZ)
+                : "finished".equals(role) && w.hasSource ? new BlockPos(w.sourceX,w.sourceY,w.sourceZ) : null;
+        if(KingdomContainerAccess.samePhysicalStorage(level,pos,opposite)){
+            p.sendSystemMessage(Component.literal("[Королевство] Укажи другой контейнер. Половины двойного сундука — один склад."));
+            return;
+        }
         if(!territories.register(level,pos,p.getUUID(),role)){
             p.sendSystemMessage(Component.literal("[Королевство] Склад не привязан: сначала зарегистрируй свой участок командой /knpc claim здесь. Чужие участки запрещены."));
             return;

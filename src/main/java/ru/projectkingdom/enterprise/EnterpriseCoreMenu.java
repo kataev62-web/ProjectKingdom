@@ -33,6 +33,7 @@ import ru.projectkingdom.npc.KingdomForestMenu;
 /** Slot-free management menu anchored to one loaded enterprise core. */
 public final class EnterpriseCoreMenu extends AbstractContainerMenu {
     public static final int DEPOSIT_100=100,WITHDRAW_100=101,BIND_CASHBOX=110,BIND_RAW=111,BIND_FINISHED=112,REGISTER_BUILDING=113,OPEN_ARCHITECT=120,OPEN_PROJECTS=121,OPEN_FARM_FIELDS=122,OPEN_FOREST=123,OPEN_MINE_SURVEY=124,MINE_START=125,MINE_LEVELS=126,MINE_HEADING=127,MINE_FLOOR=128,MINE_TUNNEL=129,MINE_BRANCH=130;
+    public static final int OPEN_ROSTER=119;
     public static final int APPLY_JOB=150,BUY_FIRST=160,BUY_LAST=163,SELL_HELD=170,ACCEPT_FIRST=180,CLOSE_BUSINESS=190,MIGRATE_CASH=191;
     private record Closing(UUID enterprise,long expiration) {}
     private static final Map<UUID,Closing> PENDING_CLOSURES=new ConcurrentHashMap<>();
@@ -229,6 +230,7 @@ public final class EnterpriseCoreMenu extends AbstractContainerMenu {
     public List<StockLine> finishedStocks(){return finishedStocks;}
     @Override public boolean clickMenuButton(Player player,int action){
         if(!(player instanceof ServerPlayer server)||!stillValid(player))return false;var data=KingdomEnterpriseData.get(server.getServer());
+        if(action==OPEN_ROSTER)return ru.projectkingdom.npc.KingdomWorkRoster.open(server,this);
         if(kind==EnterpriseKind.MINE
             &&(action==OPEN_MINE_SURVEY||action==MINE_START
                 ||action==MINE_LEVELS||action==MINE_HEADING||action==MINE_FLOOR||action==MINE_TUNNEL||action==MINE_BRANCH)){
