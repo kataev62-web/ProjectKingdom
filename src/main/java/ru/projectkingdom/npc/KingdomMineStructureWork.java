@@ -55,12 +55,13 @@ public final class KingdomMineStructureWork {
     }
     private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   java.util.function.Predicate<ItemStack> accepts){
-        if(w.employer==null||!w.hasSource)return Result.NEED_MATERIAL;
-        BlockPos depot=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        if(!level.hasChunkAt(depot)
-            ||!KingdomTerritories.get(level.getServer()).usable(level,depot,w.employer,"raw"))
-            return Result.NEED_MATERIAL;
-        Container c=KingdomContainerAccess.resolve(level,depot);
+        // The raw storage of the enterprise is the only source of the
+        // materials: the bound chest is the place of the worker, even
+        // when the enterprise was set up before the storage roles.
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        if(!rawSlot.ok())return Result.NEED_MATERIAL;
+        BlockPos depot=rawSlot.pos();
+        Container c=rawSlot.container();
         if(c==null)return Result.NEED_MATERIAL;
         int slot=-1;
         for(int i=0;i<c.getContainerSize();i++)

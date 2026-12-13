@@ -72,10 +72,11 @@ final class KingdomPrimaryProductionSoil {
         if(target==null)return false;
         if(!hoe(w.fieldTool)){
             if(!w.fieldTool.isEmpty())return false;
-            BlockPos source=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-            if(!level.hasChunkAt(source)||!KingdomTerritories.get(level.getServer())
-                    .usable(level,source,owner,"raw")
-                    ||!(level.getBlockEntity(source) instanceof Container raw))return false;
+            var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+            if(!rawSlot.ok())return false;
+            BlockPos source=rawSlot.pos();
+            Container raw=rawSlot.container();
+            if(raw==null)return false;
             if(!near(npc,source)){
                 npc.getNavigation().moveTo(source.getX()+.5,source.getY(),source.getZ()+.5,.75);
                 return false;

@@ -254,14 +254,15 @@ public final class KingdomLivestockWork {
         if(enterprise==null)return false;
         UUID owner=KingdomNpcFarmOwner.workOwner(level,w);
         if(owner==null)return false;
-        BlockPos rawPos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        BlockPos finishedPos=new BlockPos(w.destX,w.destY,w.destZ);
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        var finishedSlot=KingdomWorkerWarehouse.finished(level,w);
+        if(!rawSlot.ok()||!finishedSlot.ok())return false;
+        BlockPos rawPos=rawSlot.pos();
+        BlockPos finishedPos=finishedSlot.pos();
+        Container raw=rawSlot.container();
+        Container finished=finishedSlot.container();
+        if(raw==null||finished==null)return false;
         var territory=KingdomTerritories.get(level.getServer());
-        if(!level.hasChunkAt(rawPos)||!level.hasChunkAt(finishedPos)
-            ||!territory.usable(level,rawPos,owner,"raw")
-            ||!territory.usable(level,finishedPos,owner,"finished")
-            ||!(level.getBlockEntity(rawPos) instanceof Container raw)
-            ||!(level.getBlockEntity(finishedPos) instanceof Container finished))return false;
         // Physical goods must be delivered before acquiring more supplies.
         if(w.butcherDelivery){
             if(w.fieldInventory.isEmpty()){

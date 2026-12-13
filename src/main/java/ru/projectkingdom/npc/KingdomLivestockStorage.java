@@ -47,10 +47,11 @@ public final class KingdomLivestockStorage {
         if(w.fieldInventory.isEmpty()||!w.hasDestination)return false;
         var owner=KingdomNpcFarmOwner.workOwner(level,w);
         if(owner==null)return false;
-        BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
-        if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer())
-                .usable(level,pos,owner,"finished")
-                ||!(level.getBlockEntity(pos) instanceof Container dest))return false;
+        var finishedSlot=KingdomWorkerWarehouse.finished(level,w);
+        if(!finishedSlot.ok())return false;
+        BlockPos pos=finishedSlot.pos();
+        Container dest=finishedSlot.container();
+        if(dest==null)return false;
         for(int i=0;i<w.fieldInventory.size();i++){
             ItemStack carried=w.fieldInventory.get(i);
             if(!product.test(carried)||!canInsert(dest,carried))continue;

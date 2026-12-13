@@ -64,12 +64,10 @@ public final class KingdomMineTools {
         if(needed==Tool.BLOCKED)return refuse("неподходящий инструмент");
         // The tool that the resident already carries is moved, never copied.
         if(selectInView(worker,needed)){lastReason="инструмент уже в сумке";return true;}
-        if(worker.employer==null||!worker.hasSource)return refuse("нет нанимателя или склада сырья");
-        BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-        if(!level.hasChunkAt(depot))return refuse("склад сырья в незагруженном чанке");
-        if(!KingdomTerritories.get(level.getServer())
-                .usable(level,depot,worker.employer,"raw"))return refuse("склад сырья не закреплён за владельцем");
-        Container storage=KingdomContainerAccess.resolve(level,depot);
+        var raw=KingdomWorkerWarehouse.raw(level,worker);
+        if(!raw.ok())return refuse(KingdomWorkerWarehouse.message(raw.problem()));
+        BlockPos depot=raw.pos();
+        Container storage=raw.container();
         if(storage==null)return refuse("на складе сырья нет контейнера");
         int slot=-1;
         for(int i=0;i<storage.getContainerSize();i++){
