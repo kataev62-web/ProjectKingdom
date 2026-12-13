@@ -14,6 +14,10 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.ServerChatEvent;
@@ -45,6 +49,11 @@ public final class KingdomNpcMod {
     public static final String MOD_ID = "kingdomnpc";
     private static final int TICKS_PER_DAY = 24000;
     private static final int MAX_NPCS = 50; // Alpha safeguard; not a population ceiling in final design.
+    /** The working tools of TFC are not in the vanilla tool tags. */
+    private static final TagKey<Item> TFC_PICKAXES = TagKey.create(Registries.ITEM,
+        new ResourceLocation("tfc", "pickaxes"));
+    private static final TagKey<Item> TFC_SHOVELS = TagKey.create(Registries.ITEM,
+        new ResourceLocation("tfc", "shovels"));
     /**
      * The residents that are in the middle of a physical action.
      *
@@ -430,6 +439,21 @@ public final class KingdomNpcMod {
     private static String warehouse(KingdomNpcData.Worker w, boolean bound, int x, int y, int z) {
         if (!bound) return "не назначен";
         return w.dimension + " " + x + ", " + y + ", " + z;
+    }
+
+    /**
+     * Whether the item is a working tool of a profession.
+     *
+     * <p>The tools of TFC are not in the vanilla tool tags, so the own tags
+     * of TFC are read as well: a spare axe of the work bag is a working
+     * tool of the enterprise, not a personal thing of the resident.
+     */
+    private static boolean workingTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return KingdomResidentInventory.isTool(stack)
+            || KingdomTfcForestry.usableAxe(stack)
+            || stack.is(TFC_PICKAXES)
+            || stack.is(TFC_SHOVELS);
     }
 
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -928,6 +952,9 @@ public final class KingdomNpcMod {
                 if(w==null){reply(src,"NPC not found");return 0;}
                 boolean had=!w.fieldTool.isEmpty();
                 w.fieldTool=ItemStack.EMPTY;
+                // The tools of the work bag go away with the working tool:
+                // a spare axe in the bag is a working tool as well.
+                w.fieldInventory.removeIf(KingdomNpcMod::workingTool);
                 KingdomNpcData.get(src.getServer()).setDirty();
                 reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было"));
                 return had?1:0;

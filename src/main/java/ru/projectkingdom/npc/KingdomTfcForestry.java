@@ -379,6 +379,14 @@ public final class KingdomTfcForestry {
                 if(KingdomMineSupportBuilder.moveToStance(npc,at))
                     return status(level,w,"Идёт к дереву "+root.toShortString());
             }
+            // The ground navigator of a villager refuses the littered floor
+            // of a TFC forest. The real floor of the world is walked cell
+            // by cell instead: no teleport and no change of any block.
+            for(BlockPos at:usableStances(level,npc,root)){
+                if(KingdomActionEngine.walkClearFloor(level,npc,at,.8))
+                    return status(level,w,"Идёт к дереву "+root.toShortString());
+                KingdomMineSupportBuilder.blockStance(npc,at);
+            }
             CHOPPING.remove(npc);
             return status(level,w,"Нет свободного подхода к стволу "+root.toShortString());
         }
@@ -583,7 +591,7 @@ public final class KingdomTfcForestry {
                     continue;
                 }
                 if(!canScan)continue;
-                BlockPos best=null;
+                BlockPos best=null,physical=null;
                 boolean sawSpecies=false,sawSafeTree=false;
                 var roots=new ArrayList<BlockPos>();
                 for(int x=area.minX();x<=area.maxX();x++)
@@ -609,14 +617,20 @@ public final class KingdomTfcForestry {
                     sawSafeTree=true;
                     boolean reachable=near(npc,candidate)
                         &&KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),candidate)!=null;
-                    if(!reachable)for(BlockPos at:usableStances(level,npc,candidate)){
+                    var stances=usableStances(level,npc,candidate);
+                    if(!reachable)for(BlockPos at:stances){
                         if(at.equals(npc.blockPosition())||KingdomActionEngine.reaches(npc.getNavigation().createPath(at,0),at)){
                             reachable=true;break;
                         }
                     }
                     if(reachable){best=candidate;break;}
+                    // A tree with a real stance is reachable: the resident
+                    // walks the floor of the world to it when the ground
+                    // navigator of a villager refuses that floor.
+                    if(physical==null&&!stances.isEmpty())physical=candidate;
                     if(refusal==null)refusal="Нет свободного подхода к выбранным деревьям";
                 }
+                if(best==null)best=physical;
                 if(best!=null){
                     if(fell(level,npc,w,area,best))return true;
                     return false;

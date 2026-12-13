@@ -219,6 +219,11 @@ public final class KingdomMineSupportBuilder {
         BlockPos target; double best; long lastProgress;
         final java.util.Map<BlockPos,Long> blocked=new java.util.HashMap<>();
     }
+    /** A stance that the resident cannot reach is not tried again at once. */
+    static void blockStance(Villager npc,BlockPos at){
+        var progress=STANCE_PROGRESS.computeIfAbsent(npc,key->new StanceProgress());
+        progress.blocked.put(at.immutable(),npc.level().getGameTime()+100);
+    }
     static boolean canAttemptStance(Villager npc,BlockPos at){
         var progress=STANCE_PROGRESS.get(npc);
         if(progress==null)return true;
