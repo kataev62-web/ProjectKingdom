@@ -954,6 +954,15 @@ public final class KingdomNpcMod {
                 // a spare axe of the enterprise in the bag works as well. The
                 // private tools of the resident stay with the resident.
                 w.fieldInventory.removeIf(KingdomNpcMod::workingTool);
+                // The working tool lies in the bag of the resident: it goes
+                // away there too, otherwise the next bind gives it back.
+                for (net.minecraft.server.level.ServerLevel level : src.getServer().getAllLevels()) {
+                    if (!(level.getEntity(w.entityId) instanceof net.minecraft.world.entity.npc.Villager resident))
+                        continue;
+                    KingdomResidentInventory.clearEnterpriseTools(
+                        KingdomResidentInventory.personal(resident));
+                    break;
+                }
                 KingdomNpcData.get(src.getServer()).setDirty();
                 reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было"));
                 return had?1:0;

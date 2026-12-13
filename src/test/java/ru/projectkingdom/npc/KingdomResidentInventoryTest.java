@@ -120,6 +120,44 @@ final class KingdomResidentInventoryTest {
             "the private tools and the cargo stay in the bag of the view");
     }
 
+    @Test void thePrivateToolOfTheResidentIsNotSwallowedByTheToolOfTheEnterprise() {
+        SimpleContainer bag = new SimpleContainer(9);
+        ItemStack private_axe = new ItemStack(Items.IRON_AXE);
+        private_axe.setDamageValue(42);
+        bag.setItem(0, private_axe);
+        KingdomNpcData.Worker worker = worker();
+        worker.fieldTool = KingdomResidentInventory.markEnterpriseTool(
+            new ItemStack(Items.IRON_AXE));
+        worker.fieldInventory.add(private_axe.copy());
+
+        KingdomResidentInventory.flushToContainer(bag, worker);
+
+        int axes = 0;
+        for (int slot = 0; slot < bag.getContainerSize(); slot++)
+            if (!bag.getItem(slot).isEmpty()) axes += bag.getItem(slot).getCount();
+        assertEquals(2, axes, "the private axe and the axe of the enterprise are two axes");
+        boolean marked = false;
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            ItemStack stack = bag.getItem(slot);
+            if (stack.isEmpty() || !stack.is(Items.IRON_AXE)) continue;
+            marked |= KingdomResidentInventory.isEnterpriseTool(stack);
+        }
+        assertTrue(marked, "the axe of the enterprise keeps its mark");
+    }
+
+    @Test void theToolsOfTheEnterpriseAreTakenAwayFromTheBagOfTheResident() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+
+        int taken = KingdomResidentInventory.clearEnterpriseTools(bag);
+
+        assertEquals(1, taken, "the shovel of the enterprise is taken away");
+        assertTrue(KingdomResidentInventory.isTool(bag.getItem(0)),
+            "the private pickaxe of the resident stays with the resident");
+        assertTrue(bag.getItem(1).isEmpty(), "the bag has no tool of the enterprise");
+    }
+
     @Test void theToolOfTheEnterpriseWorksAndThePrivateToolDoesNot() {
         SimpleContainer bag = new SimpleContainer(9);
         bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
