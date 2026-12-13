@@ -77,7 +77,7 @@ public final class KingdomMineTunnelWork {
                         &&!(distance==1&&safety==KingdomMineSupportSafety.Result.NEEDS_HORIZONTAL_BEAM))
                         return status(level,worker,"Тоннель: крепление не защищает породу "+target.toShortString());
                     var needed=KingdomMineTools.required(state);
-                    if(!KingdomMineTools.equip(level,npc,worker,needed))return status(level,worker,KingdomMineTools.lastReason());
+                    if(!KingdomMineTools.equip(level,npc,worker,needed,state))return status(level,worker,KingdomMineTools.lastReason());
                     if(!KingdomMineWork.safeToBreak(level,target,worker))return status(level,worker,"Опасный или защищённый блок тоннеля");
                     if(!approaches.contains(npc.blockPosition())
                         ||KingdomActionEngine.visibleMiningFace(level,npc,npc.getEyePosition(),target)==null){

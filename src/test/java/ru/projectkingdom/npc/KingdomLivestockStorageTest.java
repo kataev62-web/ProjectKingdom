@@ -26,4 +26,22 @@ class KingdomLivestockStorageTest {
         assertTrue(store.getItem(1).is(Items.BEEF));
         assertEquals(5,store.getItem(0).getCount());
     }
+
+    @Test void copiedSlotsAndRejectedWritesNeverCountAsDelivery(){
+        var store=new SimpleContainer(1){
+            @Override public ItemStack getItem(int i){return super.getItem(i).copy();}
+            @Override public void setItem(int i,ItemStack stack){
+                if(stack.getCount()<=4)super.setItem(i,stack.copy());
+            }
+        };
+        var first=new ItemStack(Items.EGG,2);
+        assertTrue(KingdomLivestockStorage.insert(store,first));
+        assertTrue(first.isEmpty());
+        assertTrue(KingdomLivestockStorage.insert(store,new ItemStack(Items.EGG,1)));
+        assertEquals(3,store.getItem(0).getCount());
+        var refused=new ItemStack(Items.EGG,2);
+        assertFalse(KingdomLivestockStorage.insert(store,refused));
+        assertEquals(3,store.getItem(0).getCount());
+        assertEquals(2,refused.getCount());
+    }
 }

@@ -61,9 +61,19 @@ public final class KingdomMineTools {
      */
     public static boolean equip(ServerLevel level,Villager npc,
             KingdomNpcData.Worker worker,Tool needed) {
+        return equip(level,npc,worker,needed,null);
+    }
+
+    private static boolean suitable(ItemStack stack,Tool needed,BlockState target) {
+        return matches(stack,needed) && (target==null || !target.requiresCorrectToolForDrops()
+                || stack.isCorrectToolForDrops(target));
+    }
+
+    public static boolean equip(ServerLevel level,Villager npc,
+            KingdomNpcData.Worker worker,Tool needed,BlockState target) {
         if(needed==Tool.BLOCKED)return refuse("неподходящий инструмент");
         // The tool that the resident already carries is moved, never copied.
-        if(selectInView(worker,needed)){lastReason="инструмент уже в сумке";return true;}
+        if(selectInView(worker,needed,target)){lastReason="инструмент уже в сумке";return true;}
         if(worker.employer==null||!worker.hasSource)return refuse("нет нанимателя или склада сырья");
         BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
         if(!level.hasChunkAt(depot))return refuse("склад сырья в незагруженном чанке");
@@ -74,11 +84,12 @@ public final class KingdomMineTools {
         int slot=-1;
         for(int i=0;i<storage.getContainerSize();i++){
             ItemStack stack=storage.getItem(i);
-            if(matches(stack,needed)&&storage.canTakeItem(storage,i,stack)){
+            if(suitable(stack,needed,target)&&storage.canTakeItem(storage,i,stack)){
                 slot=i;break;
             }
         }
-        if(slot<0)return refuse("на складе сырья нет нужного инструмента");
+        if(slot<0)return refuse(needed==Tool.SHOVEL?"На складе нет подходящей лопаты"
+                :"На складе нет кирки для этой породы");
         if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>6.25){
             lastReason="идёт за инструментом на склад сырья";
             KingdomActionEngine.navigateMine(level,npc,worker,depot,.75);
@@ -88,12 +99,12 @@ public final class KingdomMineTools {
         Container personal=KingdomMcaAdapter.isResident(npc)
             ?KingdomResidentInventory.personal(npc):null;
         if(personal!=null&&!KingdomResidentInventory.hasRoom(personal,storage.getItem(slot)))
-            return false;
+            return refuse("В сумке нет места для инструмента");
         ItemStack selected=storage.removeItem(slot,1);
-        if(!matches(selected,needed)){
+        if(!suitable(selected,needed,target)){
             if(!selected.isEmpty())NpcFieldWork.put(worker,selected);
             storage.setChanged();
-            return false;
+            return refuse("Не удалось получить инструмент со склада");
         }
         // The bound work view owns changes until the lifecycle flush. Inserting
         // into the physical bag and syncing here would discard prior work in
@@ -112,12 +123,16 @@ public final class KingdomMineTools {
      * tools and no item is ever duplicated.
      */
     public static boolean selectInView(KingdomNpcData.Worker worker,Tool needed) {
+        return selectInView(worker,needed,null);
+    }
+
+    static boolean selectInView(KingdomNpcData.Worker worker,Tool needed,BlockState target) {
         if(worker==null)return false;
-        if(matches(worker.fieldTool,needed))return true;
+        if(suitable(worker.fieldTool,needed,target))return true;
         for(int i=0;i<worker.fieldInventory.size();i++){
             ItemStack candidate=worker.fieldInventory.get(i);
             if(candidate==null||candidate.isEmpty())continue;
-            if(!matches(candidate,needed))continue;
+            if(!suitable(candidate,needed,target))continue;
             ItemStack selected=worker.fieldInventory.remove(i);
             if(!worker.fieldTool.isEmpty())worker.fieldInventory.add(worker.fieldTool);
             worker.fieldTool=selected;

@@ -556,14 +556,24 @@ public final class KingdomResidentAutonomy {
         if (today < 0 || KingdomResidentMeals.coolingDown(worker,level.getGameTime())) return false;
         var bag = KingdomResidentInventory.personal(npc);
         if (!KingdomResidentLife.knownPersonalBag(bag)) return false;
+        int best=-1, score=Integer.MIN_VALUE;
+        long expires=Long.MAX_VALUE, now=KingdomFoodFreshness.now();
         for (int slot = 0; slot < Math.min(64, bag.getContainerSize()); slot++) {
             var stack = bag.getItem(slot);
             var meal = KingdomNpcNutrition.inspect(stack);
             if (meal == null || !bag.canTakeItem(bag, slot, stack)) continue;
             // The product of the enterprise is not the food of the resident.
             if (workProduct(level.getServer(), worker, stack)) continue;
+            long expiry=KingdomFoodFreshness.expiry(stack);
+            int rank=KingdomFoodFreshness.mealScore(worker,meal,expiry,now);
+            if(rank>score || rank==score && KingdomFoodFreshness.prefers(expiry,expires)){
+                best=slot;score=rank;expires=expiry;
+            }
+        }
+        if(best>=0){
+            int slot=best;
             var consumed = bag.removeItem(slot, 1);
-            if (consumed.isEmpty()) continue;
+            if (consumed.isEmpty()) return false;
             if(!KingdomNpcNutrition.eatPhysical(npc,worker,consumed)) {
                 var rest=bag.getItem(slot);if(rest.isEmpty())bag.setItem(slot,consumed);else rest.grow(consumed.getCount());
                 bag.setChanged();return false;

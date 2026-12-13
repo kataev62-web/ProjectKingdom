@@ -133,10 +133,8 @@ public final class KingdomMineLayerWork {
                     status(level, worker, "Неподходящий блок для проходки: " + name(state));
                     return false;
                 }
-                if (!KingdomMineTools.equip(level, npc, worker, needed)) {
-                    status(level, worker, needed == KingdomMineTools.Tool.SHOVEL
-                        ? "Нужна лопата для грунта на складе сырья"
-                        : "Нужна кирка для камня на складе сырья");
+                if (!KingdomMineTools.equip(level, npc, worker, needed,state)) {
+                    status(level,worker,KingdomMineTools.lastReason());
                     return false;
                 }
                 if (!KingdomMineWork.safeToBreak(level, target, worker)) {

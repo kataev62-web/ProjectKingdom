@@ -25,7 +25,7 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
     private enum GuestPage { BUY, SELL, JOB }
     private GuestPage guest=GuestPage.BUY;
     private final List<Button> buyButtons=new ArrayList<>();
-    private Button sellButton,applyButton,acceptButton;
+    private Button sellButton,applyButton,acceptButton,rosterButton;
     private final List<Button> storageButtons=new ArrayList<>(),cashButtons=new ArrayList<>(),constructionButtons=new ArrayList<>();
     private boolean showFinishedStock=false;
     private int stockPage=0;
@@ -57,6 +57,7 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
         stockNext=addRenderableWidget(Button.builder(KingdomFonts.readable("▶"),b->{
             stockPage++;updateVisibility();
         }).bounds(leftPos+259,topPos+183,39,20).build());
+        rosterButton=addRenderableWidget(action("Сотрудники и заявки",58,162,250,EnterpriseCoreMenu.OPEN_ROSTER));
         acceptButton=addRenderableWidget(action("Принять первого заявителя (10 мед./сут.)",58,132,250,EnterpriseCoreMenu.ACCEPT_FIRST));
         cashButtons.add(addRenderableWidget(action("Внести 100",78,132,90,EnterpriseCoreMenu.DEPOSIT_100)));
         cashButtons.add(addRenderableWidget(action("Снять 100",178,132,90,EnterpriseCoreMenu.WITHDRAW_100)));
@@ -111,6 +112,7 @@ public final class EnterpriseCoreScreen extends AbstractContainerScreen<Enterpri
             return;
         }
         if(acceptButton!=null)acceptButton.visible=selected==EnterpriseMenuLayout.Tab.WORKERS&&menu.applications()>0;
+        if(rosterButton!=null)rosterButton.visible=selected==EnterpriseMenuLayout.Tab.WORKERS;
         if(registerBuildingButton!=null)registerBuildingButton.visible=selected==EnterpriseMenuLayout.Tab.INFO;
         for(Button b:storageButtons)b.visible=selected==EnterpriseMenuLayout.Tab.STORAGE&&menu.manager();
         int stockPages=(activeStock().size()+3)/4;

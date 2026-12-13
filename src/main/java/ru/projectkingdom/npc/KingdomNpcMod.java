@@ -394,6 +394,12 @@ public final class KingdomNpcMod {
         }
         KingdomTerritories territories=KingdomTerritories.get(p.getServer());
         String role=request.role();
+        BlockPos opposite = "raw".equals(role) && w.hasDestination ? new BlockPos(w.destX,w.destY,w.destZ)
+                : "finished".equals(role) && w.hasSource ? new BlockPos(w.sourceX,w.sourceY,w.sourceZ) : null;
+        if(KingdomContainerAccess.samePhysicalStorage(level,pos,opposite)){
+            p.sendSystemMessage(Component.literal("[Королевство] Укажи другой контейнер. Половины двойного сундука — один склад."));
+            return;
+        }
         if(!territories.register(level,pos,p.getUUID(),role)){
             p.sendSystemMessage(Component.literal("[Королевство] Склад не привязан: сначала зарегистрируй свой участок командой /knpc claim здесь. Чужие участки запрещены."));
             return;
@@ -1311,7 +1317,7 @@ public final class KingdomNpcMod {
         player.openMenu(new SimpleMenuProvider(
             (windowId, inventory, user) -> new KingdomNpcMenu(
                     windowId, inventory, player, npcId, management),
-            Component.literal("Житель Королевства №" + npcId)));
+            KingdomWorkMenu.windowTitle(WorkPage.DIALOGUE,"Житель Королевства №" + npcId)));
     }
 
     private static VillagerProfession profession(String job) {
@@ -1469,7 +1475,8 @@ public final class KingdomNpcMod {
         if(sweep) {
             // Food is a REAL owned item: a hungry self-employed owner can
             // collect it even when its daily goal is EAT, not WORK.
-            executed |= KingdomNpcFoodRoutine.tick(level,resident,w);
+            // The meal owns this decision. The finally block still flushes the real bag.
+            if(KingdomNpcFoodRoutine.tick(level,resident,w))return true;
         }
         // The physical adapters are shared by the workday scheduler.
         // Every physical profession observes the same shift authority.

@@ -16,7 +16,7 @@ import ru.projectkingdom.enterprise.EnterpriseCoreBlockEntity;
 import ru.projectkingdom.enterprise.EnterpriseKind;
 
 /** Forest owners plan owned plots, tree species and physical stock thresholds. */
-public final class KingdomForestMenu extends ChestMenu {
+public final class KingdomForestMenu extends KingdomWorkMenu {
     private final ServerPlayer viewer;
     private final UUID business;
     private final BlockPos core;
@@ -32,7 +32,7 @@ public final class KingdomForestMenu extends ChestMenu {
         if(!KingdomForestData.allowed(player,business))return;
         player.openMenu(new SimpleMenuProvider((id,inventory,owner)->
             new KingdomForestMenu(id,inventory,player,business,core,new SimpleContainer(27)),
-            Component.literal("Лесозаготовка — участки и посадки")));
+            windowTitle(WorkPage.FOREST,"Лесозаготовка — участки и посадки")));
     }
     private void icon(int slot,Item item,String text){
         ItemStack stack=new ItemStack(item);stack.setHoverName(Component.literal(text));
@@ -121,4 +121,8 @@ public final class KingdomForestMenu extends ChestMenu {
         if(viewer.containerMenu==this)redraw();
     }
     @Override public ItemStack quickMoveStack(Player player,int slot){return ItemStack.EMPTY;}
+
+    @Override protected WorkPage workPage(){
+        return WorkPage.FOREST;
+    }
 }
