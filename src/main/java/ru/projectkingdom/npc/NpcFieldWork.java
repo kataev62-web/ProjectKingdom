@@ -120,33 +120,88 @@ public final class NpcFieldWork {
         }
         return ItemStack.EMPTY;
     }
-    /** Borrow the actual tool from the designated RAW warehouse; never create tools. */
+    /** Borrow the actual tool from the RAW warehouse of the enterprise; never create tools. */
     static boolean borrowTool(ServerLevel level, Villager npc, KingdomNpcData.Worker w) {
         if(!w.fieldTool.isEmpty())return true;
-        if(w.employer==null || !w.hasSource)return false;
-        BlockPos pos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,w.employer,"raw"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
-        BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
+        var slot=KingdomWorkerWarehouse.raw(level,w);
+        if(!slot.ok())return false;
+        BlockPos pos=slot.pos();
+        Container c=slot.container();
+        if(!KingdomWorkerWarehouse.inReach(npc,pos)){
+            if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);
+            else KingdomActionEngine.walkTo(level,npc,pos,.8);
+            return false;
+        }
         for(int i=0;i<c.getContainerSize();i++){
             ItemStack stack=c.getItem(i);
             if(("lumberjack".equals(w.job)&&(stack.is(ItemTags.AXES)||stack.getItem() instanceof AxeItem) ||
                 "miner".equals(w.job)&&(stack.is(ItemTags.PICKAXES)||stack.getItem() instanceof PickaxeItem))
                 && c.canTakeItem(c,i,stack)){
-                w.fieldTool=c.removeItem(i,1);c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();return !w.fieldTool.isEmpty();
+                ItemStack taken=c.removeItem(i,1);
+                if(taken.isEmpty())continue;
+                w.fieldTool=KingdomResidentInventory.markEnterpriseTool(taken);
+                c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();return true;
             }
         }
         return false;
     }
+    /** The result of a delivery: what moved and what stopped the worker. */
+    public record Delivery(boolean moved, KingdomWorkerWarehouse.Problem problem) {}
+
+    /**
+     * Whether the stack is a good of the enterprise that the delivery would
+     * really hand over.
+     *
+     * <p>The belongings of the resident never reach the storage of the
+     * employer. A resident that carries such a thing is not a resident that
+     * carries goods: the work must not wait for a delivery that can never
+     * happen.
+     */
+    public static boolean deliverable(KingdomNpcData.Worker w, ItemStack stack) {
+        if (w == null || stack == null || stack.isEmpty()) return false;
+        if (!KingdomProfessionWork.isCargo(w, stack)) return false;
+        return !residentFood(stack);
+    }
+
     /** Route harvested stock into a marked finished warehouse. Unemployed keep it in a persistent personal inventory. */
     static boolean deposit(ServerLevel level,Villager npc, KingdomNpcData.Worker w){
-        if(w.fieldInventory.isEmpty() || KingdomNpcFarmOwner.workOwner(level,w)==null
-                || !w.hasDestination)return false;
-        BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
-        if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer()).usable(level,pos,
-                KingdomNpcFarmOwner.workOwner(level,w),"finished"))return false;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY()+0.5,pos.getZ()+0.5)>6.25){if("miner".equals(w.job))KingdomActionEngine.navigateMine(level,npc,w,pos,.8);else npc.getNavigation().moveTo(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5,0.8);return false;}
-        BlockEntity be=level.getBlockEntity(pos);if(!(be instanceof Container c))return false;
+        return deliver(level,npc,w).moved();
+    }
+    /**
+     * The real delivery of the goods of the enterprise. The personal
+     * belongings of the resident never reach the storage of the employer and
+     * the reason of a refusal is never hidden.
+     */
+    static Delivery deliver(ServerLevel level,Villager npc, KingdomNpcData.Worker w){
+        if(w==null)return new Delivery(false,KingdomWorkerWarehouse.Problem.NOT_ASSIGNED);
+        if(w.fieldInventory.isEmpty() || KingdomNpcFarmOwner.workOwner(level,w)==null)
+            return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+        var slot=KingdomWorkerWarehouse.finished(level,w);
+        if(!slot.ok())return new Delivery(false,slot.problem());
+        BlockPos pos=slot.pos();
+        Container c=slot.container();
+        if(!KingdomWorkerWarehouse.inReach(npc,pos)){
+            if("miner".equals(w.job)){
+                // The miner climbs his own shaft: the ground pathfinder cannot
+                // plan a vertical ladder, so the route of the mine decides.
+                var outcome=KingdomActionEngine.navigateMine(level,npc,w,pos,.8);
+                if(outcome.status()==KingdomActionEngine.Status.MOVING)
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+                if(!KingdomWorkerWarehouse.inReach(npc,pos))
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+            } else {
+                // The doors of the route are physical obstacles: they are
+                // opened before the reachability is judged, otherwise the
+                // closed door of the hut would hide the real route.
+                KingdomActionEngine.openDoorsOnRoute(level,npc,pos);
+                if(!KingdomWorkerWarehouse.reachable(npc,pos))
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+                var outcome=KingdomActionEngine.walkTo(level,npc,pos,.8);
+                if(outcome.failed())
+                    return new Delivery(false,KingdomWorkerWarehouse.Problem.NO_PATH);
+                return new Delivery(false,KingdomWorkerWarehouse.Problem.NONE);
+            }
+        }
         boolean moved=false;
         java.util.Set<String> reservedSeeds=new java.util.HashSet<>();
         if("farmer".equals(w.job))for(var contract:KingdomEnterprisePayrollData.get(level.getServer()).all())
@@ -177,20 +232,18 @@ public final class NpcFieldWork {
                     || ("farmer".equals(w.job) && KingdomFarmNutrition.recognized(s))){
                 inv++;continue; // Keep genuine seeds in the NPC's persistent planting bag.
             }
-            for(int slot=0;slot<c.getContainerSize()&&!s.isEmpty();slot++){
-                if(!c.canPlaceItem(slot,s))continue;
-                ItemStack cur=c.getItem(slot);
-                if(cur.isEmpty()){
-                    int n=Math.min(s.getCount(),Math.min(s.getMaxStackSize(),c.getMaxStackSize()));
-                    ItemStack movedStack=s.copy();movedStack.setCount(n);c.setItem(slot,movedStack);s.shrink(n);moved=true;
-                }else if(ItemStack.isSameItemSameTags(cur,s)){
-                    int n=Math.min(s.getCount(),Math.min(cur.getMaxStackSize(),c.getMaxStackSize())-cur.getCount());
-                    if(n>0){cur.grow(n);s.shrink(n);moved=true;}
-                }
+            if(!KingdomWorkerWarehouse.hasRoom(c,s))
+                return new Delivery(moved,KingdomWorkerWarehouse.Problem.NO_ROOM);
+            int inserted=KingdomContainerAccess.insert(c,s);
+            if(inserted>0){
+                moved=true;
+                // The ledger of the enterprise shrinks with the real goods.
+                KingdomProfessionWork.consumeCargo(w,s,inserted);
             }
             if(s.isEmpty())w.fieldInventory.remove(inv);else inv++;
         }
-        if(moved){c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();}return moved;
+        if(moved){c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();}
+        return new Delivery(moved,KingdomWorkerWarehouse.Problem.NONE);
     }
     /** Execute ONE bounded action; called per NPC once every 2 seconds, never on unloaded chunks. */
     public static boolean tick(ServerLevel level,Villager npc,KingdomNpcData.Worker w) {

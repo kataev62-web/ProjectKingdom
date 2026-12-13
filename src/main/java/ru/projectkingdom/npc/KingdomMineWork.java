@@ -87,6 +87,16 @@ public final class KingdomMineWork {
      * Finds the first unexcavated gallery cell. The previous cell must be open
      * and supported by a floor; the NPC must physically approach that cell.
      */
+    /**
+     * The delivery of the mined goods with the real reason of a refusal.
+     */
+    private static boolean deliver(ServerLevel level,Villager npc,KingdomNpcData.Worker worker) {
+        var delivery=NpcFieldWork.deliver(level,npc,worker);
+        if(delivery.problem()!=KingdomWorkerWarehouse.Problem.NONE)
+            status(level,worker,KingdomWorkerWarehouse.message(delivery.problem()));
+        return delivery.moved();
+    }
+
     public static boolean tick(ServerLevel level,Villager npc,KingdomNpcData.Worker worker) {
         if (!"miner".equals(worker.job) || worker.employer==null
             || worker.contractPaused || !KingdomNpcWorkday.employed(level.getServer(),worker)
@@ -112,8 +122,14 @@ public final class KingdomMineWork {
         // Construction stock is not finished ore. Deposit on cargo threshold,
         // and let the shared physical route bring the miner back to the depot.
         if (carried >= 64 || (carried>0&&worker.mineStatus.startsWith("Доставка добычи"))) {
+            // The real reason of a stopped delivery is named, never hidden.
+            var delivery=NpcFieldWork.deliver(level,npc,worker);
+            if(delivery.problem()!=KingdomWorkerWarehouse.Problem.NONE){
+                status(level,worker,KingdomWorkerWarehouse.message(delivery.problem()));
+                return false;
+            }
             status(level,worker,"Доставка добычи на склад");
-            return NpcFieldWork.deposit(level,npc,worker);
+            return delivery.moved();
         }
         var settings=KingdomMineSettings.get(level.getServer());
         var start=settings.start(id);
@@ -168,7 +184,7 @@ public final class KingdomMineWork {
             if (!changed && "Все слои шахты пройдены".equals(worker.mineStatus)
                     && KingdomMineCargo.minedCount(worker) > 0) {
                 status(level, worker, "Доставка добычи: остаток после проходки");
-                return NpcFieldWork.deposit(level,npc,worker);
+                return deliver(level,npc,worker);
             }
             return changed;
         }
@@ -176,7 +192,7 @@ public final class KingdomMineWork {
             boolean changed=KingdomMineTunnelWork.tick(level,npc,worker,id,settings.tunnels(id));
             if(changed)settings.markStarted(id);
             if(!changed && worker.mineStatus.startsWith("Тоннели пройдены") && KingdomMineCargo.minedCount(worker)>0)
-                return NpcFieldWork.deposit(level,npc,worker);
+                return deliver(level,npc,worker);
             return changed;
         }
         var anchors=KingdomMineLevelPlan.anchors(core,start);
@@ -270,7 +286,23 @@ public final class KingdomMineWork {
                                 return false;
                             }
                             if(support==KingdomMineSupportBuilder.Result.NO_STOCK){
-                                status(level,worker,"Нужны 8 балок TFC одной породы");
+                                status(level,worker,"На складе нет нужных балок TFC");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_ASSIGNED){
+                                status(level,worker,"Склад сырья предприятия не назначен");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_ACCESS){
+                                status(level,worker,"Нет прав доступа к складу сырья предприятия");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_PATH){
+                                status(level,worker,"Нет пути к складу сырья предприятия");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.UNSUPPORTED){
+                                status(level,worker,"Склад сырья недоступен или несовместим");
                                 return false;
                             }
                             if(support==KingdomMineSupportBuilder.Result.INACCESSIBLE){
@@ -408,7 +440,11 @@ public final class KingdomMineWork {
                             if(build==KingdomMineSupportBuilder.Result.NEED_CLEAR_POCKETS
                                 ||build==KingdomMineSupportBuilder.Result.FAILED_NATIVE_PLACEMENT
                                 ||build==KingdomMineSupportBuilder.Result.INACCESSIBLE
-                                ||build==KingdomMineSupportBuilder.Result.NO_STOCK) {
+                                ||build==KingdomMineSupportBuilder.Result.NO_STOCK
+                                ||build==KingdomMineSupportBuilder.Result.NO_ASSIGNED
+                                ||build==KingdomMineSupportBuilder.Result.NO_ACCESS
+                                ||build==KingdomMineSupportBuilder.Result.NO_PATH
+                                ||build==KingdomMineSupportBuilder.Result.UNSUPPORTED) {
                                 status(level,worker,"Крепление пока недоступно; продолжает безопасную добычу");
                                 continue;
                             }

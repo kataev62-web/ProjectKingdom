@@ -119,8 +119,12 @@ public final class KingdomNpcQuickSetup {
             ||!KingdomTerritories.get(level.getServer()).canUse(level,position,owner)
             ||enterprises.storageClaimedByOther(firm,
                 level.dimension().location().toString(),position))return false;
-        String actual=KingdomTerritories.get(level.getServer()).role(level,position);
-        return role.equals(actual)||"не назначено".equals(actual);
+        // The same chest may be the raw and the finished storage at once.
+        var land=KingdomTerritories.get(level.getServer());
+        var roles=land.roles(level,position);
+        if(roles.isEmpty()||roles.contains(role))return true;
+        UUID holder=land.storageOwner(level,position);
+        return holder!=null&&holder.equals(owner);
     }
     public static BlockPos storage(ServerLevel level,KingdomEnterpriseData firms,
         UUID enterprise,UUID owner,BlockPos center,EnterpriseBindingRole role,

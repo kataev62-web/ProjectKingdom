@@ -442,8 +442,12 @@ public final class KingdomEnterpriseData extends SavedData {
         if(!mayManage(actor,enterprise)||role==null||role==EnterpriseBindingRole.CASHBOX
                 ||dimension==null||dimension.isBlank()||pos==null)return false;
         for(var byRole:storageBindings.values())for(StorageBinding other:byRole.values())
-            if(other.dimension().equals(dimension)&&other.pos().equals(pos)
-                    &&(!other.enterprise().equals(enterprise)||other.role()!=role))return false;
+            if(other.dimension().equals(dimension)&&other.pos().equals(pos)){
+                // One chest of one enterprise may be the raw and the finished storage.
+                if(other.enterprise().equals(enterprise)&&other.role()!=role
+                    &&role!=EnterpriseBindingRole.CASHBOX&&other.role()!=EnterpriseBindingRole.CASHBOX)continue;
+                if(!other.enterprise().equals(enterprise)||other.role()!=role)return false;
+            }
         storageBindings.computeIfAbsent(enterprise,key->new EnumMap<>(EnterpriseBindingRole.class))
                 .put(role,new StorageBinding(enterprise,role,dimension,pos.immutable()));setDirty();return true;
     }

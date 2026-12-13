@@ -64,12 +64,10 @@ public final class KingdomMineTools {
         if(needed==Tool.BLOCKED)return refuse("неподходящий инструмент");
         // The tool that the resident already carries is moved, never copied.
         if(selectInView(worker,needed)){lastReason="инструмент уже в сумке";return true;}
-        if(worker.employer==null||!worker.hasSource)return refuse("нет нанимателя или склада сырья");
-        BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-        if(!level.hasChunkAt(depot))return refuse("склад сырья в незагруженном чанке");
-        if(!KingdomTerritories.get(level.getServer())
-                .usable(level,depot,worker.employer,"raw"))return refuse("склад сырья не закреплён за владельцем");
-        Container storage=KingdomContainerAccess.resolve(level,depot);
+        var raw=KingdomWorkerWarehouse.raw(level,worker);
+        if(!raw.ok())return refuse(KingdomWorkerWarehouse.message(raw.problem()));
+        BlockPos depot=raw.pos();
+        Container storage=raw.container();
         if(storage==null)return refuse("на складе сырья нет контейнера");
         int slot=-1;
         for(int i=0;i<storage.getContainerSize();i++){
@@ -99,7 +97,7 @@ public final class KingdomMineTools {
         // into the physical bag and syncing here would discard prior work in
         // this tick (including drops and the wear of the previous tool).
         if(!worker.fieldTool.isEmpty())NpcFieldWork.put(worker,worker.fieldTool);
-        worker.fieldTool=selected;
+        worker.fieldTool=KingdomResidentInventory.markEnterpriseTool(selected);
         storage.setChanged();
         KingdomNpcData.get(level.getServer()).setDirty();
         return true;
@@ -118,6 +116,9 @@ public final class KingdomMineTools {
             ItemStack candidate=worker.fieldInventory.get(i);
             if(candidate==null||candidate.isEmpty())continue;
             if(!matches(candidate,needed))continue;
+            // Only the tool of the enterprise works for the enterprise: the
+            // private pickaxe of the resident is never his work tool.
+            if(!KingdomResidentInventory.isEnterpriseTool(candidate))continue;
             ItemStack selected=worker.fieldInventory.remove(i);
             if(!worker.fieldTool.isEmpty())worker.fieldInventory.add(worker.fieldTool);
             worker.fieldTool=selected;

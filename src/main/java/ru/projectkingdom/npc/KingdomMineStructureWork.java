@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** One real, owner-authorized construction operation per work tick. */
 public final class KingdomMineStructureWork {
     private KingdomMineStructureWork(){}
-    public enum Result { READY, BUILT, WALKING, NEED_MATERIAL, NEED_TOOL, UNSAFE }
+    public enum Result { READY, BUILT, WALKING, NEED_MATERIAL, NEED_TOOL, UNSAFE, UNSUPPORTED }
 
     /** The reason of the last refusal of a structure, for the operator. */
     private static String lastReason = "";
@@ -55,12 +55,13 @@ public final class KingdomMineStructureWork {
     }
     private static Result acquire(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
                                   java.util.function.Predicate<ItemStack> accepts){
-        if(w.employer==null||!w.hasSource)return Result.NEED_MATERIAL;
-        BlockPos depot=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        if(!level.hasChunkAt(depot)
-            ||!KingdomTerritories.get(level.getServer()).usable(level,depot,w.employer,"raw"))
-            return Result.NEED_MATERIAL;
-        Container c=KingdomContainerAccess.resolve(level,depot);
+        // The raw storage of the enterprise is the only source of the
+        // materials: the bound chest is the place of the worker, even
+        // when the enterprise was set up before the storage roles.
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        if(!rawSlot.ok())return Result.NEED_MATERIAL;
+        BlockPos depot=rawSlot.pos();
+        Container c=rawSlot.container();
         if(c==null)return Result.NEED_MATERIAL;
         int slot=-1;
         for(int i=0;i<c.getContainerSize();i++)
@@ -203,6 +204,11 @@ public final class KingdomMineStructureWork {
                 lastReason="идёт на свободную клетку рядом с настилом";
                 return Result.WALKING;
             }
+            // The path was consumed already: the resident stands at the stance.
+            if(KingdomActionEngine.arrived(npc,stand)) {
+                lastReason="на свободной клетке рядом с настилом";
+                return Result.READY;
+            }
         }
         lastReason="нет доступной свободной клетки рядом с настилом "+at.toShortString();
         return Result.UNSAFE;
@@ -216,6 +222,18 @@ public final class KingdomMineStructureWork {
         if(!authorized(level,at.above(),w)){lastReason="нет прав над клеткой настила "+at.above().toShortString();return Result.UNSAFE;}
         BlockState state=level.getBlockState(at);
         if(isDeckBlock(state)) return Result.READY;
+        // A cell that hangs over a slope has no sturdy face: the edge of the
+        // entrance is built where the ground holds it, and the hole in the rim
+        // never stops the excavation.
+        Direction support=deckSupportDirection(side->{
+            BlockPos neighbor=at.relative(side);
+            return level.hasChunkAt(neighbor)
+                &&level.getBlockState(neighbor).isFaceSturdy(level,neighbor,side.getOpposite());
+        });
+        if(state.isAir()&&support==null){
+            lastReason="нет твёрдой грани для установки настила "+at.toShortString();
+            return Result.UNSUPPORTED;
+        }
         ItemStack supply=carried(w,false);
         if(supply.isEmpty())return acquire(level,npc,w,false);
         if(!level.getFluidState(at).isEmpty()){
@@ -246,13 +264,9 @@ public final class KingdomMineStructureWork {
         if(!result.canSurvive(level,at)){
             lastReason="доска не может быть установлена в "+at.toShortString();return Result.UNSAFE;
         }
-        Direction support=deckSupportDirection(side->{
-            BlockPos neighbor=at.relative(side);
-            return level.hasChunkAt(neighbor)
-                &&level.getBlockState(neighbor).isFaceSturdy(level,neighbor,side.getOpposite());
-        });
         if(support==null){
-            lastReason="нет твёрдой грани для установки настила "+at.toShortString();return Result.UNSAFE;
+            lastReason="нет твёрдой грани для установки настила "+at.toShortString();
+            return Result.UNSUPPORTED;
         }
         var placed=KingdomActionEngine.placeBlock(level,npc,w,at,supply,support);
         if(!placed.done()){

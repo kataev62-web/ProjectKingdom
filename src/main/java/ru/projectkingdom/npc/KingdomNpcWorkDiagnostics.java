@@ -119,21 +119,37 @@ public final class KingdomNpcWorkDiagnostics {
     /** The exact reason why a profession of the third stage does not act yet. */
     private static Status profession(ServerLevel level, KingdomNpcData.Worker w) {
         if (w.employer == null) return warn("Профессия: нет нанимателя");
+        var blocker=blocker(level,w);
+        if(blocker!=null)return blocker;
+        if (!w.hasSource) return warn("Профессия: нужен склад сырья");
+        if (!w.hasDestination) return warn("Профессия: нужен склад продукции");
+        return good("Профессия: " + KingdomProfessionRegistry.title(w.job)
+                + " — готова к работе (питание " + KingdomNpcNutrition.quality(w) + "%)");
+    }
+
+    /**
+     * The real reason why a profession does not act right now.
+     *
+     * <p>The shift, the order and the contract are checked before the trade
+     * itself: a worker that stands outside of its shift must never look like
+     * a worker without a storage.
+     */
+    private static Status blocker(ServerLevel level, KingdomNpcData.Worker w) {
+        if (w == null) return warn("Профессия: нет данных о жителе");
+        if (w.employer == null) return warn("Профессия: нет нанимателя");
         if (w.contractPaused) return warn("Профессия: трудовой договор приостановлен");
         if (!KingdomResidentSchedule.mayProduce(level.getServer(), w))
             return warn("Профессия: " + KingdomResidentSchedule.describe(
                     KingdomResidentSchedule.modeOf(level.getServer(), w.entityId, w))
-                    + " — сейчас не рабочее время");
+                    + " — " + KingdomResidentSchedule.cause(
+                            level.getServer(), w.entityId, w));
         if (!KingdomNpcDuty.autonomousOrder(w.order))
             return warn("Профессия: заказ не автономный (" + w.order + ")");
         if (!"CONTINUE_ASSIGNED_JOB".equals(w.autonomousIntent))
             return warn("Профессия: намерение " + w.autonomousIntent);
         if (!KingdomNpcWorkday.employed(level.getServer(), w))
             return warn("Профессия: нет действующего трудового договора");
-        if (!w.hasSource) return warn("Профессия: нужен склад сырья");
-        if (!w.hasDestination) return warn("Профессия: нужен склад продукции");
-        return good("Профессия: " + KingdomProfessionRegistry.title(w.job)
-                + " — готова к работе (питание " + KingdomNpcNutrition.quality(w) + "%)");
+        return null;
     }
 
     public static Status forWorker(ServerLevel level,Villager npc,KingdomNpcData.Worker w){
@@ -145,12 +161,20 @@ public final class KingdomNpcWorkDiagnostics {
         else if(w.employer==null&&KingdomNpcFarmOwner.ownedFarm(level.getServer(),w)==null)
             work=good("Ищет работу");
         else if("miner".equals(w.job)){
+            // The shift and the contract come first: a worker that stands
+            // outside of its shift must not look like a worker without a storage.
+            var blocker=blocker(level,w);
+            if(blocker!=null)return blocker;
             var mine=KingdomMineSite.inspect(level.getServer(),level,w);
             work=!mine.ready()?warn("Шахтёр: "+mine.reason())
                 :good("Шахтёр: "+(w.mineStatus==null||w.mineStatus.isBlank()
                     ?"готов к добыче":w.mineStatus));
         }
-        else if("lumberjack".equals(w.job))work=forestry(level,w);
+        else if("lumberjack".equals(w.job)){
+            var blocker=blocker(level,w);
+            if(blocker!=null)return blocker;
+            work=forestry(level,w);
+        }
         else if("smith".equals(w.job))work=smith(level,w);
         else if(THIRD_STAGE.contains(w.job))work=profession(level,w);
         else if(!w.hasSource&&KingdomNpcDuty.hasPhysicalExecutor(w.job))

@@ -148,8 +148,7 @@ public final class KingdomMineLayerWork {
                     status(level, worker, "Нет безопасного места для добычи: " + approach.toShortString());
                     return false;
                 }
-                if (npc.distanceToSqr(approach.getX() + 0.5, approach.getY(),
-                        approach.getZ() + 0.5) > REACH_SQR) {
+                if (!KingdomActionEngine.arrived(npc, approach)) {
                     var movement = KingdomActionEngine.navigate(level, npc, approach, 0.75);
                     status(level, worker, movement.message());
                     return false;
@@ -242,8 +241,15 @@ public final class KingdomMineLayerWork {
                 }
             }
             if(KingdomMineStructurePlan.deckDueAt(layer,maxDepth)==KingdomMineSettings.LEVEL_INTERVAL){
+                // A rim cell that hangs over a slope has no face for a board:
+                // the edge of the entrance is built where the ground holds it
+                // and the hole in the rim never stops the excavation.
+                var hanging=new java.util.HashSet<BlockPos>();
                 for(BlockPos rim:KingdomMineStructurePlan.surfaceRim(area)){
                     var result=KingdomMineStructureWork.plankAt(level,npc,worker,area,rim);
+                    if(result==KingdomMineStructureWork.Result.UNSUPPORTED){
+                        hanging.add(rim);continue;
+                    }
                     if(result!=KingdomMineStructureWork.Result.READY){
                         status(level,worker,result==KingdomMineStructureWork.Result.BUILT
                             ?"Обустраивает деревянный край входа"
@@ -256,6 +262,7 @@ public final class KingdomMineLayerWork {
                     }
                 }
                 for(BlockPos rim:KingdomMineStructurePlan.surfaceRim(area)){
+                    if(hanging.contains(rim))continue;
                     var result=KingdomMineStructureWork.fenceAt(level,npc,worker,rim.above());
                     if(result!=KingdomMineStructureWork.Result.READY){
                         status(level,worker,result==KingdomMineStructureWork.Result.BUILT

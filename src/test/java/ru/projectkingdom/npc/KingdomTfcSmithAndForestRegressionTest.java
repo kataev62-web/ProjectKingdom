@@ -81,7 +81,9 @@ final class KingdomTfcSmithAndForestRegressionTest {
         assertTrue(f.contains("validRoot(level,p,w.fieldTool)"));
         assertTrue(f.contains("nativeIsLoggingBlock"));
         assertTrue(f.contains("roots.sort("));
-        assertTrue(f.contains("safeTree(level,candidate,w.employer,area,wood)"));
+        assertTrue(f.contains("checkTree(level,candidate,w.employer,area,wood)"));
+        assertTrue(f.contains("nativeFindLogs"));
+        assertTrue(f.contains("nativeBranchConnected"));
         assertTrue(f.contains("KingdomMinerVisuals.show(level,npc,w.fieldTool)"));
         assertTrue(f.contains("npc.swing(InteractionHand.MAIN_HAND)"));
         assertTrue(source("npc/KingdomNpcMod.java").contains("KingdomTfcForestry.tick(level,resident,w)"));

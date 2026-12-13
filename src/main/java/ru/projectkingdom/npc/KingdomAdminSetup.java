@@ -196,8 +196,8 @@ public final class KingdomAdminSetup {
         if (destination == null)
             destination = KingdomNpcQuickSetup.storage(level, data, enterprise, firm.owner(), center,
                     EnterpriseBindingRole.FINISHED_STORAGE, source);
-        if (source == null || destination == null || source.equals(destination))
-            return Result.no("У предприятия нет двух разных складов: сырьё и продукция.");
+        if (source == null || destination == null)
+            return Result.no("У предприятия нет складов: сырьё и продукция.");
         if (!KingdomNpcQuickSetup.register(level, data, enterprise, firm.owner(), source, "raw",
                 EnterpriseBindingRole.RAW_STORAGE)
                 || !KingdomNpcQuickSetup.register(level, data, enterprise, firm.owner(), destination,

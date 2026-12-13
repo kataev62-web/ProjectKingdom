@@ -256,23 +256,39 @@ public final class KingdomResidentInventory {
     /**
      * Fills the working view of the worker from the real container.
      *
-     * <p>The tool of the job is the tool of the view; every other item of the
-     * container stays in the cargo of the view. Nothing is lost and nothing is
-     * created: the view is only a copy for the working algorithms.
+     * <p>The tool of the job is the tool of the enterprise: only the tool that
+     * the enterprise handed over works for it. The private axe of the resident
+     * stays his own cargo and never replaces the axe of the warehouse. Every
+     * other item of the container stays in the cargo of the view. Nothing is
+     * lost and nothing is created: the view is only a copy for the working
+     * algorithms.
      */
     public static void syncToWorker(KingdomNpcData.Worker worker, Container personal) {
         if (worker == null) return;
         List<ItemStack> cargo = new ArrayList<>();
         ItemStack tool = ItemStack.EMPTY;
+        // The tool of the hand stays in the hand: the bag of the resident may
+        // hold several tools of the enterprise.
+        ItemStack held = worker.fieldTool;
         if (personal != null) {
             for (int slot = 0; slot < personal.getContainerSize(); slot++) {
                 ItemStack stack = personal.getItem(slot);
                 if (stack.isEmpty()) continue;
-                if (tool.isEmpty() && isTool(stack)) {
+                if (tool.isEmpty() && isEnterpriseTool(stack)
+                        && !held.isEmpty() && held.getItem() == stack.getItem()) {
                     tool = stack.copy();
                     continue;
                 }
                 cargo.add(stack.copy());
+            }
+            if (tool.isEmpty()) {
+                // The tool of the hand is not in the bag: the first tool of
+                // the enterprise takes its place.
+                for (int index = 0; index < cargo.size(); index++) {
+                    if (!isEnterpriseTool(cargo.get(index))) continue;
+                    tool = cargo.remove(index);
+                    break;
+                }
             }
         }
         worker.fieldTool = tool;
@@ -287,6 +303,66 @@ public final class KingdomResidentInventory {
             || stack.is(net.minecraft.tags.ItemTags.SHOVELS)
             || stack.is(net.minecraft.tags.ItemTags.AXES)
             || stack.is(net.minecraft.tags.ItemTags.HOES);
+    }
+
+    /** The tag that marks the tool of the enterprise in the hands of the worker. */
+    private static final String ENTERPRISE_TOOL_TAG = "KingdomEnterpriseTool";
+
+    /**
+     * Marks a tool as the tool of the enterprise.
+     *
+     * <p>The mark lives in the own NBT of the item: it survives the bag of the
+     * resident and the restart of the server, so that the worker never takes
+     * the private tool of the resident for the tool of the enterprise.
+     */
+    public static ItemStack markEnterpriseTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return stack;
+        stack.getOrCreateTag().putBoolean(ENTERPRISE_TOOL_TAG, true);
+        return stack;
+    }
+
+    /** Whether the tool belongs to the enterprise and not to the resident. */
+    public static boolean isEnterpriseTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        var tag = stack.getTag();
+        return tag != null && tag.getBoolean(ENTERPRISE_TOOL_TAG);
+    }
+
+    /**
+     * Takes the tools of the enterprise away from the bag of a resident.
+     *
+     * <p>The bag of the resident is the real place of the working tool: the
+     * tool comes back into the working view with every bind, so the operator
+     * must take it away from the bag itself. The private tools of the
+     * resident stay with the resident.
+     *
+     * @return the number of tools that were taken away.
+     */
+    public static int clearEnterpriseTools(Container personal) {
+        int taken = 0;
+        for (ItemStack stack : takeEnterpriseTools(personal)) taken += stack.getCount();
+        return taken;
+    }
+
+    /**
+     * Takes the tools of the enterprise away from the bag of a resident.
+     *
+     * <p>The tools are returned to the caller: the tool of the enterprise
+     * goes back to the warehouse of the enterprise and never disappears.
+     *
+     * @return the tools that were taken away.
+     */
+    public static List<ItemStack> takeEnterpriseTools(Container personal) {
+        List<ItemStack> taken = new ArrayList<>();
+        if (personal == null) return taken;
+        for (int slot = 0; slot < personal.getContainerSize(); slot++) {
+            ItemStack stack = personal.getItem(slot);
+            if (stack.isEmpty() || !isEnterpriseTool(stack)) continue;
+            taken.add(stack.copy());
+            personal.setItem(slot, ItemStack.EMPTY);
+        }
+        if (!taken.isEmpty()) personal.setChanged();
+        return taken;
     }
 
     /** The registry identifier of a stack, an empty string for an unknown one. */
@@ -399,7 +475,12 @@ public final class KingdomResidentInventory {
         return isTool(stack);
     }
 
-    /** Whether the item is a working tool of the resident. */
+    /**
+     * Whether the item is a tool of the work.
+     *
+     * <p>A tool is never the private life of the resident: the tool of the
+     * enterprise and the private tool of the resident are both work goods.
+     */
     public static boolean isWorkTool(ItemStack stack) {
         return isTool(stack);
     }
@@ -476,9 +557,13 @@ public final class KingdomResidentInventory {
             throw new IllegalStateException("Resident inventory requires manual recovery");
         ensureWritable(personal);
         List<ItemStack> content = new ArrayList<>();
-        if (!worker.fieldTool.isEmpty()) content.add(worker.fieldTool.copy());
         for (ItemStack stack : worker.fieldInventory)
             if (stack != null && !stack.isEmpty()) content.add(stack.copy());
+        // The working tool of the enterprise goes into the bag last: two tools
+        // of the same kind with the same wear are one item for Minecraft, and
+        // the private axe of the resident must never fall into the stack of
+        // the axe of the enterprise.
+        if (!worker.fieldTool.isEmpty()) content.add(worker.fieldTool.copy());
         List<ItemStack> original = snapshot(personal);
         worker.pendingInventoryFlush = true;
         try {

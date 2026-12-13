@@ -49,14 +49,14 @@ public final class KingdomGeologistWork {
             for(int i=0;i<worker.fieldInventory.size();i++)if(propick(worker.fieldInventory.get(i))){selected=i;break;}
             ItemStack tool;
             if(selected<0){
-                if(!worker.hasSource)return status(level,worker,"Нужна геологическая кирка TFC на складе сырья");
-                BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-                if(!level.hasChunkAt(depot)||!KingdomTerritories.get(level.getServer()).usable(level,depot,worker.employer,"raw"))return false;
-                var storage=KingdomContainerAccess.resolve(level,depot);if(storage==null)return false;
+                var rawSlot=KingdomWorkerWarehouse.raw(level,worker);
+                if(!rawSlot.ok())return status(level,worker,KingdomWorkerWarehouse.message(rawSlot.problem()));
+                BlockPos depot=rawSlot.pos();
+                var storage=rawSlot.container();if(storage==null)return false;
                 int slot=-1;
                 for(int i=0;i<storage.getContainerSize();i++)if(propick(storage.getItem(i))&&storage.canTakeItem(storage,i,storage.getItem(i))){slot=i;break;}
                 if(slot<0)return status(level,worker,"Нужна геологическая кирка TFC на складе сырья");
-                if(npc.distanceToSqr(depot.getX()+.5,depot.getY(),depot.getZ()+.5)>KingdomActionEngine.REACH_SQR){
+                if(!KingdomActionEngine.arrived(npc,depot)){
                     KingdomActionEngine.navigate(level,npc,depot,.75);return false;
                 }
                 var personal=KingdomMcaAdapter.isResident(npc)?KingdomResidentInventory.personal(npc):null;
@@ -68,7 +68,7 @@ public final class KingdomGeologistWork {
             worker.fieldTool=tool;
             KingdomNpcData.get(level.getServer()).setDirty();
         }
-        if(npc.distanceToSqr(approach.getX()+.5,approach.getY(),approach.getZ()+.5)>KingdomActionEngine.REACH_SQR){
+        if(!KingdomActionEngine.arrived(npc,approach)){
             KingdomActionEngine.navigate(level,npc,approach,.75);return false;
         }
         if(npc.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(rock))>20.25

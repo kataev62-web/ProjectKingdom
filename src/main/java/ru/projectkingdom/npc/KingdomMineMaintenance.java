@@ -104,13 +104,11 @@ public final class KingdomMineMaintenance {
         for(ItemStack item:worker.fieldInventory)
             if(torchItem(item)){carried=item;break;}
         if(carried==null){
-            if(!worker.hasSource)return Result.NO_SUPPLIES;
-            BlockPos depot=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-            if(!level.hasChunkAt(depot)
-                    ||!KingdomTerritories.get(level.getServer()).usable(level,depot,worker.employer,"raw"))
-                return Result.NO_SUPPLIES;
-            BlockEntity blockEntity=level.getBlockEntity(depot);
-            if(!(blockEntity instanceof Container warehouse))return Result.NO_SUPPLIES;
+            var raw=KingdomWorkerWarehouse.raw(level,worker);
+            if(!raw.ok())return Result.NO_SUPPLIES;
+            BlockPos depot=raw.pos();
+            Container warehouse=raw.container();
+            if(warehouse==null)return Result.NO_SUPPLIES;
             int slot=-1;
             for(int i=0;i<warehouse.getContainerSize();i++){
                 ItemStack stack=warehouse.getItem(i);

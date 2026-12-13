@@ -41,7 +41,8 @@ final class KingdomMineToolsTest {
     @Test void switchingTheToolMovesTheOldOneIntoTheCargo() {
         KingdomNpcData.Worker worker = worker();
         worker.fieldTool = new ItemStack(Items.IRON_PICKAXE);
-        worker.fieldInventory.add(new ItemStack(Items.IRON_SHOVEL));
+        worker.fieldInventory.add(KingdomResidentInventory.markEnterpriseTool(
+            new ItemStack(Items.IRON_SHOVEL)));
 
         assertTrue(KingdomMineTools.selectInView(worker, KingdomMineTools.Tool.SHOVEL),
             "the shovel is taken from the cargo");
@@ -52,6 +53,17 @@ final class KingdomMineToolsTest {
         assertEquals(1, worker.fieldInventory.stream()
             .filter(stack -> stack.is(Items.IRON_PICKAXE) || stack.is(Items.IRON_SHOVEL)).count(),
             "there is still exactly one of each tool");
+    }
+
+    @Test void thePrivateToolOfTheResidentIsNotTheToolOfTheEnterprise() {
+        KingdomNpcData.Worker worker = worker();
+        worker.fieldTool = new ItemStack(Items.IRON_PICKAXE);
+        worker.fieldInventory.add(new ItemStack(Items.IRON_SHOVEL));
+
+        assertFalse(KingdomMineTools.selectInView(worker, KingdomMineTools.Tool.SHOVEL),
+            "the private shovel of the resident is not the shovel of the enterprise");
+        assertTrue(worker.fieldTool.is(Items.IRON_PICKAXE), "the tool of the hand stayed");
+        assertEquals(1, worker.fieldInventory.size(), "the private shovel stayed in the cargo");
     }
 
     @Test void aToolThatIsNotThereIsNotCreated() {

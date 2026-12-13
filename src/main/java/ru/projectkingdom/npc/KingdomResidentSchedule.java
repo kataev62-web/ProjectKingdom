@@ -1,6 +1,7 @@
 package ru.projectkingdom.npc;
 
 import java.util.UUID;
+import net.minecraft.server.MinecraftServer;
 
 /** Individual MCA schedules govern MCA residents; the legacy clock is a vanilla fallback. */
 public final class KingdomResidentSchedule {
@@ -45,9 +46,9 @@ public final class KingdomResidentSchedule {
     public static Mode modeOf(long dayTime, boolean employed, boolean task, boolean emergency) {
         if (emergency) return Mode.EMERGENCY;
         int tick = (int) Math.floorMod(dayTime, 24000L);
-        // 06:00-08:00: the ordinary life of MCA.
-        if (tick < tickOfHour(8)) return Mode.MCA_LIFE;
-        // 08:00-12:00: the work of the Kingdom.
+        // 06:00-12:00: the work of the Kingdom.
+        // A world whose clock stands in the morning must not stay idle: the
+        // settlement works from the sunrise, as the village of Minecraft does.
         if (tick < tickOfHour(12)) return employed ? (task ? Mode.PLAYER2_TASK : Mode.KINGDOM_WORK) : Mode.MCA_LIFE;
         // 12:00-13:00: the rest.
         if (tick < tickOfHour(13)) return employed ? Mode.KINGDOM_REST : Mode.MCA_LIFE;
@@ -119,9 +120,10 @@ public final class KingdomResidentSchedule {
                 emergency |= threatened(npc);
                 if (KingdomMcaAdapter.isResident(npc)) {
                     var nativeState = KingdomMcaSchedule.inspect(npc, npc.getBrain().getSchedule());
+                    boolean kingdomWindow = working(modeOf(level.getDayTime(), true, false, false));
                     return mcaMode(nativeState, employed, task, emergency, npc.isSleeping(),
                         KingdomResidentRestController.requiresRest(worker),
-                        KingdomResidentRestController.evacuating(resident));
+                        KingdomResidentRestController.evacuating(resident), kingdomWindow);
                 }
             }
             break;
@@ -131,10 +133,26 @@ public final class KingdomResidentSchedule {
 
     static Mode mcaMode(KingdomMcaSchedule.Snapshot state, boolean employed, boolean task,
                         boolean emergency, boolean sleeping, boolean tired, boolean evacuating) {
+        return mcaMode(state, employed, task, emergency, sleeping, tired, evacuating, false);
+    }
+
+    /**
+     * The mode of a resident of MCA.
+     *
+     * <p>The shift of the Kingdom owns the paid resident during its workday:
+     * the private schedule of MCA never closes a signed contract. The player
+     * keeps his own orders, the exhausted resident keeps his bed and the
+     * danger always wins over both.
+     */
+    static Mode mcaMode(KingdomMcaSchedule.Snapshot state, boolean employed, boolean task,
+                        boolean emergency, boolean sleeping, boolean tired, boolean evacuating,
+                        boolean kingdomWindow) {
         if (emergency) return Mode.EMERGENCY;
         if (!state.controlsAvailable() || state.manualOverride()) return Mode.MCA_LIFE;
         if (evacuating && !sleeping) return Mode.EVACUATING;
-        if (sleeping || tired) return Mode.KINGDOM_REST;
+        if (tired) return Mode.KINGDOM_REST;
+        if (employed && kingdomWindow) return task ? Mode.PLAYER2_TASK : Mode.KINGDOM_WORK;
+        if (sleeping) return Mode.KINGDOM_REST;
         if (!state.workAllowed()) return Mode.MCA_LIFE;
         return employed ? (task ? Mode.PLAYER2_TASK : Mode.KINGDOM_WORK) : Mode.MCA_LIFE;
     }
@@ -146,7 +164,9 @@ public final class KingdomResidentSchedule {
     }
 
     public static boolean threatened(net.minecraft.world.entity.npc.Villager npc) {
-        return ru.projectkingdom.npc.compat.TownsteadNpcCompatibility.mustRest(npc)
+        // The collapse of the resident is a danger. The ordinary rest of
+        // another mod is not: the shift of the Kingdom owns the paid resident.
+        return ru.projectkingdom.npc.compat.TownsteadNpcCompatibility.collapsed(npc)
             || npc.isOnFire() || npc.isInWaterOrBubble() || npc.getLastHurtByMob() != null
             && npc.tickCount - npc.getLastHurtByMobTimestamp() < 100
             || npc.getBrain().isActive(net.minecraft.world.entity.schedule.Activity.PANIC)
@@ -160,6 +180,35 @@ public final class KingdomResidentSchedule {
         return worker != null && !worker.inventoryRecoveryRequired
             && !KingdomNpcBagMenu.isOpen(worker.entityId)
             && working(modeOf(server, worker.entityId, worker));
+    }
+
+    /**
+     * The reason of the mode of a resident, named in one line.
+     *
+     * <p>The ordinary life of MCA has several causes: an unreadable schedule,
+     * the manual order of the player, the sleep of the resident or a day that
+     * is not a working day. The worker must know which one it is.
+     */
+    public static String cause(MinecraftServer server, UUID resident, KingdomNpcData.Worker worker) {
+        if (server == null || worker == null) return "нет данных о жителе";
+        for (var level : server.getAllLevels()) {
+            if (!level.dimension().location().toString().equals(worker.dimension)) continue;
+            if (level.getEntity(resident) instanceof net.minecraft.world.entity.npc.Villager npc) {
+                if (KingdomMcaAdapter.isResident(npc)) {
+                    var state = KingdomMcaSchedule.inspect(npc, npc.getBrain().getSchedule());
+                    if (!state.controlsAvailable()) return "график MCA не прочитан";
+                    if (state.manualOverride()) return "ручной приказ MCA: движение "
+                        + state.moveState() + ", дело " + state.chore();
+                    if (npc.isSleeping()) return "житель спит";
+                    if (KingdomResidentRestController.requiresRest(worker)) return "житель устал";
+                    if (!state.workAllowed()) return "в графике MCA сейчас "
+                        + state.scheduledActivity();
+                    return "рабочее время MCA";
+                }
+            }
+            break;
+        }
+        return describe(modeOf(server, resident, worker));
     }
 
     /** The name of a mode for the operator. */

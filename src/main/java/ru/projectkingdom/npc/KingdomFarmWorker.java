@@ -62,11 +62,12 @@ public final class KingdomFarmWorker {
     }
     /** Pull at most one REAL stack of 16 seeds from the assigned RAW container. */
     private static boolean refill(ServerLevel level,Villager npc,KingdomNpcData.Worker w,String seedId){
-        if(seedId.isBlank()||KingdomNpcFarmOwner.workOwner(level,w)==null||!w.hasSource)return false;
-        BlockPos pos=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        if(!level.hasChunkAt(pos)
-            ||!KingdomTerritories.get(level.getServer()).usable(level,pos,KingdomNpcFarmOwner.workOwner(level,w),"raw")
-            ||!(level.getBlockEntity(pos) instanceof Container raw))return false;
+        if(seedId.isBlank()||KingdomNpcFarmOwner.workOwner(level,w)==null)return false;
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        if(!rawSlot.ok())return false;
+        BlockPos pos=rawSlot.pos();
+        Container raw=rawSlot.container();
+        if(raw==null)return false;
         if(!storeNear(level,npc,pos)){
             npc.getNavigation().moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,.75);
             return false;
@@ -100,10 +101,11 @@ public final class KingdomFarmWorker {
                 return true;
             }
         }
-        BlockPos store=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        if(!level.hasChunkAt(store)||!KingdomTerritories.get(level.getServer())
-                .usable(level,store,KingdomNpcFarmOwner.workOwner(level,w),"raw")
-                ||!(level.getBlockEntity(store) instanceof Container raw))return false;
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        if(!rawSlot.ok())return false;
+        BlockPos store=rawSlot.pos();
+        Container raw=rawSlot.container();
+        if(raw==null)return false;
         if(!storeNear(level,npc,store)){
             npc.getNavigation().moveTo(store.getX()+.5,store.getY(),store.getZ()+.5,.75);
             return false;

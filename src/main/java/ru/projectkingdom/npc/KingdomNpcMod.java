@@ -14,6 +14,10 @@ import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Item;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.ServerChatEvent;
@@ -45,6 +49,11 @@ public final class KingdomNpcMod {
     public static final String MOD_ID = "kingdomnpc";
     private static final int TICKS_PER_DAY = 24000;
     private static final int MAX_NPCS = 50; // Alpha safeguard; not a population ceiling in final design.
+    /** The working tools of TFC are not in the vanilla tool tags. */
+    private static final TagKey<Item> TFC_PICKAXES = TagKey.create(Registries.ITEM,
+        new ResourceLocation("tfc", "pickaxes"));
+    private static final TagKey<Item> TFC_SHOVELS = TagKey.create(Registries.ITEM,
+        new ResourceLocation("tfc", "shovels"));
     /**
      * The residents that are in the middle of a physical action.
      *
@@ -430,6 +439,53 @@ public final class KingdomNpcMod {
     private static String warehouse(KingdomNpcData.Worker w, boolean bound, int x, int y, int z) {
         if (!bound) return "не назначен";
         return w.dimension + " " + x + ", " + y + ", " + z;
+    }
+
+    /**
+     * Whether the item is the working tool of a profession.
+     *
+     * <p>Only the tool that the enterprise handed over is a working tool of
+     * the enterprise: a spare axe of the enterprise in the work bag works as
+     * well. The private axe of the resident stays his own thing and is never
+     * taken away with the tool of the work.
+     */
+    private static boolean workingTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return KingdomResidentInventory.isEnterpriseTool(stack);
+    }
+
+    /**
+     * Returns the tools of the enterprise to the raw storage of the enterprise.
+     *
+     * <p>The tools that do not fit stay in the world as real items: nothing
+     * disappears when the operator takes the working tool away.
+     *
+     * @return the number of the tools that went back to the storage.
+     */
+    private static int returnTools(CommandSourceStack source, KingdomNpcData.Worker worker,
+                                   java.util.List<ItemStack> tools) {
+        if (tools == null || tools.isEmpty()) return 0;
+        ServerLevel level = null;
+        for (ServerLevel candidate : source.getServer().getAllLevels()) {
+            if (!worker.dimension.equals(candidate.dimension().location().toString())) continue;
+            level = candidate;
+            break;
+        }
+        var raw = level == null ? null : KingdomWorkerWarehouse.raw(level, worker);
+        int returned = 0;
+        for (ItemStack stack : tools) {
+            if (stack == null || stack.isEmpty()) continue;
+            if (raw != null && raw.ok() && raw.container() != null) {
+                int inserted = KingdomResidentInventory.insertCount(raw.container(), stack);
+                if (inserted > 0) {
+                    raw.container().setChanged();
+                    returned += inserted;
+                }
+            }
+            // What did not fit stays in the world as a real item.
+            if (!stack.isEmpty()) worker.pendingMigration.add(stack.copy());
+        }
+        return returned;
     }
 
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -919,6 +975,38 @@ public final class KingdomNpcMod {
                 +" | позиция: "+position(src,w));
             return 1;
         })));
+        // The working tool of a worker is taken away by the operator only:
+        // the worker must name the real reason of its stop, not an old status.
+        root.then(Commands.literal("tool").requires(src -> src.hasPermission(2))
+            .then(Commands.argument("id", IntegerArgumentType.integer(1))
+            .then(Commands.literal("clear").executes(ctx -> {
+                var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
+                if(w==null){reply(src,"NPC not found");return 0;}
+                boolean had=!w.fieldTool.isEmpty();
+                // The tools of the enterprise go back to the enterprise: they
+                // are never destroyed. The private tools of the resident stay
+                // with the resident.
+                var tools=new java.util.ArrayList<ItemStack>();
+                if(!w.fieldTool.isEmpty()){tools.add(w.fieldTool.copy());w.fieldTool=ItemStack.EMPTY;}
+                w.fieldInventory.removeIf(stack->{
+                    if(!workingTool(stack))return false;
+                    tools.add(stack.copy());return true;
+                });
+                // The working tool lies in the bag of the resident: it goes
+                // back to the warehouse of the enterprise from there too.
+                for (net.minecraft.server.level.ServerLevel level : src.getServer().getAllLevels()) {
+                    if (!(level.getEntity(w.entityId) instanceof net.minecraft.world.entity.npc.Villager resident))
+                        continue;
+                    tools.addAll(KingdomResidentInventory.takeEnterpriseTools(
+                        KingdomResidentInventory.personal(resident)));
+                    break;
+                }
+                int returned=returnTools(src,w,tools);
+                KingdomNpcData.get(src.getServer()).setDirty();
+                reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было")
+                    +" (на склад сырья: "+returned+")");
+                return had?1:0;
+            }))));
         root.then(Commands.literal("settlement").then(Commands.argument("id", IntegerArgumentType.integer(1))
             .then(Commands.argument("name", StringArgumentType.word()).executes(ctx -> {
                 var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
@@ -1398,6 +1486,9 @@ public final class KingdomNpcMod {
                             && KingdomNpcDuty.autonomousOrder(worker.order));
                 if (shift) {
                     KingdomMcaShiftArbiter.hold(resident);
+                    // The shift of the Kingdom takes the resident from his bed:
+                    // his private sleep ends when the paid work begins.
+                    if (resident.isSleeping()) resident.stopSleeping();
                     if("miner".equals(worker.job))KingdomActionEngine.maintainClimb(resident);
                     if (mode == KingdomResidentSchedule.Mode.EVACUATING) {
                         KingdomResidentRestController.evacuate(level, resident);

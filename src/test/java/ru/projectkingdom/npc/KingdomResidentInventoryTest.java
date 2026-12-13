@@ -97,7 +97,7 @@ final class KingdomResidentInventoryTest {
 
     @Test void theMirrorOfTheWorkerHoldsWhatTheBagHolds() {
         SimpleContainer bag = new SimpleContainer(9);
-        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(0, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_PICKAXE)));
         bag.setItem(1, new ItemStack(Items.WHEAT, 12));
         KingdomNpcData.Worker worker = worker();
         KingdomResidentInventory.syncToWorker(worker, bag);
@@ -114,9 +114,76 @@ final class KingdomResidentInventoryTest {
         bag.setItem(2, new ItemStack(Items.WHEAT, 5));
         KingdomNpcData.Worker worker = worker();
         KingdomResidentInventory.syncToWorker(worker, bag);
-        assertTrue(worker.fieldTool.is(Items.IRON_PICKAXE), "the first tool is the tool of the hand");
-        assertEquals(2, worker.fieldInventory.size(),
-            "the other tool and the cargo stay in the bag of the view");
+        assertTrue(worker.fieldTool.isEmpty(),
+            "the private tools of the resident are not the tool of the enterprise");
+        assertEquals(3, worker.fieldInventory.size(),
+            "the private tools and the cargo stay in the bag of the view");
+    }
+
+    @Test void thePrivateToolOfTheResidentIsNotSwallowedByTheToolOfTheEnterprise() {
+        SimpleContainer bag = new SimpleContainer(9);
+        ItemStack private_axe = new ItemStack(Items.IRON_AXE);
+        private_axe.setDamageValue(42);
+        bag.setItem(0, private_axe);
+        KingdomNpcData.Worker worker = worker();
+        worker.fieldTool = KingdomResidentInventory.markEnterpriseTool(
+            new ItemStack(Items.IRON_AXE));
+        worker.fieldInventory.add(private_axe.copy());
+
+        KingdomResidentInventory.flushToContainer(bag, worker);
+
+        int axes = 0;
+        for (int slot = 0; slot < bag.getContainerSize(); slot++)
+            if (!bag.getItem(slot).isEmpty()) axes += bag.getItem(slot).getCount();
+        assertEquals(2, axes, "the private axe and the axe of the enterprise are two axes");
+        boolean marked = false;
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            ItemStack stack = bag.getItem(slot);
+            if (stack.isEmpty() || !stack.is(Items.IRON_AXE)) continue;
+            marked |= KingdomResidentInventory.isEnterpriseTool(stack);
+        }
+        assertTrue(marked, "the axe of the enterprise keeps its mark");
+    }
+
+    @Test void theToolsOfTheEnterpriseAreTakenAwayFromTheBagOfTheResident() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+
+        int taken = KingdomResidentInventory.clearEnterpriseTools(bag);
+
+        assertEquals(1, taken, "the shovel of the enterprise is taken away");
+        assertTrue(KingdomResidentInventory.isTool(bag.getItem(0)),
+            "the private pickaxe of the resident stays with the resident");
+        assertTrue(bag.getItem(1).isEmpty(), "the bag has no tool of the enterprise");
+    }
+
+    @Test void theToolOfTheEnterpriseComesBackToTheEnterprise() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+
+        List<ItemStack> taken = KingdomResidentInventory.takeEnterpriseTools(bag);
+
+        assertEquals(1, taken.size(), "the shovel of the enterprise comes back");
+        assertTrue(taken.get(0).is(Items.IRON_SHOVEL), "the real shovel comes back");
+        assertTrue(KingdomResidentInventory.isTool(bag.getItem(0)),
+            "the private pickaxe of the resident stays with the resident");
+        assertTrue(bag.getItem(1).isEmpty(), "the bag has no tool of the enterprise");
+    }
+
+    @Test void theToolOfTheEnterpriseWorksAndThePrivateToolDoesNot() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+        KingdomNpcData.Worker worker = worker();
+        KingdomResidentInventory.syncToWorker(worker, bag);
+        assertTrue(worker.fieldTool.is(Items.IRON_SHOVEL),
+            "the tool of the enterprise is the tool of the hand");
+        assertEquals(1, worker.fieldInventory.size(),
+            "the private tool of the resident stays his own cargo");
+        assertTrue(worker.fieldInventory.get(0).is(Items.IRON_PICKAXE),
+            "the private pickaxe was not replaced");
     }
 
     @Test void theMigrationMovesTheOldBagIntoTheRealInventory() {

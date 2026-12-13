@@ -29,14 +29,10 @@ public final class KingdomMineSupportSupply {
     }
 
     public static State inspect(ServerLevel level,KingdomNpcData.Worker worker) {
-        if(level==null || worker==null || worker.employer==null || !worker.hasSource)
-            return State.WAREHOUSE_UNAVAILABLE;
-        BlockPos pos=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-        if(!level.hasChunkAt(pos)
-                ||!KingdomTerritories.get(level.getServer())
-                    .usable(level,pos,worker.employer,"raw"))
-            return State.WAREHOUSE_UNAVAILABLE;
-        Container storage=KingdomContainerAccess.resolve(level,pos);
+        if(level==null || worker==null)return State.WAREHOUSE_UNAVAILABLE;
+        var raw=KingdomWorkerWarehouse.raw(level,worker);
+        if(!raw.ok())return State.WAREHOUSE_UNAVAILABLE;
+        Container storage=raw.container();
         if(storage==null)return State.WAREHOUSE_UNAVAILABLE;
         // A single matching wood species must supply the whole frame.
         // The builder withdraws eight from one actual inventory slot.
