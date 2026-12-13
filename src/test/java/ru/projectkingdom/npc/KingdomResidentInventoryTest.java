@@ -97,7 +97,7 @@ final class KingdomResidentInventoryTest {
 
     @Test void theMirrorOfTheWorkerHoldsWhatTheBagHolds() {
         SimpleContainer bag = new SimpleContainer(9);
-        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(0, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_PICKAXE)));
         bag.setItem(1, new ItemStack(Items.WHEAT, 12));
         KingdomNpcData.Worker worker = worker();
         KingdomResidentInventory.syncToWorker(worker, bag);
@@ -114,9 +114,24 @@ final class KingdomResidentInventoryTest {
         bag.setItem(2, new ItemStack(Items.WHEAT, 5));
         KingdomNpcData.Worker worker = worker();
         KingdomResidentInventory.syncToWorker(worker, bag);
-        assertTrue(worker.fieldTool.is(Items.IRON_PICKAXE), "the first tool is the tool of the hand");
-        assertEquals(2, worker.fieldInventory.size(),
-            "the other tool and the cargo stay in the bag of the view");
+        assertTrue(worker.fieldTool.isEmpty(),
+            "the private tools of the resident are not the tool of the enterprise");
+        assertEquals(3, worker.fieldInventory.size(),
+            "the private tools and the cargo stay in the bag of the view");
+    }
+
+    @Test void theToolOfTheEnterpriseWorksAndThePrivateToolDoesNot() {
+        SimpleContainer bag = new SimpleContainer(9);
+        bag.setItem(0, new ItemStack(Items.IRON_PICKAXE));
+        bag.setItem(1, KingdomResidentInventory.markEnterpriseTool(new ItemStack(Items.IRON_SHOVEL)));
+        KingdomNpcData.Worker worker = worker();
+        KingdomResidentInventory.syncToWorker(worker, bag);
+        assertTrue(worker.fieldTool.is(Items.IRON_SHOVEL),
+            "the tool of the enterprise is the tool of the hand");
+        assertEquals(1, worker.fieldInventory.size(),
+            "the private tool of the resident stays his own cargo");
+        assertTrue(worker.fieldInventory.get(0).is(Items.IRON_PICKAXE),
+            "the private pickaxe was not replaced");
     }
 
     @Test void theMigrationMovesTheOldBagIntoTheRealInventory() {

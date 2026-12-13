@@ -442,18 +442,16 @@ public final class KingdomNpcMod {
     }
 
     /**
-     * Whether the item is a working tool of a profession.
+     * Whether the item is the working tool of a profession.
      *
-     * <p>The tools of TFC are not in the vanilla tool tags, so the own tags
-     * of TFC are read as well: a spare axe of the work bag is a working
-     * tool of the enterprise, not a personal thing of the resident.
+     * <p>Only the tool that the enterprise handed over is a working tool of
+     * the enterprise: a spare axe of the enterprise in the work bag works as
+     * well. The private axe of the resident stays his own thing and is never
+     * taken away with the tool of the work.
      */
     private static boolean workingTool(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return false;
-        return KingdomResidentInventory.isTool(stack)
-            || KingdomTfcForestry.usableAxe(stack)
-            || stack.is(TFC_PICKAXES)
-            || stack.is(TFC_SHOVELS);
+        return KingdomResidentInventory.isEnterpriseTool(stack);
     }
 
     private static ServerPlayer player(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -952,8 +950,9 @@ public final class KingdomNpcMod {
                 if(w==null){reply(src,"NPC not found");return 0;}
                 boolean had=!w.fieldTool.isEmpty();
                 w.fieldTool=ItemStack.EMPTY;
-                // The tools of the work bag go away with the working tool:
-                // a spare axe in the bag is a working tool as well.
+                // The tools of the enterprise go away with the working tool:
+                // a spare axe of the enterprise in the bag works as well. The
+                // private tools of the resident stay with the resident.
                 w.fieldInventory.removeIf(KingdomNpcMod::workingTool);
                 KingdomNpcData.get(src.getServer()).setDirty();
                 reply(src,"#"+w.id+" рабочий инструмент снят: "+(had?"был":"не было"));

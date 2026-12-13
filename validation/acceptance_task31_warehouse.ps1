@@ -394,7 +394,12 @@ try {
     Write-Report ''
     Write-Report '[приёмка] пополняю склад сырья лесоруба настоящим топором'
     Put-Item $lumberStore.raw.x $lumberStore.raw.y $lumberStore.raw.z 0 $axe 1 | Out-Null
-    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 0 $beam 32 | Out-Null
+    # The beam goes into a free slot: the shovel of the enterprise is a real
+    # tool of the miner and the setup of the test must not throw it away.
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 20 $beam 32 | Out-Null
+    # The tools of TFC wear out: the enterprise keeps a spare of every tool.
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 6 'tfc:metal/shovel/bismuth_bronze' 1 | Out-Null
+    Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 7 'tfc:metal/pickaxe/bismuth_bronze' 1 | Out-Null
     # Настил, лестницы и ограда шахты: без них шахтёр не может копать дальше.
     # Доска в этой сборке складывается только по 32: настил нужен настоящий.
     Put-Item $minerStore.raw.x $minerStore.raw.y $minerStore.raw.z 23 'minecraft:oak_planks' 32 | Out-Null

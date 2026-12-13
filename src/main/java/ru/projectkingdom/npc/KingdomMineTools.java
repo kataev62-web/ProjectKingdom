@@ -97,7 +97,7 @@ public final class KingdomMineTools {
         // into the physical bag and syncing here would discard prior work in
         // this tick (including drops and the wear of the previous tool).
         if(!worker.fieldTool.isEmpty())NpcFieldWork.put(worker,worker.fieldTool);
-        worker.fieldTool=selected;
+        worker.fieldTool=KingdomResidentInventory.markEnterpriseTool(selected);
         storage.setChanged();
         KingdomNpcData.get(level.getServer()).setDirty();
         return true;
@@ -116,6 +116,9 @@ public final class KingdomMineTools {
             ItemStack candidate=worker.fieldInventory.get(i);
             if(candidate==null||candidate.isEmpty())continue;
             if(!matches(candidate,needed))continue;
+            // Only the tool of the enterprise works for the enterprise: the
+            // private pickaxe of the resident is never his work tool.
+            if(!KingdomResidentInventory.isEnterpriseTool(candidate))continue;
             ItemStack selected=worker.fieldInventory.remove(i);
             if(!worker.fieldTool.isEmpty())worker.fieldInventory.add(worker.fieldTool);
             worker.fieldTool=selected;

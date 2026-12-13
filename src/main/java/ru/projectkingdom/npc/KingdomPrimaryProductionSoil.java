@@ -84,7 +84,7 @@ final class KingdomPrimaryProductionSoil {
             for(int slot=0;slot<raw.getContainerSize();slot++){
                 ItemStack stock=raw.getItem(slot);
                 if(!hoe(stock)||!raw.canTakeItem(raw,slot,stock))continue;
-                w.fieldTool=raw.removeItem(slot,1);
+                w.fieldTool=KingdomResidentInventory.markEnterpriseTool(raw.removeItem(slot,1));
                 if(w.fieldTool.isEmpty())return false;
                 raw.setChanged();KingdomNpcData.get(level.getServer()).setDirty();return true;
             }

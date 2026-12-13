@@ -256,9 +256,12 @@ public final class KingdomResidentInventory {
     /**
      * Fills the working view of the worker from the real container.
      *
-     * <p>The tool of the job is the tool of the view; every other item of the
-     * container stays in the cargo of the view. Nothing is lost and nothing is
-     * created: the view is only a copy for the working algorithms.
+     * <p>The tool of the job is the tool of the enterprise: only the tool that
+     * the enterprise handed over works for it. The private axe of the resident
+     * stays his own cargo and never replaces the axe of the warehouse. Every
+     * other item of the container stays in the cargo of the view. Nothing is
+     * lost and nothing is created: the view is only a copy for the working
+     * algorithms.
      */
     public static void syncToWorker(KingdomNpcData.Worker worker, Container personal) {
         if (worker == null) return;
@@ -268,7 +271,7 @@ public final class KingdomResidentInventory {
             for (int slot = 0; slot < personal.getContainerSize(); slot++) {
                 ItemStack stack = personal.getItem(slot);
                 if (stack.isEmpty()) continue;
-                if (tool.isEmpty() && isTool(stack)) {
+                if (tool.isEmpty() && isEnterpriseTool(stack)) {
                     tool = stack.copy();
                     continue;
                 }
@@ -287,6 +290,29 @@ public final class KingdomResidentInventory {
             || stack.is(net.minecraft.tags.ItemTags.SHOVELS)
             || stack.is(net.minecraft.tags.ItemTags.AXES)
             || stack.is(net.minecraft.tags.ItemTags.HOES);
+    }
+
+    /** The tag that marks the tool of the enterprise in the hands of the worker. */
+    private static final String ENTERPRISE_TOOL_TAG = "KingdomEnterpriseTool";
+
+    /**
+     * Marks a tool as the tool of the enterprise.
+     *
+     * <p>The mark lives in the own NBT of the item: it survives the bag of the
+     * resident and the restart of the server, so that the worker never takes
+     * the private tool of the resident for the tool of the enterprise.
+     */
+    public static ItemStack markEnterpriseTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return stack;
+        stack.getOrCreateTag().putBoolean(ENTERPRISE_TOOL_TAG, true);
+        return stack;
+    }
+
+    /** Whether the tool belongs to the enterprise and not to the resident. */
+    public static boolean isEnterpriseTool(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        var tag = stack.getTag();
+        return tag != null && tag.getBoolean(ENTERPRISE_TOOL_TAG);
     }
 
     /** The registry identifier of a stack, an empty string for an unknown one. */
@@ -399,7 +425,12 @@ public final class KingdomResidentInventory {
         return isTool(stack);
     }
 
-    /** Whether the item is a working tool of the resident. */
+    /**
+     * Whether the item is a tool of the work.
+     *
+     * <p>A tool is never the private life of the resident: the tool of the
+     * enterprise and the private tool of the resident are both work goods.
+     */
     public static boolean isWorkTool(ItemStack stack) {
         return isTool(stack);
     }

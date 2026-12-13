@@ -76,10 +76,14 @@ public final class KingdomActionEngine {
         if (worker != null) {
             if (KingdomMineTools.matches(worker.fieldTool, needed)) return worker.fieldTool;
             for (ItemStack stack : worker.fieldInventory)
-                if (KingdomMineTools.matches(stack, needed)) return stack;
+                if (KingdomMineTools.matches(stack, needed)
+                    && KingdomResidentInventory.isEnterpriseTool(stack)) return stack;
         }
         Container personal = KingdomResidentInventory.personal(resident);
-        ItemStack real = KingdomResidentInventory.findTool(personal, needed);
+        // The private tool of the resident never digs for the enterprise.
+        ItemStack real = KingdomResidentInventory.find(personal, stack ->
+            KingdomMineTools.matches(stack, needed)
+                && KingdomResidentInventory.isEnterpriseTool(stack));
         return real;
     }
 

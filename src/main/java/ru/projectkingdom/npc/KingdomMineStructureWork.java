@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** One real, owner-authorized construction operation per work tick. */
 public final class KingdomMineStructureWork {
     private KingdomMineStructureWork(){}
-    public enum Result { READY, BUILT, WALKING, NEED_MATERIAL, NEED_TOOL, UNSAFE }
+    public enum Result { READY, BUILT, WALKING, NEED_MATERIAL, NEED_TOOL, UNSAFE, UNSUPPORTED }
 
     /** The reason of the last refusal of a structure, for the operator. */
     private static String lastReason = "";
@@ -217,6 +217,18 @@ public final class KingdomMineStructureWork {
         if(!authorized(level,at.above(),w)){lastReason="нет прав над клеткой настила "+at.above().toShortString();return Result.UNSAFE;}
         BlockState state=level.getBlockState(at);
         if(isDeckBlock(state)) return Result.READY;
+        // A cell that hangs over a slope has no sturdy face: the edge of the
+        // entrance is built where the ground holds it, and the hole in the rim
+        // never stops the excavation.
+        Direction support=deckSupportDirection(side->{
+            BlockPos neighbor=at.relative(side);
+            return level.hasChunkAt(neighbor)
+                &&level.getBlockState(neighbor).isFaceSturdy(level,neighbor,side.getOpposite());
+        });
+        if(state.isAir()&&support==null){
+            lastReason="нет твёрдой грани для установки настила "+at.toShortString();
+            return Result.UNSUPPORTED;
+        }
         ItemStack supply=carried(w,false);
         if(supply.isEmpty())return acquire(level,npc,w,false);
         if(!level.getFluidState(at).isEmpty()){
@@ -247,13 +259,9 @@ public final class KingdomMineStructureWork {
         if(!result.canSurvive(level,at)){
             lastReason="доска не может быть установлена в "+at.toShortString();return Result.UNSAFE;
         }
-        Direction support=deckSupportDirection(side->{
-            BlockPos neighbor=at.relative(side);
-            return level.hasChunkAt(neighbor)
-                &&level.getBlockState(neighbor).isFaceSturdy(level,neighbor,side.getOpposite());
-        });
         if(support==null){
-            lastReason="нет твёрдой грани для установки настила "+at.toShortString();return Result.UNSAFE;
+            lastReason="нет твёрдой грани для установки настила "+at.toShortString();
+            return Result.UNSUPPORTED;
         }
         var placed=KingdomActionEngine.placeBlock(level,npc,w,at,supply,support);
         if(!placed.done()){

@@ -275,7 +275,9 @@ public final class KingdomTfcForestry {
         if(axe(w.fieldTool))return true;
         for(var it=w.fieldInventory.listIterator();it.hasNext();){
             ItemStack candidate=it.next();
-            if(!axe(candidate))continue;
+            // Only the axe of the enterprise works: the private axe of the
+            // resident never replaces the axe of the warehouse.
+            if(!axe(candidate)||!KingdomResidentInventory.isEnterpriseTool(candidate))continue;
             ItemStack old=w.fieldTool;
             w.fieldTool=candidate;
             if(old.isEmpty())it.remove();else it.set(old);
@@ -290,7 +292,8 @@ public final class KingdomTfcForestry {
         for(int i=0;i<raw.getContainerSize();i++){
             ItemStack stock=raw.getItem(i);
             if(axe(stock)&&raw.canTakeItem(raw,i,stock)){
-                w.fieldTool=raw.removeItem(i,1);raw.setChanged();
+                w.fieldTool=KingdomResidentInventory.markEnterpriseTool(raw.removeItem(i,1));
+                raw.setChanged();
                 KingdomNpcData.get(level.getServer()).setDirty();return true;
             }
         }

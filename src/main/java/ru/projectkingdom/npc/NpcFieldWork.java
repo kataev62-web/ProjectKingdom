@@ -139,7 +139,8 @@ public final class NpcFieldWork {
                 && c.canTakeItem(c,i,stack)){
                 ItemStack taken=c.removeItem(i,1);
                 if(taken.isEmpty())continue;
-                w.fieldTool=taken;c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();return true;
+                w.fieldTool=KingdomResidentInventory.markEnterpriseTool(taken);
+                c.setChanged();KingdomNpcData.get(level.getServer()).setDirty();return true;
             }
         }
         return false;

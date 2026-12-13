@@ -333,7 +333,7 @@ public final class KingdomProfessionWork {
                 NpcFieldWork.put(w, w.fieldTool);
                 w.fieldTool = ItemStack.EMPTY;
             }
-            w.fieldTool = raw.removeItem(slot, 1);
+            w.fieldTool = KingdomResidentInventory.markEnterpriseTool(raw.removeItem(slot, 1));
             raw.setChanged();
             KingdomNpcData.get(level.getServer()).setDirty();
             return !w.fieldTool.isEmpty();
