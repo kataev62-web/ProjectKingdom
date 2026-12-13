@@ -260,8 +260,10 @@ public final class KingdomLivestockWork {
         if(!level.hasChunkAt(rawPos)||!level.hasChunkAt(finishedPos)
             ||!territory.usable(level,rawPos,owner,"raw")
             ||!territory.usable(level,finishedPos,owner,"finished")
-            ||!(level.getBlockEntity(rawPos) instanceof Container raw)
-            ||!(level.getBlockEntity(finishedPos) instanceof Container finished))return false;
+            ||KingdomContainerAccess.samePhysicalStorage(level,rawPos,finishedPos))return false;
+        Container raw=KingdomContainerAccess.resolve(level,rawPos);
+        Container finished=KingdomContainerAccess.resolve(level,finishedPos);
+        if(raw==null||finished==null||raw==finished)return false;
         // Physical goods must be delivered before acquiring more supplies.
         if(w.butcherDelivery){
             if(w.fieldInventory.isEmpty()){

@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
@@ -16,7 +15,7 @@ import net.minecraft.world.item.Items;
 import ru.projectkingdom.enterprise.EnterpriseCoreMenu;
 
 /** A read-only staff directory. Opening a resident still requires proximity and authority. */
-public final class KingdomWorkRoster extends ChestMenu {
+public final class KingdomWorkRoster extends KingdomWorkMenu {
     private final ServerPlayer viewer;
     private final EnterpriseCoreMenu core;
     private final SimpleContainer display;
@@ -27,7 +26,7 @@ public final class KingdomWorkRoster extends ChestMenu {
         if(!allowed(viewer,core))return false;
         viewer.openMenu(new SimpleMenuProvider((id,inventory,player)->
                 new KingdomWorkRoster(id,viewer,core,new SimpleContainer(27)),
-                Component.literal("Сотрудники и заявки")));
+                windowTitle(WorkPage.ROSTER,"Сотрудники и заявки")));
         return true;
     }
 
@@ -105,5 +104,9 @@ public final class KingdomWorkRoster extends ChestMenu {
             viewer.sendSystemMessage(Component.literal("Управление доступно работодателю рядом с сотрудником."));
         } else if(slot!=22)return;
         refresh();
+    }
+
+    @Override protected WorkPage workPage(){
+        return WorkPage.ROSTER;
     }
 }

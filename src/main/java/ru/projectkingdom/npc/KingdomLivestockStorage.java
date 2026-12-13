@@ -26,20 +26,7 @@ public final class KingdomLivestockStorage {
         return false;
     }
     public static boolean insert(Container container,ItemStack stack){
-        if(!canInsert(container,stack))return false;
-        for(int i=0;i<container.getContainerSize();i++){
-            if(!container.canPlaceItem(i,stack))continue;
-            ItemStack existing=container.getItem(i);
-            if(existing.isEmpty()){
-                container.setItem(i,stack.copy());container.setChanged();return true;
-            }
-            if(ItemStack.isSameItemSameTags(existing,stack)
-                    && existing.getCount()+stack.getCount()<=
-                        Math.min(existing.getMaxStackSize(),container.getMaxStackSize())){
-                existing.grow(stack.getCount());container.setChanged();return true;
-            }
-        }
-        return false;
+        return canInsert(container,stack) && KingdomResidentInventory.insert(container,stack);
     }
     /** Deposit ONLY actual animal products, never reserve feed or empty vessels. */
     public static boolean deposit(ServerLevel level,Villager npc,KingdomNpcData.Worker w,
@@ -49,8 +36,9 @@ public final class KingdomLivestockStorage {
         if(owner==null)return false;
         BlockPos pos=new BlockPos(w.destX,w.destY,w.destZ);
         if(!level.hasChunkAt(pos)||!KingdomTerritories.get(level.getServer())
-                .usable(level,pos,owner,"finished")
-                ||!(level.getBlockEntity(pos) instanceof Container dest))return false;
+                .usable(level,pos,owner,"finished"))return false;
+        Container dest=KingdomContainerAccess.resolve(level,pos);
+        if(dest==null)return false;
         for(int i=0;i<w.fieldInventory.size();i++){
             ItemStack carried=w.fieldInventory.get(i);
             if(!product.test(carried)||!canInsert(dest,carried))continue;
@@ -58,9 +46,10 @@ public final class KingdomLivestockStorage {
                 npc.getNavigation().moveTo(pos.getX()+.5,pos.getY(),pos.getZ()+.5,.75);
                 return false;
             }
-            if(!insert(dest,carried))return false;
-            w.deliveredItems+=carried.getCount();
-            w.fieldInventory.remove(i);
+            int accepted=KingdomResidentInventory.insertCount(dest,carried);
+            if(accepted<=0)return false;
+            w.deliveredItems+=accepted;
+            if(carried.isEmpty())w.fieldInventory.remove(i);
             KingdomNpcData.get(level.getServer()).setDirty();
             return true;
         }

@@ -11,7 +11,6 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
@@ -21,7 +20,7 @@ import ru.projectkingdom.enterprise.EnterpriseCoreBlockEntity;
 import ru.projectkingdom.enterprise.EnterpriseKind;
 
 /** Server-authoritative livestock pen editor. No animal ownership by menu clicks. */
-public final class KingdomRanchPenMenu extends ChestMenu {
+public final class KingdomRanchPenMenu extends KingdomWorkMenu {
     private final ServerPlayer player;
     private final SimpleContainer items;
     private final UUID farm;
@@ -38,7 +37,7 @@ public final class KingdomRanchPenMenu extends ChestMenu {
         if(!KingdomFarmFieldData.allowed(p,farm))return;
         p.openMenu(new SimpleMenuProvider((id,inv,owner)->
             new KingdomRanchPenMenu(id,inv,p,farm,core,new SimpleContainer(27)),
-            Component.literal("Ферма — загоны TFC")));
+            windowTitle(WorkPage.RANCH,"Ферма — загоны TFC")));
     }
     private void icon(int slot,Item item,String label){
         var stack=new ItemStack(item);
@@ -86,7 +85,7 @@ public final class KingdomRanchPenMenu extends ChestMenu {
                     pen.enabled()?"Загон включён":"Загон остановлен"));
             }
         }
-        icon(9,Items.BOOK,"Загоны "+pens.size()+"/4. Наведи на загон для подсчёта животных."); 
+        icon(9,Items.BOOK,"Загоны "+pens.size()+"/4. Выбери загон для подсчёта животных.");
         var chosen=selected<pens.size()?pens.get(selected):null;
         boolean autoFeed=chosen!=null&&KingdomRanchPolicyData.get(player.getServer())
                 .policy(chosen.id()).autoFeed();
@@ -174,4 +173,8 @@ public final class KingdomRanchPenMenu extends ChestMenu {
         if(player.containerMenu==this)redraw();
     }
     @Override public ItemStack quickMoveStack(Player player,int slot){return ItemStack.EMPTY;}
+
+    @Override protected WorkPage workPage(){
+        return WorkPage.RANCH;
+    }
 }

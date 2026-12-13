@@ -6,7 +6,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
@@ -14,9 +13,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /** Server-authoritative UI backed by the vanilla three-row chest menu. No client-side menu registration required. */
-public final class KingdomNpcMenu extends ChestMenu {
+public final class KingdomNpcMenu extends KingdomWorkMenu {
     private enum Page { DIALOGUE, MANAGEMENT, PROFESSIONS, LIFE, SHIFT, SUPPLY, CAREER, PRODUCTION }
-    private int professionPage;
+    private int professionPage, routePage;
     private final SimpleContainer display;
     private final int npcId;
     private final ServerPlayer viewer;
@@ -61,6 +60,7 @@ public final class KingdomNpcMenu extends ChestMenu {
         if (slot < 0 || slot >= 27) return;
         ItemStack stack = new ItemStack(item);
         stack.setHoverName(Component.literal(KingdomResidentNeedsView.tooltip(title)));
+        stack.getOrCreateTag().putString(WorkPage.TAG,workPage().name());
         display.setItem(slot, stack);
     }
 
@@ -348,8 +348,11 @@ public final class KingdomNpcMenu extends ChestMenu {
             Item[] symbols = {Items.BREAD, Items.WATER_BUCKET, Items.RED_BED, Items.SUNFLOWER,
                     Items.SHIELD, Items.APPLE};
             var needs = KingdomResidentNeedsView.lines(w);
-            for (int i=0; i<Math.min(needs.size(),symbols.length); i++)
+            int[] values={w.hunger,w.thirst,w.energy,w.morale,w.safety,KingdomNpcNutrition.quality(w)};
+            for (int i=0; i<Math.min(needs.size(),symbols.length); i++){
                 icon(9+i,symbols[i],needs.get(i));
+                display.getItem(9+i).getOrCreateTag().putInt("KingdomNeed",values[i]);
+            }
             icon(15,Items.WHEAT,"Рацион TFC | Злаки: "+w.dietGrain+" | Фрукты: "+w.dietFruit
                     +" | Овощи: "+w.dietVegetables+" | Белок: "+w.dietProtein+" | Молочное: "+w.dietDairy);
             icon(16,Items.OAK_DOOR,homeText(w).replace("НАЗНАЧИТЬ ДОМ: здесь, где стоишь | ",""));
@@ -431,6 +434,21 @@ public final class KingdomNpcMenu extends ChestMenu {
                         +" | Площадь: "+field.area()+" | "+field.centerCrop().toShortString());
             }
             icon(19,Items.WHEAT_SEEDS,"Поля и семена | Настройка рядом с блоком фермы");
+        }else if("breeder".equals(w.job)){
+            for(var pen:KingdomRanchPenData.get(server).of(firm)){
+                var policy=KingdomRanchPolicyData.get(server).policy(pen.id());
+                var status=KingdomLivestockWork.inspect(viewer.serverLevel(),pen);
+                String summary=!status.areaLoaded()?"Не все чанки загружены":
+                        !status.tfcAvailable()?"Нет данных TFC":
+                        "Животных: "+status.animals()+" | Голодных: "+status.hungry()
+                        +" | Шерсть: "+status.woolReady()+" | Молоко: "+status.milkReady()
+                        +" | Яйца в гнёздах: "+status.edibleEggs();
+                icon(slot,Items.OAK_FENCE,"Загон "+(slot-9)+(pen.enabled()?" • работает":" • пауза")
+                        +" | "+summary+" | Автокормление: "+(policy.autoFeed()?"да":"нет")
+                        +" | Сбор яиц: "+(policy.collectEggs()?"да":"нет"));
+                slot++;
+            }
+            icon(19,Items.WHEAT,"Уход и загоны | Настройка рядом с блоком фермы");
         }else if("lumberjack".equals(w.job)){
             for(var area:KingdomForestData.get(server).of(firm)){
                 icon(slot++,Items.OAK_SAPLING,(area.enabled()?"Лесосека":"Приостановлено")+" | "+stockName(area.sapling())
@@ -441,8 +459,12 @@ public final class KingdomNpcMenu extends ChestMenu {
             var mine=KingdomMineSettings.get(server);
             icon(10,Items.IRON_PICKAXE,w.mineStatus+" | Слой: "+mine.shaftLayer(firm)
                     +" | Этажей по плану: "+mine.levels(firm)+" | Тоннелей: "+mine.tunnels(firm).size());
-            for(var route:mine.tunnels(firm)){
-                if(slot>=17)break;
+            var routes=mine.tunnels(firm);
+            routePage=Math.max(0,Math.min(routePage,(routes.size()-1)/7));
+            if(routePage>0)icon(23,Items.ARROW,"Предыдущие тоннели");
+            if((routePage+1)*7<routes.size())icon(24,Items.ARROW,"Следующие тоннели");
+            for(int i=routePage*7;i<Math.min(routes.size(),(routePage+1)*7);i++){
+                var route=routes.get(i);
                 icon(++slot,Items.RAIL,"Этаж "+route.floor()+" | "+route.heading().label()+" | "
                         +route.width()+" × "+route.height()+" | Пройдено: "+mine.tunnelDistance(firm,route.id())+"/"+route.length());
             }
@@ -483,6 +505,7 @@ public final class KingdomNpcMenu extends ChestMenu {
             return;
         }
         if("farmer".equals(w.job))KingdomFarmFieldsMenu.open(viewer,firm,pos);
+        if("breeder".equals(w.job))KingdomRanchPenMenu.open(viewer,firm,pos);
         if("lumberjack".equals(w.job))KingdomForestMenu.open(viewer,firm,pos);
     }
 
@@ -644,6 +667,13 @@ public final class KingdomNpcMenu extends ChestMenu {
                 default -> null;
             };
             if(next!=null){page=next;redraw();return;}
+            if(page==Page.PRODUCTION && (slotId==23||slotId==24)){
+                if(!display.getItem(slotId).isEmpty()){
+                    routePage+=slotId==23?-1:1;
+                    redraw();
+                }
+                return;
+            }
             if(page==Page.PRODUCTION && slotId==19){openPlots(w);return;}
             // Route to existing validated handlers, never trust an action ID from a client.
             slotId=switch(page){
@@ -877,4 +907,9 @@ public final class KingdomNpcMenu extends ChestMenu {
 
     @Override public ItemStack quickMoveStack(Player player, int index) {return ItemStack.EMPTY;}
     @Override public boolean stillValid(Player player) {return player == viewer && nearby(worker());}
+
+    @Override protected WorkPage workPage(){
+        if(page==Page.PROFESSIONS && professionPage>0)return WorkPage.PROFESSIONS_MORE;
+        return WorkPage.valueOf(page.name());
+    }
 }

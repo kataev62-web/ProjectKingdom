@@ -1317,7 +1317,7 @@ public final class KingdomNpcMod {
         player.openMenu(new SimpleMenuProvider(
             (windowId, inventory, user) -> new KingdomNpcMenu(
                     windowId, inventory, player, npcId, management),
-            Component.literal("Житель Королевства №" + npcId)));
+            KingdomWorkMenu.windowTitle(WorkPage.DIALOGUE,"Житель Королевства №" + npcId)));
     }
 
     private static VillagerProfession profession(String job) {
