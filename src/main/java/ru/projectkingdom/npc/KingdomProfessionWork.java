@@ -196,6 +196,29 @@ public final class KingdomProfessionWork {
         w.enterpriseCargo.add(new KingdomNpcCargo(itemId, count));
     }
 
+    /**
+     * The goods of the enterprise that the resident really handed over.
+     * The ledger never grows: a delivered good is no longer carried.
+     */
+    public static void consumeCargo(KingdomNpcData.Worker w, ItemStack stack, int count) {
+        if (w == null || stack == null || stack.isEmpty() || count <= 0) return;
+        consumeCargo(w, KingdomResidentInventory.itemId(stack), count);
+    }
+
+    /** The goods of the enterprise that the resident really handed over. */
+    public static void consumeCargo(KingdomNpcData.Worker w, String itemId, int count) {
+        if (w == null || itemId == null || itemId.isBlank() || count <= 0) return;
+        int left = count;
+        for (int i = 0; i < w.enterpriseCargo.size() && left > 0; i++) {
+            KingdomNpcCargo held = w.enterpriseCargo.get(i);
+            if (held == null || !held.itemId().equals(itemId)) continue;
+            int take = Math.min(left, held.count());
+            left -= take;
+            if (held.count() - take <= 0) w.enterpriseCargo.remove(i--);
+            else w.enterpriseCargo.set(i, new KingdomNpcCargo(itemId, held.count() - take));
+        }
+    }
+
     /** Forgets the goods of the enterprise of the resident. */
     public static void clearCargo(KingdomNpcData.Worker w) {
         if (w == null) return;

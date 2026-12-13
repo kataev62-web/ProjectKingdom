@@ -217,6 +217,10 @@ public final class KingdomMineTunnelWork {
     private static String supportMessage(KingdomMineSupportBuilder.Result result,
             KingdomMineSettings.Tunnel route,int distance){
         String detail=switch(result){
+            case NO_ASSIGNED -> "Склад сырья предприятия не назначен";
+            case NO_ACCESS -> "Нет прав доступа к складу сырья предприятия";
+            case NO_PATH -> "Нет пути к складу сырья предприятия";
+            case UNSUPPORTED -> "Склад сырья недоступен или несовместим";
             case NO_STOCK -> "Нужны крепления TFC на доступном складе сырья (2 для балки, 3 для стойки), проверь место в сумке";
             case WALKING -> "Идёт за креплениями или к месту установки";
             case SUPPLIED -> "Взял крепления со склада";

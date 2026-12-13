@@ -467,27 +467,29 @@ public final class KingdomTfcForestry {
             CHOPPING.remove(npc);return false;
         }
         var firms=KingdomEnterpriseData.get(level.getServer());
-        var land=KingdomTerritories.get(level.getServer());
-        var source=new BlockPos(w.sourceX,w.sourceY,w.sourceZ);
-        var dest=new BlockPos(w.destX,w.destY,w.destZ);
-        if(!level.hasChunkAt(source)||!level.hasChunkAt(dest)
-            ||!land.usable(level,source,w.employer,"raw")
-            ||!land.usable(level,dest,w.employer,"finished")
-            )return status(level,w,"Нет доступа к назначенным складам");
-        Container raw=KingdomContainerAccess.resolve(level,source);
-        Container finished=KingdomContainerAccess.resolve(level,dest);
-        if(raw==null||finished==null)return status(level,w,"Склад недоступен или несовместим");
+        var rawSlot=KingdomWorkerWarehouse.raw(level,w);
+        var finishedSlot=KingdomWorkerWarehouse.finished(level,w);
+        if(!rawSlot.ok()||!finishedSlot.ok()){
+            var problem=!rawSlot.ok()?rawSlot.problem():finishedSlot.problem();
+            return status(level,w,KingdomWorkerWarehouse.message(problem));
+        }
+        Container raw=rawSlot.container();
+        Container finished=finishedSlot.container();
+        BlockPos source=rawSlot.pos();
+        BlockPos dest=finishedSlot.pos();
         // Deliver carried physical goods first, even when the desired stock is full.
         boolean hasGoods=w.fieldInventory.stream().anyMatch(stack->
             !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
                 .getKey(stack.getItem()).toString()));
         if(hasGoods){
             CHOPPING.remove(npc);
+            var delivery=NpcFieldWork.deliver(level,npc,w);
+            if(delivery.problem()!=KingdomWorkerWarehouse.Problem.NONE)
+                return status(level,w,KingdomWorkerWarehouse.message(delivery.problem()));
             status(level,w,"Несёт древесину на склад");
-            boolean moved=NpcFieldWork.deposit(level,npc,w);
-            if(moved||w.fieldInventory.stream().anyMatch(stack->
+            if(delivery.moved()||w.fieldInventory.stream().anyMatch(stack->
                 !stack.isEmpty()&&!axe(stack)&&!validSapling(BuiltInRegistries.ITEM
-                    .getKey(stack.getItem()).toString())))return moved;
+                    .getKey(stack.getItem()).toString())))return delivery.moved();
         }
         long scanTick=level.getGameTime();
         boolean canScan=scanTick>=NEXT_SCAN.getOrDefault(npc,0L);

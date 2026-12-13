@@ -270,7 +270,23 @@ public final class KingdomMineWork {
                                 return false;
                             }
                             if(support==KingdomMineSupportBuilder.Result.NO_STOCK){
-                                status(level,worker,"Нужны 8 балок TFC одной породы");
+                                status(level,worker,"На складе нет нужных балок TFC");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_ASSIGNED){
+                                status(level,worker,"Склад сырья предприятия не назначен");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_ACCESS){
+                                status(level,worker,"Нет прав доступа к складу сырья предприятия");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.NO_PATH){
+                                status(level,worker,"Нет пути к складу сырья предприятия");
+                                return false;
+                            }
+                            if(support==KingdomMineSupportBuilder.Result.UNSUPPORTED){
+                                status(level,worker,"Склад сырья недоступен или несовместим");
                                 return false;
                             }
                             if(support==KingdomMineSupportBuilder.Result.INACCESSIBLE){
@@ -408,7 +424,11 @@ public final class KingdomMineWork {
                             if(build==KingdomMineSupportBuilder.Result.NEED_CLEAR_POCKETS
                                 ||build==KingdomMineSupportBuilder.Result.FAILED_NATIVE_PLACEMENT
                                 ||build==KingdomMineSupportBuilder.Result.INACCESSIBLE
-                                ||build==KingdomMineSupportBuilder.Result.NO_STOCK) {
+                                ||build==KingdomMineSupportBuilder.Result.NO_STOCK
+                                ||build==KingdomMineSupportBuilder.Result.NO_ASSIGNED
+                                ||build==KingdomMineSupportBuilder.Result.NO_ACCESS
+                                ||build==KingdomMineSupportBuilder.Result.NO_PATH
+                                ||build==KingdomMineSupportBuilder.Result.UNSUPPORTED) {
                                 status(level,worker,"Крепление пока недоступно; продолжает безопасную добычу");
                                 continue;
                             }

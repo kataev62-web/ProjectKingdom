@@ -22,7 +22,8 @@ public final class KingdomMineSupportBuilder {
 
     public enum Result {
         COMPLETE, PLACED, SUPPLIED, WALKING, NO_STOCK, INACCESSIBLE,
-        NEED_CLEAR_POCKETS, FAILED_NATIVE_PLACEMENT
+        NEED_CLEAR_POCKETS, FAILED_NATIVE_PLACEMENT,
+        NO_ASSIGNED, NO_ACCESS, NO_PATH, UNSUPPORTED
     }
 
     private static String id(BlockState state) {
@@ -109,13 +110,15 @@ public final class KingdomMineSupportBuilder {
     }
 
     private static Result supply(ServerLevel level,Villager npc,KingdomNpcData.Worker worker,int minimum) {
-        if(!worker.hasSource||worker.employer==null)return Result.NO_STOCK;
-        BlockPos pos=new BlockPos(worker.sourceX,worker.sourceY,worker.sourceZ);
-        if(!level.hasChunkAt(pos)
-            ||!KingdomTerritories.get(level.getServer()).usable(level,pos,worker.employer,"raw"))
-            return Result.NO_STOCK;
-        Container source=KingdomContainerAccess.resolve(level,pos);
-        if(source==null)return Result.NO_STOCK;
+        var slot=KingdomWorkerWarehouse.raw(level,worker);
+        if(!slot.ok())return switch(slot.problem()){
+            case NOT_ASSIGNED->Result.NO_ASSIGNED;
+            case NO_ACCESS->Result.NO_ACCESS;
+            case UNSUPPORTED->Result.UNSUPPORTED;
+            default->Result.NO_STOCK;
+        };
+        BlockPos pos=slot.pos();
+        Container source=slot.container();
 
         // Group identical native support items across slots. Preserve NBT
         // and never require eight pieces when the next action needs two/three.
@@ -133,18 +136,17 @@ public final class KingdomMineSupportBuilder {
             if(stock>=need&&need<missing){sample=candidate.copy();missing=need;}
         }
         if(sample.isEmpty())return Result.NO_STOCK;
-        if(npc.distanceToSqr(pos.getX()+0.5,pos.getY(),pos.getZ()+0.5)>6.25){
+        if(!KingdomWorkerWarehouse.inReach(npc,pos)){
+            if(!KingdomWorkerWarehouse.reachable(npc,pos))return Result.NO_PATH;
             KingdomActionEngine.navigateMine(level,npc,worker,pos,.75);
             return Result.WALKING;
         }
         ItemStack request=sample.copy();request.setCount(missing);
-        if(missing>0&&!NpcFieldWork.canFit(worker,java.util.List.of(request)))return Result.NO_STOCK;
-        for(int i=0;i<source.getContainerSize()&&missing>0;i++){
-            ItemStack stack=source.getItem(i);
-            if(!same(stack,sample)||!source.canTakeItem(source,i,stack))continue;
-            ItemStack taken=source.removeItem(i,Math.min(missing,stack.getCount()));
-            missing-=taken.getCount();
-            if(!taken.isEmpty())NpcFieldWork.put(worker,taken);
+        if(missing>0&&!NpcFieldWork.canFit(worker,java.util.List.of(request)))return Result.NEED_CLEAR_POCKETS;
+        int taken=KingdomContainerAccess.extract(source,sample,missing);
+        if(taken>0){
+            missing-=taken;
+            NpcFieldWork.put(worker,sample.copyWithCount(taken));
         }
         // Consolidate identical pieces in the transient physical bag view;
         // the normal inventory flush persists it. No change to total stock.
