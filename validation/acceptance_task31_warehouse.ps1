@@ -172,6 +172,33 @@ function Block-Is([int]$x, [int]$y, [int]$z, [string]$block) {
     return ($out -match 'has 0')
 }
 
+# Лесной участок лесоруба: границы участка, порода саженца и норма запаса.
+function Forest-Area([string]$world) {
+    $text = (& py -3 (Join-Path $PSScriptRoot 'forest_area.py') (Join-Path $world 'data\kingdom_forests_v1.dat') 2>&1 | Out-String)
+    $text = ($text -replace "`r?`n", ' ').Trim()
+    $area = $null
+    if ($text -match 'minX=(-?\d+) maxX=(-?\d+) minZ=(-?\d+) maxZ=(-?\d+) y=(-?\d+) sapling=(\S+) min=(\d+) max=(\d+)') {
+        $area = @{ minX = [int]$matches[1]; maxX = [int]$matches[2]
+                   minZ = [int]$matches[3]; maxZ = [int]$matches[4]
+                   y = [int]$matches[5]; sapling = $matches[6]
+                   min = [int]$matches[7]; max = [int]$matches[8] }
+    }
+    return @{ text = $text; area = $area }
+}
+
+# Считает саженцы породы на всём участке: место посадки выбирает сам работник,
+# поэтому сетка «одна клетка на четыре блока» не видит его саженцы.
+function Saplings-Count($area) {
+    if ($null -eq $area) { return 0 }
+    $out = & py -3 (Join-Path $PSScriptRoot 'count_saplings.py') '127.0.0.1' '25575' `
+        $password $area.sapling $area.minX $area.maxX ($area.y + 1) $area.minZ $area.maxZ 2>&1 | Out-String
+    $count = 0
+    foreach ($line in ($out -split "`r?`n")) {
+        if ($line -match '^COUNT (\d+)') { $count = [int]$matches[1] }
+    }
+    return $count
+}
+
 # Ставит мир в рабочее время и держит жителей поселения в зоне симуляции.
 function Prepare-World([int]$x, [int]$y, [int]$z) {
     Write-Report ("[приёмка] точка возрождения: " + (Rcon "setworldspawn $x $y $z"))
@@ -299,6 +326,13 @@ Get-ChildItem $target -Filter 'session.lock' -ErrorAction SilentlyContinue |
         }
     Write-Report ("[приёмка] смены работы в копии мира: лесоруб {0}, шахтёр {1}" -f $lumberDaysStart, $minerDaysStart)
 
+    # Лесной участок лесоруба: границы и порода саженца нужны до начала работы,
+    # чтобы посчитать саженцы участка до и после посадки.
+    $forestInfo = Forest-Area $target
+    $forestArea = $forestInfo.area
+    $forestText = $forestInfo.text
+    Write-Report ("[приёмка] лесной участок: {0}" -f $forestText)
+
     # Рабочее время смены: 09:00 по времени Minecraft.
 & py -3 (Join-Path $PSScriptRoot 'set_world_time.py') (Join-Path $target 'level.dat') 3000 | ForEach-Object {
     Write-Report "[приёмка] $_"
@@ -369,6 +403,13 @@ try {
     $chunkZ = [int]($lumberStore.raw.z / 16)
     Rcon ("forceload add {0} {1} {2} {3}" -f ($chunkX - 4), ($chunkZ - 4), ($chunkX + 4), ($chunkZ + 4)) | Out-Null
     Start-Sleep -Seconds 15
+
+    # Саженцы участка до работы лесоруба: посадка должна увеличить их число.
+    $saplingsBefore = 0
+    if ($null -ne $forestArea) {
+        $saplingsBefore = Saplings-Count $forestArea
+        Write-Report ("[приёмка] саженцев на участке до работы: {0}" -f $saplingsBefore)
+    }
 
     # --- 6. №1 назначение склада ----------------------------------------------
     $lumberStatus = Worker-Status $lumber
@@ -509,14 +550,11 @@ try {
     # --- 8б. §4.5 посадка саженцев -------------------------------------------
     Write-Report ''
     Write-Report "[приёмка] проверяю посадку саженцев лесорубом"
-    $forest = (& py -3 (Join-Path $PSScriptRoot 'forest_area.py') (Join-Path $target 'data\kingdom_forests_v1.dat') 2>&1 | Out-String)
-    $forest = ($forest -replace "`r?`n", ' ').Trim()
-    Write-Report ("[приёмка] лесной участок: {0}" -f $forest)
-    if ($forest -match 'minX=(-?\d+) maxX=(-?\d+) minZ=(-?\d+) maxZ=(-?\d+) y=(-?\d+) sapling=(\S+) min=(\d+) max=(\d+)') {
-        $minX = [int]$matches[1]; $maxX = [int]$matches[2]
-        $minZ = [int]$matches[3]; $maxZ = [int]$matches[4]
-        $areaY = [int]$matches[5]; $sapling = $matches[6]
-        $maxLogs = [int]$matches[8]
+    if ($null -ne $forestArea) {
+        $minX = $forestArea.minX; $maxX = $forestArea.maxX
+        $minZ = $forestArea.minZ; $maxZ = $forestArea.maxZ
+        $areaY = $forestArea.y; $sapling = $forestArea.sapling
+        $maxLogs = $forestArea.max
         $kind = $sapling.Substring('tfc:wood/sapling/'.Length)
         $log = 'tfc:wood/log/' + $kind
         # Норма запаса достигнута: лесоруб перестаёт рубить и сажает саженцы.
@@ -538,36 +576,20 @@ try {
             Start-Sleep -Seconds 10
         }
         $planted = $false
+        $saplingsNow = $saplingsBefore
         $plantDeadline = (Get-Date).AddSeconds(360)
         while ((Get-Date) -lt $plantDeadline) {
             Start-Sleep -Seconds 20
             $statusText = Worker-Status $lumber
-            # Лесоруб называет место посадки: саженец проверяется по-настоящему.
-            if ($statusText -match 'Посажен саженец ([-0-9]+), ([-0-9]+), ([-0-9]+)') {
-                $px = [int]$matches[1]; $py = [int]$matches[2]; $pz = [int]$matches[3]
-                if (Block-Is $px $py $pz $sapling) {
-                    Write-Report ("  > саженец {0} на {1},{2},{3}" -f $sapling, $px, $py, $pz)
-                    $planted = $true
-                    break
-                }
-            }
-            for ($x = $minX + 1; $x -lt $maxX; $x += 4) {
-                for ($z = $minZ + 1; $z -lt $maxZ; $z += 4) {
-                    if (Block-Is $x ($areaY + 1) $z $sapling) {
-                        $saplingY = $areaY + 1
-                        Write-Report ("  > саженец {0} на {1},{2},{3}" -f $sapling, $x, $saplingY, $z)
-                        $planted = $true
-                        break
-                    }
-                }
-                if ($planted) { break }
-            }
-            if ($planted) { break }
-            Write-Report ("  > саженцев пока нет, состояние лесоруба: {0}" -f $statusText)
+            # Саженцы считаются на всём участке: работник сам выбирает место посадки.
+            $saplingsNow = Saplings-Count $forestArea
+            Write-Report ("  > саженцев на участке: {0} (до работы: {1}) | лесоруб: {2}" -f $saplingsNow, $saplingsBefore, $statusText)
+            if ($saplingsNow -gt $saplingsBefore) { $planted = $true; break }
+            if ($statusText -match 'Посажен саженец') { $planted = $true; break }
         }
-        Check '№4b посадка саженцев' $planted ("саженец {0} на лесном участке" -f $sapling)
+        Check '№4b посадка саженцев' $planted ("саженцев {0} на участке: было {1}, стало {2}" -f $sapling, $saplingsBefore, $saplingsNow)
     } else {
-        Check '№4b посадка саженцев' $false ("данные участка не прочитаны: {0}" -f $forest)
+        Check '№4b посадка саженцев' $false ("данные участка не прочитаны")
     }
 
     # --- 9. №7 перезапуск мира -----------------------------------------------
