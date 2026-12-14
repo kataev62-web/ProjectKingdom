@@ -18,8 +18,15 @@ public final class KingdomNpcNeedsBroadcast {
                 var entity=level.getEntity(w.entityId);
                 if(!(entity instanceof Villager npc)||!npc.isAlive())continue;
                 var status=KingdomNpcWorkDiagnostics.forWorker(level,npc,w);
+                String message=status.message();
+                // The state of the work cycle: the automaton of Kingdom tells
+                // what the resident is doing now and why the work stops.
+                var cycle=KingdomWorkCycle.step(level,npc,w);
+                if(cycle!=null&&cycle.reason()!=null&&!cycle.reason().isBlank())
+                    message=message+" | цикл: "+cycle.reason();
+                if(message.length()>112)message=message.substring(0,112);
                 var packet=new KingdomNpcNeedsPacket(npc.getUUID(),
-                        status.message(),status.warning());
+                        message,status.warning());
                 for(var player:level.players()){
                     if(player.distanceToSqr(npc)>20*20)continue;
                     KingdomNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(()->player),packet);
