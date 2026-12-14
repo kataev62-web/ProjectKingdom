@@ -252,10 +252,30 @@ public final class KingdomNpcRequests {
         if (level == null || npc == null) return;
         var status = KingdomNpcWorkDiagnostics.forWorker(level, npc, worker);
         if (!status.warning() || personalOnly(status.message())) return;
+        // One cause is one requirement: the requirement of the resolver that
+        // names the same cause stays the only one.
+        if (covered(out, status.message())) return;
         out.add(new KingdomNpcRequest(KingdomNpcRequest.Kind.WORK, 6, "РАБОТА",
                 status.message(), "Работа остановлена: причина названа выше.",
                 ItemStack.EMPTY, 0, true, KingdomNpcRequest.Action.NONE,
                 KingdomNpcRequest.Storage.NONE));
+    }
+
+    /**
+     * Whether the message of the diagnostics already names a requirement.
+     *
+     * @param requests the requirements that are already known.
+     * @param message the message of the diagnostics.
+     * @return true when a requirement of the list names the same cause.
+     */
+    static boolean covered(List<KingdomNpcRequest> requests, String message) {
+        if (requests == null || message == null) return false;
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        for (KingdomNpcRequest request : requests) {
+            if (request.title().isBlank()) continue;
+            if (lower.contains(request.title().toLowerCase(java.util.Locale.ROOT))) return true;
+        }
+        return false;
     }
 
     /**

@@ -124,6 +124,21 @@ final class KingdomNpcRequestTest {
         assertEquals("титул", blocker.title(), "the cause of the stop is kept");
     }
 
+    @Test void oneCauseIsOneRequirement() {
+        var tool = new KingdomNpcRequest(KingdomNpcRequest.Kind.TOOL, 3, "ТОПОР",
+            "Нужен топор TFC (axes_that_log)", "Положите топор на склад сырья.",
+            new ItemStack(Items.IRON_AXE), 1, true, KingdomNpcRequest.Action.GIVE_ITEM,
+            KingdomNpcRequest.Storage.RAW);
+        assertTrue(KingdomNpcRequests.covered(List.of(tool),
+                "Лесоруб: нужен топор TFC (axes_that_log)"),
+            "the diagnostics name the same cause as the requirement of the tool");
+        assertFalse(KingdomNpcRequests.covered(List.of(tool),
+                "Лесоруб: Нет места для посадки: рядом дерево или саженец"),
+            "another cause needs its own requirement");
+        assertFalse(KingdomNpcRequests.covered(List.of(), "Лесоруб: Нет места для посадки"),
+            "an empty list covers nothing");
+    }
+
     @Test void theSnapshotShowsTheRequirementsOfTheResident() {
         var worker = new KingdomNpcData.Worker(1, java.util.UUID.randomUUID(), "Аня",
             "minecraft:overworld", 0);

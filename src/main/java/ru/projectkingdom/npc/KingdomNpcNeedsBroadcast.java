@@ -25,7 +25,8 @@ public final class KingdomNpcNeedsBroadcast {
                 // what the resident is doing now and why the work stops.
                 var cycle=KingdomWorkCycle.step(level,npc,w);
                 if(cycle!=null&&cycle.reason()!=null&&!cycle.reason().isBlank()
-                        &&!message.contains(cycle.reason()))
+                        &&!message.toLowerCase(java.util.Locale.ROOT)
+                            .contains(cycle.reason().toLowerCase(java.util.Locale.ROOT)))
                     message=message+" | цикл: "+cycle.reason();
                 if(message.length()>112)message=message.substring(0,112);
                 var packet=new KingdomNpcNeedsPacket(npc.getUUID(),
