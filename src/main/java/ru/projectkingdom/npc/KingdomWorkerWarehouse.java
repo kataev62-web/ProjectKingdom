@@ -124,7 +124,7 @@ public final class KingdomWorkerWarehouse {
         int total = 0;
         for (int slot = 0; slot < container.getContainerSize(); slot++) {
             ItemStack stack = container.getItem(slot);
-            if (!stack.isEmpty() && ItemStack.isSameItemSameTags(stack, sample)) total += stack.getCount();
+            if (!stack.isEmpty() && KingdomItemMatch.same(stack, sample)) total += stack.getCount();
         }
         return total;
     }
@@ -137,7 +137,7 @@ public final class KingdomWorkerWarehouse {
             if (!container.canPlaceItem(slot, sample)) continue;
             ItemStack current = container.getItem(slot);
             if (current.isEmpty()) return true;
-            if (ItemStack.isSameItemSameTags(current, sample)
+            if (KingdomItemMatch.same(current, sample)
                     && current.getCount() + sample.getCount()
                         <= Math.min(current.getMaxStackSize(), container.getMaxStackSize())) return true;
         }

@@ -306,7 +306,7 @@ public final class KingdomResidentInventory {
     }
 
     /** The tag that marks the tool of the enterprise in the hands of the worker. */
-    private static final String ENTERPRISE_TOOL_TAG = "KingdomEnterpriseTool";
+    public static final String ENTERPRISE_TOOL_TAG = "KingdomEnterpriseTool";
 
     /**
      * Marks a tool as the tool of the enterprise.

@@ -156,7 +156,7 @@ public final class KingdomNpcMenu extends ChestMenu {
         icon(10, Items.WRITABLE_BOOK, contractText(w));
         icon(11, Items.CLOCK, "Возраст: " + w.ageYears + " лет | Пол: " + gender(w.gender)
             + (viewer.hasPermissions(2) ? " | ЛКМ: изменить пол" : ""));
-        icon(12, Items.BREAD, needsText(w));
+        icon(12, Items.BREAD, needsText(w) + " | ЛКМ: открыть требования работника");
         icon(13, KingdomCurrency.COPPER.get(), wageText(w));
         icon(14, Items.PAPER, "Приказ: " + order(w.order));
         icon(15, Items.CHEST, "План: " + NpcAutonomyPlanner.description(
@@ -472,6 +472,7 @@ public final class KingdomNpcMenu extends ChestMenu {
                 KingdomFemaleOutfitSync.notifyChanged(viewer.getServer(), w);
             }
             case 2 -> page=Page.DIALOGUE;
+            case 12 -> KingdomNpcMod.openNpcNeedsMenu(viewer,npcId);
             case 9 -> {
                 if(!owner){info("Нужны права работодателя.");break;}
                 if("smith".equals(w.job)){
