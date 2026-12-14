@@ -66,7 +66,9 @@ public record KingdomNpcRequest(
         /** The resident is hungry. */
         FOOD,
         /** The resident is tired. */
-        REST
+        REST,
+        /** The work of the profession itself is stopped. */
+        WORK
     }
 
     /** What the owner can do to close the requirement. */

@@ -108,6 +108,7 @@ public final class KingdomNpcNeedsMenu extends ChestMenu {
             case WORKSTATION -> Items.ANVIL;
             case FOOD -> Items.BREAD;
             case REST -> Items.RED_BED;
+            case WORK -> Items.CLOCK;
         };
     }
 

@@ -24,7 +24,8 @@ public final class KingdomNpcNeedsBroadcast {
                 // The state of the work cycle: the automaton of Kingdom tells
                 // what the resident is doing now and why the work stops.
                 var cycle=KingdomWorkCycle.step(level,npc,w);
-                if(cycle!=null&&cycle.reason()!=null&&!cycle.reason().isBlank())
+                if(cycle!=null&&cycle.reason()!=null&&!cycle.reason().isBlank()
+                        &&!message.contains(cycle.reason()))
                     message=message+" | цикл: "+cycle.reason();
                 if(message.length()>112)message=message.substring(0,112);
                 var packet=new KingdomNpcNeedsPacket(npc.getUUID(),

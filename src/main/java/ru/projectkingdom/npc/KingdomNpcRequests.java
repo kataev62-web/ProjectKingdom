@@ -62,6 +62,7 @@ public final class KingdomNpcRequests {
             site(level, worker, out);
         }
         life(worker, out);
+        stop(level, npc, worker, out);
         out.sort(Comparator.comparingInt(KingdomNpcRequest::priority));
         return List.copyOf(out);
     }
@@ -236,6 +237,36 @@ public final class KingdomNpcRequests {
                     "Назначьте горн TFC рабочим блоком кузнеца.",
                     new ItemStack(Items.ANVIL), 1, true, KingdomNpcRequest.Action.OPEN_MANAGEMENT,
                     KingdomNpcRequest.Storage.NONE));
+    }
+
+    /**
+     * The stop of the profession itself.
+     *
+     * <p>The diagnostics of the resident already name the cause of the stop;
+     * the sign above the resident and the window of the requirements must name
+     * the same cause. The personal needs of the resident are not a stop of the
+     * work: the food and the rest have their own requirements.
+     */
+    private static void stop(ServerLevel level, Villager npc, KingdomNpcData.Worker worker,
+                             List<KingdomNpcRequest> out) {
+        if (level == null || npc == null) return;
+        var status = KingdomNpcWorkDiagnostics.forWorker(level, npc, worker);
+        if (!status.warning() || personalOnly(status.message())) return;
+        out.add(new KingdomNpcRequest(KingdomNpcRequest.Kind.WORK, 6, "РАБОТА",
+                status.message(), "Работа остановлена: причина названа выше.",
+                ItemStack.EMPTY, 0, true, KingdomNpcRequest.Action.NONE,
+                KingdomNpcRequest.Storage.NONE));
+    }
+
+    /**
+     * Whether the message of the diagnostics talks only about the life of the
+     * resident and not about his work.
+     */
+    static boolean personalOnly(String message) {
+        if (message == null) return true;
+        return "Нужна защита".equals(message)
+                || "Нужна еда".equals(message)
+                || "Нужен отдых".equals(message);
     }
 
     /** The life of the resident: the food and the rest come before the work. */

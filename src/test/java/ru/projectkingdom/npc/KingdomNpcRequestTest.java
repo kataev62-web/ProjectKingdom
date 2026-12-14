@@ -102,6 +102,28 @@ final class KingdomNpcRequestTest {
             "the reason is the requirement of the resolver");
     }
 
+    @Test void thePersonalNeedsAreNotAStopOfTheWork() {
+        assertTrue(KingdomNpcRequests.personalOnly("Нужна еда"),
+            "the hunger is a personal need and not a stop of the work");
+        assertTrue(KingdomNpcRequests.personalOnly("Нужен отдых"),
+            "the tiredness is a personal need and not a stop of the work");
+        assertTrue(KingdomNpcRequests.personalOnly("Нужна защита"),
+            "the safety is a personal need and not a stop of the work");
+        assertFalse(KingdomNpcRequests.personalOnly("Лесоруб: Нет места для посадки"),
+            "the stop of the profession is not a personal need");
+        assertFalse(KingdomNpcRequests.personalOnly("Нужна еда | Лесоруб: нужен топор TFC"),
+            "the work is stopped together with the personal need");
+    }
+
+    @Test void theStopOfTheProfessionStopsTheWorkWithItsCause() {
+        var requests = List.of(request(KingdomNpcRequest.Kind.WORK, 6, "РАБОТА", true));
+        var blocker = KingdomNpcRequests.blocking(requests);
+        assertNotNull(blocker, "the stop of the profession stops the work");
+        assertEquals("РАБОТА", KingdomNpcRequests.sign(requests),
+            "the sign above the resident names the stop");
+        assertEquals("титул", blocker.title(), "the cause of the stop is kept");
+    }
+
     @Test void theSnapshotShowsTheRequirementsOfTheResident() {
         var worker = new KingdomNpcData.Worker(1, java.util.UUID.randomUUID(), "Аня",
             "minecraft:overworld", 0);
