@@ -57,6 +57,17 @@ public record KingdomWorkView(
         return state == KingdomWorkState.BLOCKED;
     }
 
+    /** The requirements that stop the work: their titles are the causes. */
+    private static List<String> problems(List<KingdomNpcRequest> requests, String status) {
+        if (requests == null || requests.isEmpty())
+            return List.of(status);
+        var problems = new java.util.ArrayList<String>();
+        for (KingdomNpcRequest request : requests)
+            if (request.blocking() && !problems.contains(request.title()))
+                problems.add(request.title());
+        return problems.isEmpty() ? List.of(status) : List.copyOf(problems);
+    }
+
     /**
      * The snapshot of a resident from his own record.
      *
@@ -74,6 +85,18 @@ public record KingdomWorkView(
     public static KingdomWorkView of(KingdomNpcData.Worker worker, KingdomWorkMachine.Step step,
                                       String enterpriseKind, String employerName,
                                       String rawStorage, String finishedStorage) {
+        return of(worker, step, enterpriseKind, employerName, rawStorage, finishedStorage, List.of());
+    }
+
+    /**
+     * The snapshot of a resident with the requirements of the resolver.
+     *
+     * @param requests the requirements of the resident right now.
+     */
+    public static KingdomWorkView of(KingdomNpcData.Worker worker, KingdomWorkMachine.Step step,
+                                      String enterpriseKind, String employerName,
+                                      String rawStorage, String finishedStorage,
+                                      List<KingdomNpcRequest> requests) {
         if (worker == null) {
             return new KingdomWorkView(0, "", "free", KingdomProfessionRegistry.title("free"),
                 KingdomWorkState.IDLE, "Без работы", false, 0, 0, 0, 0, "", null, null, null, List.of());
@@ -90,6 +113,6 @@ public record KingdomWorkView(
             employerName == null ? "" : employerName,
             rawStorage == null ? "" : rawStorage,
             finishedStorage == null ? "" : finishedStorage,
-            state == KingdomWorkState.BLOCKED ? List.of(status) : List.of());
+            problems(requests, status));
     }
 }

@@ -33,7 +33,12 @@ public final class KingdomWorkCycle {
         facts.rest(worker.energy < 25 || worker.hunger < 30);
         facts.cargo(KingdomProfessionWork.hasDeliverable(worker));
         facts.tool(!worker.fieldTool.isEmpty());
-        if (worker.fieldTool.isEmpty()) {
+        // The requirement of the resolver is the one true reason of the stop:
+        // the sign, the window and the state of the cycle never disagree.
+        var blocker=KingdomNpcRequests.blocking(KingdomNpcRequests.of(level,npc,worker));
+        if (blocker!=null) {
+            facts.blocked(blocker.title());
+        } else if (worker.fieldTool.isEmpty()) {
             // The storage is only asked when the resident needs it: the access
             // of a storage is repaired on the first use, and the repair writes.
             var raw = KingdomWorkerWarehouse.raw(level, worker);
