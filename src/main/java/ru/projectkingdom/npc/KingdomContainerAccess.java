@@ -97,7 +97,7 @@ public final class KingdomContainerAccess {
                 container.setItem(slot,moved);
                 stack.shrink(count);
                 inserted+=count;
-            }else if(ItemStack.isSameItemSameTags(current,stack)){
+            }else if(KingdomItemMatch.same(current,stack)){
                 int count=Math.min(stack.getCount(),limit-current.getCount());
                 if(count<=0)continue;
                 current.grow(count);
@@ -116,7 +116,7 @@ public final class KingdomContainerAccess {
         int taken=0;
         for(int slot=0;slot<container.getContainerSize()&&taken<count;slot++){
             ItemStack current=container.getItem(slot);
-            if(current.isEmpty()||!ItemStack.isSameItemSameTags(current,sample))continue;
+            if(current.isEmpty()||!KingdomItemMatch.same(current,sample))continue;
             if(!container.canTakeItem(container,slot,current))continue;
             int amount=Math.min(count-taken,current.getCount());
             if(amount<=0)continue;
@@ -273,7 +273,7 @@ public final class KingdomContainerAccess {
         @Override public void setItem(int slot,ItemStack stack){
             if(slot<0||stack==null||stack.isEmpty())return;
             ItemStack current=getItem(slot);
-            if(!current.isEmpty()&&ItemStack.isSameItemSameTags(current,stack)){
+            if(!current.isEmpty()&&KingdomItemMatch.same(current,stack)){
                 int difference=current.getCount()-stack.getCount();
                 if(difference>0)extract(current,difference);
                 return;
