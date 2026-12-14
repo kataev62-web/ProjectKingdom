@@ -423,6 +423,16 @@ public final class KingdomNpcMod {
         return KingdomNpcData.get(source.getServer()).workers.get(id);
     }
 
+    /** The requirements of a resident right now, with his world when it is loaded. */
+    private static java.util.List<KingdomNpcRequest> requirements(CommandSourceStack source, KingdomNpcData.Worker w) {
+        for(ServerLevel level:source.getServer().getAllLevels()){
+            if(!w.dimension.equals(level.dimension().location().toString()))continue;
+            var entity=level.getEntity(w.entityId);
+            return KingdomNpcRequests.of(level,entity instanceof Villager v?v:null,w);
+        }
+        return KingdomNpcRequests.of(null,null,w);
+    }
+
     /** Where the resident stands right now, "не загружен" when its chunk is not loaded. */
     private static String position(CommandSourceStack source, KingdomNpcData.Worker worker) {
         for (ServerLevel level : source.getServer().getAllLevels()) {
@@ -958,6 +968,15 @@ public final class KingdomNpcMod {
             if (!result.assigned()) return 0;
             KingdomNpcData.get(src.getServer()).setDirty();return 1;
         })));
+        root.then(Commands.literal("requires").then(Commands.argument("id",IntegerArgumentType.integer(1)).executes(ctx -> {
+            var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
+            if(w==null){reply(src,"NPC not found");return 0;}
+            StringBuilder sb=new StringBuilder();
+            for(var request:requirements(src,w))
+                sb.append(" | ").append(request.sign()).append(": ").append(request.title());
+            reply(src,"Требования NPC #"+w.id+":"+(sb.length()==0?" нет":sb));
+            return 1;
+        })));
         root.then(Commands.literal("stock").then(Commands.argument("id",IntegerArgumentType.integer(1)).executes(ctx -> {
             var src=ctx.getSource();var w=find(src,IntegerArgumentType.getInteger(ctx,"id"));
             if (w==null){reply(src,"NPC not found");return 0;}
@@ -1357,8 +1376,12 @@ public final class KingdomNpcMod {
             p.sendSystemMessage(Component.literal("[Королевство] Житель принят в систему, №" + found.id));
         }
         if(found==null)return;
+        // The requirements of the resident: a worker whose work is blocked must
+        // show his need, and the owner must see it with one click.
+        boolean blocked=KingdomNpcRequests.blocking(
+                KingdomNpcRequests.of(p.serverLevel(),npc,found))!=null;
         // Plain interaction belongs to MCA; Kingdom management remains Shift+right-click/book.
-        if(KingdomMcaAdapter.isResident(npc) && !p.isShiftKeyDown())return;
+        if(KingdomMcaAdapter.isResident(npc) && !p.isShiftKeyDown() && !blocked)return;
         npc.setSilent(true);
         ru.projectkingdom.npc.voice.NpcApproachSpeech.greetOnInteraction(p, found);
         // Freeze immediately, not after the next simulation update.
@@ -1366,6 +1389,7 @@ public final class KingdomNpcMod {
         npc.setNoAi(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
+        if(blocked){openNpcNeedsMenu(p,found.id);return;}
         openNpcMenu(p,found.id);
 
     }
@@ -1393,6 +1417,14 @@ public final class KingdomNpcMod {
 
     public static void openNpcManagement(ServerPlayer player, int npcId) {
         openNpcMenu(player,npcId,true);
+    }
+
+    /** The window of the requirements of a resident. */
+    public static void openNpcNeedsMenu(ServerPlayer player, int npcId) {
+        player.openMenu(new SimpleMenuProvider(
+            (windowId, inventory, user) -> new KingdomNpcNeedsMenu(
+                    windowId, inventory, player, npcId),
+            Component.literal("Требования жителя №" + npcId)));
     }
 
     private static void openNpcMenu(ServerPlayer player, int npcId, boolean management) {

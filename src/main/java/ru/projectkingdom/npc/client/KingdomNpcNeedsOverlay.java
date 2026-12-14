@@ -19,13 +19,13 @@ import ru.projectkingdom.npc.voice.client.NpcVoiceClient;
         bus=Mod.EventBusSubscriber.Bus.FORGE)
 public final class KingdomNpcNeedsOverlay {
     private KingdomNpcNeedsOverlay(){}
-    private record Entry(String text,boolean warning,long until,String dimension){}
+    private record Entry(String text,boolean warning,String sign,long until,String dimension){}
     private static final Map<UUID,Entry> LAST=new ConcurrentHashMap<>();
 
     public static void accept(KingdomNpcNeedsPacket p){
         var mc=Minecraft.getInstance();
         if(mc.level==null)return;
-        LAST.put(p.npc(),new Entry(p.text(),p.warning(),mc.level.getGameTime()+130,
+        LAST.put(p.npc(),new Entry(p.text(),p.warning(),p.sign(),mc.level.getGameTime()+130,
                 mc.level.dimension().location().toString()));
     }
 
@@ -46,6 +46,15 @@ public final class KingdomNpcNeedsOverlay {
         pose.translate(0,npc.getBbHeight()+0.65D,0);
         pose.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
         pose.scale(-0.026f,-0.026f,0.026f);
+        // The sign of the requirement stands above the status of the resident.
+        if(text.sign()!=null&&!text.sign().isBlank()){
+            var sign=Component.literal("! "+text.sign()).getVisualOrderText();
+            float sx=-mc.font.width(sign)*0.5f;
+            mc.font.drawInBatch(sign,sx,-24,0xFFFF6B6B,false,
+                    pose.last().pose(),e.getMultiBufferSource(),
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL,
+                    0x80000000,e.getPackedLight());
+        }
         var sequence=Component.literal(text.text()).getVisualOrderText();
         float x=-mc.font.width(sequence)*0.5f;
         mc.font.drawInBatch(sequence,x,-12,
